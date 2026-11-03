@@ -113,16 +113,33 @@ def iter_tables(path: Path, wanted: Callable[[str], bool] | None = None,
     yield from _iter_sql_or_psql(path, name, wanted, max_rows)
 
 
+_DATE_STAMP_RE = re.compile(r"[._-]?\d{8}(?:\d{4,6})?$")      # e.g. notification_view.20261101  /  sensordevice_20261101120000
+
+# Column signatures that identify a table whatever the file is called.
+_SIGNATURES: list[tuple[frozenset[str], str]] = [
+    (frozenset({"payload", "hostip", "qid"}), "notification_view"),
+    (frozenset({"payload", "creationdate", "dismissed"}), "notification_view"),
+]
+
+
 def _stem_table(fname: str) -> str:
     stem = re.sub(r"\.(sql|dump|copy|csv|tsv|txt|out|log|psql)$", "", fname)
+    stem = _DATE_STAMP_RE.sub("", stem)                  # get_logs appends the collection date: <table>.<YYYYMMDD>.txt
     stem = re.sub(r"^(dump_|pg_|export_)", "", stem)
     return norm_table(stem)
 
 
+def refine_table(guess: str, cols: list[str]) -> str:
+    """Trust the column set over the file name when the columns unambiguously identify a known table."""
+    cs = set(cols)
+    for sig, name in _SIGNATURES:
+        if sig <= cs:
+            return name
+    return guess
+
+
 def _iter_delimited(path: Path, name: str, wanted, max_rows):
     tbl = _stem_table(name)
-    if wanted and not wanted(tbl):
-        return
     fh = _open_text(path)
     head = fh.read(4096)
     fh.seek(0)
@@ -131,6 +148,11 @@ def _iter_delimited(path: Path, name: str, wanted, max_rows):
     try:
         cols = [c.strip().lower() for c in next(reader)]
     except StopIteration:
+        fh.close()
+        return
+    tbl = refine_table(tbl, cols)
+    if wanted and not wanted(tbl):
+        fh.close()
         return
 
     def rows():
@@ -213,9 +235,10 @@ def _iter_sql_or_psql(path: Path, fname: str, wanted, max_rows):
             if "|" in ln and ln.strip():
                 nxt = next_line()
                 if nxt is not None and re.match(r"^[-+]+$", nxt.strip()) and "-" in nxt:
-                    if wanted and not wanted(guess_tbl):
-                        continue
                     cols = [c.strip().lower() for c in ln.split("|")]
+                    tbl_name = refine_table(guess_tbl, cols)
+                    if wanted and not wanted(tbl_name):
+                        continue
 
                     def aligned_rows(cols=cols):
                         count = 0
@@ -231,7 +254,7 @@ def _iter_sql_or_psql(path: Path, fname: str, wanted, max_rows):
                             parts = [p.strip() for p in xs.split("|")]
                             count += 1
                             yield {c: (v if v != "" else None) for c, v in zip(cols, parts)}
-                    yield guess_tbl, cols, aligned_rows()
+                    yield tbl_name, cols, aligned_rows()
                     continue
                 elif nxt is not None:
                     pending.append(nxt)

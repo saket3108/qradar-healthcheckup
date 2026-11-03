@@ -30,6 +30,30 @@ def get_comments(db: Session, assessment_id: str) -> dict[str, str]:
     return {f"{c.target_type}:{c.target_key}": c.text for c in db.scalars(select(Comment).where(Comment.assessment_id == assessment_id)) if c.text}
 
 
+def _fmt_ts(ts: Any) -> str:
+    return str(ts).replace("T", " ")[:16] if ts else "-"
+
+
+def notification_export_rows(items: list[dict]) -> list[dict[str, Any]]:
+    """One export row per *unique* notification group with the field set required for PDF / DOCX / PPTX:
+    Notification, Severity, Occurrences, First Seen, Last Seen, Affected Object, Recommendation, Current Status, Consultant Comments."""
+    rows = []
+    for i in items:
+        obj = str(i.get("affected_object") or "-")
+        host = i.get("host")
+        if host and host.lower() not in obj.lower():
+            obj = host if obj == "-" else f"{host} · {obj}"
+        rows.append({
+            "id": i.get("id"), "notification": i.get("title") or str(i.get("message") or "")[:120],
+            "severity": str(i.get("effective_severity") or "").capitalize(), "occurrences": int(i.get("occurrence_count") or 1),
+            "first_seen": _fmt_ts(i.get("first_seen")), "last_seen": _fmt_ts(i.get("last_seen") or i.get("timestamp")), "affected_object": obj,
+            "recommendation": "; ".join((i.get("recommendation") or [])[:2]) or "-", "status": str(i.get("status") or "open").capitalize(),
+            "comment": i.get("comment") or "",
+        })
+    return rows
+
+
+
 def default_next_steps(findings: list[dict]) -> list[str]:
     steps = []
     crit = [f for f in findings if f["severity"] == "critical"]
@@ -59,6 +83,8 @@ def build_report_model(db: Session, a: Assessment, include_all_findings: bool = 
     notif = get_data(db, a.id, "a_notifications") or {"items": []}
     for n in notif.get("items", []):
         n["comment"] = comments.get(f"notification:{n['id']}", "")
+        n.pop("members", None)                          # per-occurrence detail is not needed (or wanted) in exports
+    notif["export_rows"] = notification_export_rows(notif.get("items", []))
     apps = get_data(db, a.id, "a_applications") or {"items": []}
     for ap in apps.get("items", []):
         ap["comment"] = comments.get(f"application:{ap['id']}", "")

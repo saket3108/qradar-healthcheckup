@@ -1,6 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { del, get, patch, post, put } from "./api";
-import type { ArchiveDiagnostics, Assessment, AuditRow, ChatMsg, CommentRow, DeploymentCheck, ExportRow, Finding, HealthResp, Licensing, NotificationsResp, Overview, PerformanceResp, ReportConfig, ReportConfigResp, Topology, User, Environment, LogSourceSummary, WinCollectSummary, AppSummary } from "@/types";
+import type { ArchiveDiagnostics, Assessment, AuditRow, ChatMsg, CommentRow, DeploymentCheck, ExportRow, Finding, HealthResp, Licensing, NotificationsResp, NotificationView, Overview, PerformanceResp, ReportConfig, ReportConfigResp, Topology, User, Environment, LogSourceSummary, WinCollectSummary, AppSummary } from "@/types";
 
 export const qk = {
   assessments: (q?: string, status?: string) => ["assessments", q ?? "", status ?? ""] as const,
@@ -37,9 +37,9 @@ export const useLicensing = (id: string, ok: boolean) => useData<{ licensing: Li
 export const usePerformance = (id: string, ok: boolean) => useData<PerformanceResp>(id, "performance", ok);
 export const useHealth = (id: string, ok: boolean) => useData<HealthResp>(id, "health", ok);
 export const useApplications = (id: string, ok: boolean) => useData<AppSummary>(id, "applications", ok);
-export const useNotifications = (id: string, ok: boolean, severity = "", q = "") =>
-  useQuery({ queryKey: qk.data(id, "notifications", `${severity}|${q}`), enabled: ok, placeholderData: keepPreviousData,
-    queryFn: () => get<NotificationsResp>(`/api/assessments/${id}/notifications?${new URLSearchParams({ ...(severity ? { severity } : {}), ...(q ? { q } : {}) })}`) });
+export const useNotifications = (id: string, ok: boolean, severity = "", q = "", view: NotificationView = "grouped") =>
+  useQuery({ queryKey: qk.data(id, "notifications", `${severity}|${q}|${view}`), enabled: ok, placeholderData: keepPreviousData,
+    queryFn: () => get<NotificationsResp>(`/api/assessments/${id}/notifications?${new URLSearchParams({ ...(severity ? { severity } : {}), ...(q ? { q } : {}), view })}`) });
 export const useFindings = (id: string, ok: boolean) => useData<Finding[]>(id, "findings", ok);
 export const useComments = (id: string, type?: string) =>
   useQuery({ queryKey: qk.data(id, "comments", type ?? ""), queryFn: () => get<CommentRow[]>(`/api/assessments/${id}/comments${type ? `?target_type=${type}` : ""}`) });

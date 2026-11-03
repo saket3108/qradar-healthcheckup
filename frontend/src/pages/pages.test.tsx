@@ -247,6 +247,24 @@ describe("analysis tabs render real assessment data", () => {
     expect(calls.find((c) => c.method === "PUT")!.body).toEqual({ text: "Customer informed" });
   });
 
+  it("notifications are grouped: unique KPIs, Repeated N Times badge, occurrence details and view filters", async () => {
+    const { calls } = mockApi(); open("notifications");
+    expect(await screen.findByText("Total Unique")).toBeInTheDocument();
+    expect(screen.getByText("Hidden Duplicates: 2")).toBeInTheDocument();
+    for (const k of ["Critical", "High", "Medium", "Low"]) expect(screen.getAllByText(k).length).toBeGreaterThan(0);
+    expect(calls.some((c) => c.path.endsWith("/notifications") && c.search.includes("view=grouped"))).toBe(true);
+    expect(await screen.findByText("Repeated 3 Times")).toBeInTheDocument();
+    expect(screen.getAllByText(/Repeated \d+ Times/)).toHaveLength(1);                 // only the repeated group carries the badge
+    expect(screen.getByText(/duplicates hidden/)).toBeInTheDocument();
+    await userEvent.click(screen.getByText("Disk capacity threshold exceeded"));
+    for (const l of ["Occurrences", "First seen", "Last seen", "Affected host", "Affected filesystem / object"]) expect(await screen.findByText(l)).toBeInTheDocument();
+    expect(screen.getAllByText("/store").length).toBeGreaterThan(0);
+    for (const [label, view] of [["Show Unique Only", "unique"], ["Show Repeated", "repeated"], ["Show All", "all"], ["Show Grouped", "grouped"]] as const) {
+      await userEvent.selectOptions(screen.getByLabelText("Notification view"), label);
+      await waitFor(() => expect(calls.some((c) => c.path.endsWith("/notifications") && c.search.includes(`view=${view}`))).toBe(true));
+    }
+  });
+
   it("log sources show KPIs, protocol chart switches and WinCollect analysis", async () => {
     mockApi(); open("logsources");
     expect(await screen.findByText("Top EPS sources")).toBeInTheDocument();

@@ -105,7 +105,10 @@ if (sec("notifications")) {
   const s = slide("Notification Analysis");
   const b = model.notif.by_severity;
   ["critical", "high", "medium", "low"].forEach((k, i) => kpi(s, 0.4 + i * 3.15, 1.2, 3.0, k.toUpperCase(), b[k] || 0, SEV[k]));
-  table(s, ["Severity", "Notification", "Root cause", "Priority"], model.notif.top.slice(0, 7).map((n) => [n.severity, n.title, n.root_cause.slice(0, 110), n.priority]), { y: 2.55, fontSize: 9, colW: [1.1, 3.6, 7.0, 0.8] });
+  s.addText(`Total unique: ${model.notif.total}  |  Hidden duplicates: ${model.notif.hidden}`, { x: 0.4, y: 2.2, w: 12, h: 0.3, fontSize: 10, color: "57606A" });
+  table(s, ["Notification", "Severity", "Occ.", "First seen", "Last seen", "Affected object", "Recommendation", "Status"],
+    model.notif.top.slice(0, 7).map((n) => [n.notification.slice(0, 60), n.severity, String(n.occurrences), n.first_seen, n.last_seen, n.affected_object.slice(0, 36), n.recommendation.slice(0, 90), n.status]),
+    { y: 2.55, fontSize: 8, colW: [2.4, 0.8, 0.5, 1.3, 1.3, 1.9, 3.4, 0.7] });
   commentBox(s, cm("notifications"));
 }
 

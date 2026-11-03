@@ -215,9 +215,15 @@ def build_docx(model: dict[str, Any]) -> bytes:
         n = model["notifications"]
         doc.add_heading("Notification Analysis", 1)
         bs = n.get("by_severity", {})
-        _table(doc, [["Critical", "High", "Medium", "Low", "Info", "Open"], [bs.get("critical", 0), bs.get("high", 0), bs.get("medium", 0), bs.get("low", 0), bs.get("info", 0), n.get("open", 0)]])
+        _table(doc, [["Total unique", "Critical", "High", "Medium", "Low", "Info", "Open"], [n.get("total", 0), bs.get("critical", 0), bs.get("high", 0), bs.get("medium", 0), bs.get("low", 0), bs.get("info", 0), n.get("open", 0)]])
+        if n.get("hidden_duplicates"):
+            _p(doc, f"Repeated notifications are consolidated by impacted object: {n.get('total', 0)} unique notification(s), {n['hidden_duplicates']} duplicate occurrence(s) hidden.", size=9, color=GREY)
+        exp = dict(zip((x["id"] for x in n.get("items", [])), n.get("export_rows", [])))
         for i in [x for x in n.get("items", []) if x["effective_severity"] in ("critical", "high", "medium")][:60]:
+            r = exp.get(i["id"], {})
             doc.add_heading(f"{i['title']} ({i['effective_severity'].upper()} / {i['priority']})", 3)
+            _p(doc, f"Occurrences: {r.get('occurrences', 1)} | First seen: {r.get('first_seen', '-')} | Last seen: {r.get('last_seen', '-')} | "
+                    f"Affected: {r.get('affected_object', '-')} | Status: {r.get('status', '-')}", size=9, color=GREY)
             _p(doc, i["message"][:400], italic=True, size=9, color=GREY)
             _p(doc, "Root cause: " + i["root_cause"])
             _p(doc, "Business impact: " + i["business_impact"])

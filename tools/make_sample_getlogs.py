@@ -138,6 +138,13 @@ def tables(profile: str, rnd: random.Random) -> dict[str, str]:
         [10, "warning", "Ariel searches are slow: 17 searches queued", "qr-ep01", 0, (now - timedelta(hours=1)).isoformat()],
         [11, "error", "Managed host qr-ec01 is not responding (hostcontext down)", "qr-ec01", 0, (now - timedelta(hours=6)).isoformat()],
         [12, "warning", "Events dropped: event pipeline queue overflow on qr-ep01", "qr-ep01", 0, (now - timedelta(minutes=50)).isoformat()],
+        # repeats of the same condition (deduplicated by impacted object) and look-alikes that must stay separate
+        [13, "warning", "Disk usage on /store has exceeded 91% on qr-ep01", "qr-ep01", 0, (now - timedelta(days=1, hours=3)).isoformat()],
+        [14, "error", "Disk usage on /store has exceeded 95% on qr-ep01", "qr-ep01", 0, (now - timedelta(days=2)).isoformat()],
+        [15, "warning", "Disk usage on /store has exceeded 90% on qr-console01", "qr-console01", 0, (now - timedelta(days=1)).isoformat()],
+        [16, "warning", "Auto update failed: unable to connect to the update server public.dhe.ibm.com", "qr-console01", 0, (now - timedelta(days=3)).isoformat()],
+        [17, "warning", "Auto update failed: unable to connect to the update server public.dhe.ibm.com", "qr-console01", 0, (now - timedelta(days=4)).isoformat()],
+        [18, "warning", "Auto update failed: unable to connect to the update server public.dhe.ibm.com", "qr-console01", 0, (now - timedelta(days=5)).isoformat()],
     ] if profile == "troubled" else [
         [1, "info", "Scheduled report generation completed", "qr-console01", 1, (now - timedelta(days=4)).isoformat()],
         [2, "warning", "Auto update failed: unable to connect to the update server", "qr-console01", 0, (now - timedelta(days=9)).isoformat()],

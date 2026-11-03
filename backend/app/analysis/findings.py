@@ -35,15 +35,19 @@ def build_findings(a: dict[str, Any]) -> list[dict[str, Any]]:
         key = (n.get("kb_code") or "GENERIC_CRITICAL", n["effective_severity"])
         grouped.setdefault(key, []).append(n)
     for (code, sev), items in grouped.items():
-        if sev in ("info",) and code == "GENERIC_CRITICAL":
-            continue
+        if sev == "info":
+            continue        # informational / cleared notifications are analysed and reported, but are not findings
         if code == "GENERIC_CRITICAL" and sev == "low":
             continue
         first = items[0]
         hosts = sorted({i.get("host") for i in items if i.get("host")})
         entry = kb.BY_CODE[code]
         cat = {"notifications": "notifications"}.get(entry.category, entry.category)
-        obs = first["message"][:300] if len(items) == 1 else f"{len(items)} notifications, e.g. \"{first['message'][:200]}\""
+        occ = sum(int(i.get("occurrence_count") or 1) for i in items)
+        if len(items) == 1:
+            obs = first["message"][:300] + (f" (raised {occ} times)" if occ > 1 else "")
+        else:
+            obs = f"{len(items)} distinct notifications ({occ} occurrences), e.g. \"{first['message'][:200]}\""
         out.append(make_finding(code, source="notification", severity=sev if sev in SEV_ORDER else None, source_ref=first["id"], observation=obs,
                                 evidence=[{"id": i["id"], "message": i["message"][:300], "timestamp": i.get("timestamp"), "host": i.get("host")} for i in items[:10]],
                                 hosts=hosts, category=cat if cat in ("deployment", "performance", "licensing", "logsources", "applications", "wincollect", "notifications") else "notifications",

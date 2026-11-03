@@ -142,7 +142,7 @@ def _explain_notification(q: str, ctx: AssessmentContext) -> dict[str, Any]:
     m = re.search(r"#?\s*(\d+)", q)
     pick = None
     if m:
-        pick = next((i for i in items if str(i["id"]) == m.group(1)), None)
+        pick = next((i for i in items if str(i["id"]) == m.group(1) or any(mm["id"] == m.group(1) for mm in i.get("members", []))), None)
     if pick is None:
         words = [w for w in re.findall(r"[a-z]{4,}", q.lower()) if w not in ("explain", "this", "notification", "what", "does", "mean", "about", "that")]
         scored = sorted(items, key=lambda i: -sum(w in (i.get("message", "") + i.get("title", "")).lower() for w in words))
@@ -154,7 +154,11 @@ def _explain_notification(q: str, ctx: AssessmentContext) -> dict[str, Any]:
         return {"answer": "No notifications were found in this assessment.", "references": []}
     n = pick
     lines = [f"**Notification {n['id']} - {n['title']}** ({n['effective_severity'].upper()}, {n['priority']})",
-             f"> {n['message'][:400]}", "", f"**What it means:** {n['technical_explanation']}", f"**Likely root cause:** {n['root_cause']}",
+             f"> {n['message'][:400]}"]
+    if n.get("occurrence_count", 1) > 1:
+        lines.append(f"\n_Raised **{n['occurrence_count']} times** for the same object ({n.get('affected_object') or 'n/a'}); first seen {n.get('first_seen') or '-'}, "
+                     f"last seen {n.get('last_seen') or '-'}. Treated as one issue._")
+    lines += ["", f"**What it means:** {n['technical_explanation']}", f"**Likely root cause:** {n['root_cause']}",
              f"**Impact:** {n['impact']}", f"**Business impact:** {n['business_impact']}", "", "**Recommended actions:**"]
     lines += [f"- {r}" for r in n["recommendation"]]
     lines.append(f"\n**IBM best practice:** {n['best_practice']}")

@@ -12,6 +12,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
+from app.analysis import dedupe
 from app.analysis import deployment as dep_an
 from app.analysis import findings as fnd
 from app.analysis import licensing as lic_an
@@ -219,14 +220,67 @@ def stage_wincollect(ctx: Ctx) -> str:
 
 def stage_notifications(ctx: Ctx) -> str:
     t = _tables(ctx)
-    notifs = domain.parse_notifications(_first(t, "notification_view", "notification"))
+    tindex = ctx.load("table_index") or {}
+    rows = _first(t, "notification_view", "notification")
+    table_name = next((n for n in ("notification_view", "notification") if t.get(n)), None)
+    notifs = domain.parse_notifications(rows)
+    sources: dict[str, Any] = {
+        "table": table_name, "table_rows": len(rows), "table_files": (tindex.get(table_name or "", {}) or {}).get("files", []),
+        "table_notifications": len(notifs), "log_fallback_used": False, "log_files": [],
+    }
+    log.info("notifications: %d table rows from %s -> %d distinct notifications", len(rows), table_name or "<none>", len(notifs))
+    if not notifs:
+        # Fallback: the same notifications are written to qradar.log / qradar.error as [NOT:nnnnnnnnnn] lines.
+        idx = ctx.index()
+        cands = [p for p in idx.find(r"(^|/)var/log/qradar\.(error|log)(\.gz)?$") or idx.find(r"(^|/)qradar\.(error|log)$")]
+        log_rows: list[dict[str, Any]] = []
+        for p in cands[:6]:
+            try:
+                got = domain.notification_rows_from_log(idx.read(p, 64 * 1024 * 1024), p)
+            except OSError as e:
+                log.warning("notifications: cannot read %s: %s", p, e)
+                continue
+            sources["log_files"].append({"file": p, "notifications": len(got)})
+            log_rows += got
+        notifs = domain.parse_notifications(log_rows)
+        if notifs:
+            sources["log_fallback_used"] = True
+            ctx.warn(f"notification_view table was empty/absent; {len(notifs)} notifications reconstructed from qradar.log/qradar.error")
+        log.info("notifications: log fallback scanned %d files -> %d notifications", len(cands), len(notifs))
+    # Corroboration for the deduplication service: which hosts qradar.log raised each notification for
+    evidence: dict[str, dict[str, Any]] = {}
+    try:
+        idx = ctx.index()
+        for p in (idx.find(r"(^|/)var/log/qradar\.(error|log)(\.gz)?$") or idx.find(r"(^|/)qradar\.(error|log)$"))[:6]:
+            try:
+                domain.notification_log_evidence(idx.read(p, 64 * 1024 * 1024), evidence)
+            except OSError as e:
+                log.warning("notifications: cannot read %s for dedupe evidence: %s", p, e)
+    except Exception as e:  # noqa: BLE001 - evidence is optional
+        log.warning("notifications: log evidence unavailable: %s", e)
+    ctx.save("notification_log_evidence", evidence)
     ctx.save("notifications_raw", notifs)
+    sev = Counter(n["severity"] for n in notifs)
+    cats = Counter(n.get("low_level_category") or "-" for n in notifs)
+    sources["by_severity"] = dict(sev)
+    sources["by_low_level_category"] = dict(cats)
+    sources["distinct"] = len(notifs)
+    sources["occurrences"] = sum(n.get("occurrences", 1) for n in notifs)
+    ctx.save("notification_sources", sources)
+    log.info("notifications: discovered=%d occurrences=%d errors(high+critical)=%d warnings(medium+low)=%d info=%d categories=%s",
+             len(notifs), sources["occurrences"], sev.get("high", 0) + sev.get("critical", 0),
+             sev.get("medium", 0) + sev.get("low", 0), sev.get("info", 0), dict(cats))
+    for n in notifs:
+        log.debug("notification raw: id=%s sev=%s(%s) code=%s hosts=%s ts=%s msg=%s", n["id"], n["severity"], n["severity_source"],
+                  n.get("qradar_code"), n.get("hosts"), n.get("timestamp"), (n.get("raw") or "")[:300])
     types = {str(r.get("id")): r.get("name") or r.get("devicetypename") for r in t.get("sensordevicetype", [])}
     protos = {str(r.get("id")): r.get("name") or r.get("protocolname") for r in t.get("sensorprotocol", [])}
     ls = domain.parse_log_sources(t.get("sensordevice", []), types, protos)
     ctx.save("logsources_raw", ls)
     if not notifs:
-        ctx.warn("notification_view not found or empty")
+        looked = [f["path"] for f in ctx.index().files if "notification" in f["path"].lower()]
+        ctx.warn("No notifications found: notification_view table is absent/empty and no [NOT:] lines were found in qradar.log/qradar.error"
+                 + (f" (notification-named files seen: {looked[:3]})" if looked else ""))
     return f"{len(notifs)} notifications, {len(ls)} log sources"
 
 
@@ -265,8 +319,16 @@ def stage_findings(ctx: Ctx) -> str:
     notifs = ctx.load("notifications_raw") or []
     logsrc = ctx.load("logsources_raw") or []
 
+    # Deduplicate notifications on their impacted object, validated against the rest of the bundle
+    dctx = dedupe.DedupeContext.build(
+        dep=dep, managed_hosts=mh_rows, host_perf=host_perf, log_sources=logsrc, applications=ctx.load("applications_raw") or [],
+        autoupdate=ctx.load("autoupdate") or {}, log_evidence=ctx.load("notification_log_evidence") or {})
+    notif_res = notif_an.analyse_notifications(notifs, dctx)
+    log.info("notifications: %d raw -> %d unique (%d repeated groups, %d hidden duplicates)", notif_res["raw_total"], notif_res["total"],
+             notif_res["repeated_groups"], notif_res["hidden_duplicates"])
+
     notif_hosts = Counter()
-    for n in notifs:
+    for n in notif_res["items"]:                       # unique groups, not raw occurrences
         if n.get("status") not in ("closed",):
             notif_hosts[n.get("host")] += 1
             notif_hosts[n.get("host_ip")] += 1
@@ -289,7 +351,6 @@ def stage_findings(ctx: Ctx) -> str:
                                       "perf_key": key, "os": hw.get("os"), "status": "unknown", "health": 80, "eps": None, "fpm": None, "notifications": 0})
     checks = dep_an.validate_deployment(dep, topo, mh_rows, misc)
 
-    notif_res = notif_an.analyse_notifications(notifs)
     ls_res = ls_an.analyse_log_sources(logsrc)
     wc_res = ls_an.analyse_wincollect(ctx.load("wincollect_raw") or [], logsrc)
     app_res = ls_an.analyse_applications(ctx.load("applications_raw") or [])

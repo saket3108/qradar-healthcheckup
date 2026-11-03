@@ -16,7 +16,7 @@ Built for IBM Sales, Technical Sales, Consultants, Lab Services, QRadar Support 
 | Dashboard | Overall score /100, 7 category scores, critical/high/medium/low counts, top-10 recommendations, executive summary |
 | Overview | Version / fix pack / deployment type, appliances (CPU, RAM, disk, managed host ID), licence gauges, log source / WinCollect / notification / application / auto-update / hardware summaries |
 | Deployment | React Flow topology (Console, EP, EC, FP, DN, App Host, Extension, Unknown), HA analysis, validation checks (PASS / WARNING / CRITICAL) |
-| Notifications | Every notification from `notification_view` with root cause, impact, risk, recommendation, IBM best practice and an editable consultant comment |
+| Notifications | Notifications from `notification_view` **deduplicated by impacted object** (host + file system / application / package + version / managed host / log source / SAR metric, validated against the bundle) with an occurrence count, first / last seen, root cause, impact, risk, recommendation, IBM best practice and an editable consultant comment. Views: Grouped (default), Unique Only, Repeated, All. KPIs, findings, exports and the AI assistant all use the unique notifications; hidden duplicates are reported separately |
 | Log sources | Status, EPS, protocol analysis (bar/pie/treemap), problematic and silent sources, WinCollect agents and version distribution, editable recommendations |
 | Applications | `installed_application` / `installed_application_instance`; detects restart loops, outdated versions, memory / storage / permission issues |
 | Performance | CPU, memory, disk (incl. `await`, `r_await`, `w_await`, `avgrq-sz`, `avgqu-sz`), network, SAR metrics, top-10 processes, per-metric AI assessment |

@@ -4,7 +4,7 @@ from __future__ import annotations
 from collections import Counter
 from typing import Any
 
-from app.analysis import kb
+from app.analysis import dedupe, kb
 
 SEV_ORDER = ["critical", "high", "medium", "low", "info"]
 _RANK = {s: i for i, s in enumerate(SEV_ORDER)}
@@ -37,13 +37,17 @@ def analyse_notification(n: dict[str, Any]) -> dict[str, Any]:
         matched = False
     else:
         matched = True
-    # Severity: take the more severe of QRadar's own value and KB's default (when matched) - never downgrade.
+    # An explicit QRadar level is never downgraded; an "info" notification is lifted to the KB default only when the
+    # KB entry is itself more severe AND the level was inferred rather than stated by QRadar.
     eff = sev
-    if matched and _RANK[entry.severity] < _RANK.get(sev, 2) and sev == "info":
+    if matched and sev == "info" and _RANK[entry.severity] < _RANK["info"] and n.get("severity_source") not in ("payload level", "severity column"):
         eff = entry.severity
     prio = entry.priority if matched else {"critical": "P1", "high": "P2", "medium": "P3", "low": "P4", "info": "P4"}[eff]
-    if _RANK[eff] <= _RANK["critical"] and eff == "critical" and prio not in ("P1",):
+    if eff == "critical" and prio != "P1":
         prio = "P1"
+    if eff == "info":
+        prio = "P4"
+    title = entry.title if matched else (n.get("message") or "Notification")[:120]
     return {
         **n,
         "kb_code": entry.code if matched else None,
@@ -51,10 +55,12 @@ def analyse_notification(n: dict[str, Any]) -> dict[str, Any]:
         "category": entry.category,
         "domain": entry.domain,
         "effective_severity": eff,
+        "risk_level": RISK_LEVEL[eff],
         "priority": prio,
-        "title": entry.title if matched else (n.get("message") or "Notification")[:120],
+        "title": title,
+        "description": n.get("message") or entry.description,
         "technical_explanation": entry.description,
-        "root_cause": _ROOT_CAUSE_HINT.get(entry.domain, "Underlying component fault; see recommendation."),
+        "root_cause": entry.root_cause or _ROOT_CAUSE_HINT.get(entry.domain, "Underlying component fault; see recommendation."),
         "business_impact": entry.business_impact,
         "impact": entry.impact,
         "risk": entry.risk,
@@ -63,14 +69,42 @@ def analyse_notification(n: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def analyse_notifications(notifs: list[dict[str, Any]]) -> dict[str, Any]:
-    items = [analyse_notification(n) for n in notifs]
-    # Collapse duplicates (same KB code + message) for summaries but keep all items.
-    items.sort(key=lambda x: (_RANK.get(x["effective_severity"], 5), x.get("timestamp") or ""), reverse=False)
+RISK_LEVEL = {"critical": "Critical", "high": "High", "medium": "Medium", "low": "Low", "info": "Informational"}
+
+
+def analyse_notifications(notifs: list[dict[str, Any]], dctx: dedupe.DedupeContext | None = None) -> dict[str, Any]:
+    """Analyse EVERY notification (old / dismissed ones included), collapse repeats of the same impacted object into
+    groups (see :mod:`app.analysis.dedupe`) and summarise.  ``items`` are the unique groups; every raw record stays
+    available in each group's ``members``.  All counters are computed on the unique groups; ``hidden_duplicates`` is the
+    number of occurrences folded away."""
+    analysed = [analyse_notification(n) for n in notifs]
+    items = dedupe.deduplicate(analysed, dctx)
     sev = Counter(i["effective_severity"] for i in items)
     open_items = [i for i in items if i["status"] not in ("closed", "resolved", "dismissed")]
     by_domain = Counter(i["domain"] for i in items)
+    hosts = sorted({h for i in items for h in (i.get("hosts") or ([i["host"]] if i.get("host") else []))})
+    by_sev = {s: sev.get(s, 0) for s in SEV_ORDER}
+    occurrence_total = sum(i["occurrence_count"] for i in items)
+    repeated = sum(1 for i in items if i["occurrence_count"] > 1)
     return {"items": items, "total": len(items), "open": len(open_items),
-            "by_severity": {s: sev.get(s, 0) for s in SEV_ORDER},
+            "raw_total": len(analysed), "occurrence_total": occurrence_total,
+            "hidden_duplicates": max(occurrence_total - len(items), 0), "repeated_groups": repeated,
+            "unique_only": len(items) - repeated, "dedupe_version": dedupe.DEDUPE_VERSION,
+            "by_severity": by_sev,
+            "errors": by_sev["critical"] + by_sev["high"], "warnings": by_sev["medium"] + by_sev["low"],
+            "info": by_sev["info"], "critical_findings": by_sev["critical"] + by_sev["high"],
+            "occurrences": sum(int(i.get("occurrences") or 1) for i in analysed),
+            "hosts": hosts,
             "by_domain": dict(by_domain.most_common()),
             "unmapped": sum(1 for i in items if not i["matched"])}
+
+
+def _ts_key(item: dict[str, Any]) -> float:
+    ts = item.get("timestamp")
+    if not ts:
+        return 0.0
+    try:
+        from datetime import datetime
+        return datetime.fromisoformat(str(ts).replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return 0.0

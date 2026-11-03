@@ -13,7 +13,7 @@ from fastapi.responses import FileResponse
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.analysis import kb
+from app.analysis import dedupe, kb
 from app.analysis.scoring import CATEGORIES, overall, score_categories
 from app.api.deps import client_ip, current_user, require
 from app.api.schemas import (AssessmentCreate, AssessmentDetail, AssessmentOut, AssessmentUpdate, AssistantIn, CommentIn, FindingUpdate,
@@ -253,18 +253,24 @@ _data_endpoint("health", {"scores": "scores", "summary": "executive_summary", "t
 
 
 @router.get("/assessments/{aid}/notifications")
-def notifications(aid: str, severity: str | None = None, q: str | None = None, user: User = Depends(current_user), db: Session = Depends(get_db)):
+def notifications(aid: str, severity: str | None = None, q: str | None = None, view: str = "grouped",
+                  user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """``view``: grouped (default, one row per impacted object) | unique (never repeated) | repeated | all (every raw record).
+    The summary counters in the response are always computed on the deduplicated notifications."""
     _ready(_get_a(db, aid))
+    if view not in dedupe.VIEWS:
+        raise HTTPException(422, f"view must be one of {', '.join(dedupe.VIEWS)}")
     data = get_data(db, aid, "a_notifications") or {"items": []}
     comments = {c.target_key: c.text for c in db.scalars(select(Comment).where(Comment.assessment_id == aid, Comment.target_type == "notification"))}
+    pool = dedupe.select_view(data["items"], view) if data.get("dedupe_version") else data["items"]
     items = []
-    for n in data["items"]:
+    for n in pool:
         if severity and n["effective_severity"] != severity:
             continue
-        if q and q.lower() not in (n.get("message", "") + n.get("title", "")).lower():
+        if q and q.lower() not in (n.get("message", "") + n.get("title", "") + str(n.get("affected_object", ""))).lower():
             continue
-        items.append({**n, "comment": comments.get(str(n["id"]), "")})
-    return {**data, "items": items}
+        items.append({**n, "comment": comments.get(str(n.get("group_id") or n["id"]), "")})
+    return {**data, "items": items, "view": view, "shown": len(items)}
 
 
 @router.get("/assessments/{aid}/applications")

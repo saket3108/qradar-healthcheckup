@@ -52,6 +52,22 @@ Violations raise `ArchiveSecurityError` and fail the job with a clear message.
 
 ## Scoring
 
+### Notification deduplication
+
+`app/analysis/dedupe.py` collapses repeated notifications. A title is never enough to merge: each notification is classified (storage, auto update, application, managed host, DSM, log source, SAR, generic), its impacted entities are extracted and **validated against the bundle** (managed hosts / deployment, `df` per host, installed applications, log sources, auto-update history and the `[NOT:nnnnnnnnnn]` lines of `qradar.log`), and a fingerprint is built from *type + impacted object + host*:
+
+| Category | Fingerprint |
+|---|---|
+| Storage | type + host + mount (+ device) |
+| Auto Update | type + host + package + version |
+| Application | type + application name + application id + host |
+| Managed host | type + host + host id |
+| DSM | type + DSM + log source type |
+| Log source | type + log source id + name |
+| SAR | type + host + metric (+ device) |
+
+Same fingerprint → one group (latest occurrence represents it; `occurrence_count`, `first_seen`, `last_seen`, `members`). Different host / file system / application / managed host → separate groups. If the discriminating entity cannot be resolved the normalised message text is used, and if the host is ambiguous in the logs the record is never merged. `a_notifications` stores the unique groups (`items`) plus `raw_total`, `hidden_duplicates`, `repeated_groups`; `GET /notifications?view=grouped|unique|repeated|all` selects the view while the counters stay deduplicated. The new fields (`dedupe_key`, `occurrence_count`, `first_seen`, `last_seen`, `is_grouped`, `parent_notification_id`) live in the JSON analysis document, so no relational schema change or Alembic revision is required.
+
 Seven categories with weights: performance 22 %, deployment 18 %, log sources 16 %, notifications 14 %, licensing 14 %, applications 8 %, WinCollect 8 %.
 
 * **Category score** – each open finding (not `resolved` / `dismissed`) carries a penalty by severity (critical 25, high 14, medium 6, low 2). Findings are sorted by severity and each further finding weighs 10 % less than the previous one, so one noisy source cannot zero a category. The score is `100 · exp(−penalty / 60)`, a saturating curve (one critical ≈ 66, one high ≈ 79, one medium ≈ 90).

@@ -200,6 +200,44 @@ def test_notifications_endpoint_filters(client, admin_headers, completed_assessm
         assert k in item
 
 
+def test_notifications_endpoint_deduplicates_and_supports_views(client, admin_headers, completed_assessment):
+    base = f"/api/assessments/{completed_assessment}/notifications"
+    g = client.get(base, headers=admin_headers).json()                         # default view = grouped
+    assert g["view"] == "grouped" and g["raw_total"] == 18 and g["total"] < g["raw_total"]
+    assert g["total"] == len(g["items"]) == g["shown"]
+    assert g["hidden_duplicates"] == g["occurrence_total"] - g["total"] > 0
+    assert sum(g["by_severity"].values()) == g["total"]
+    sev_rank = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
+    assert [sev_rank[i["effective_severity"]] for i in g["items"]] == sorted(sev_rank[i["effective_severity"]] for i in g["items"])
+    # four identical "Auto update failed" rows collapse into one group; the /store rows form one group per host (qr-ep01 x3, qr-console01 x1)
+    au = [i for i in g["items"] if i["dedupe_kind"] == "autoupdate"]
+    assert len(au) == 1 and au[0]["occurrence_count"] == 4
+    store = [i for i in g["items"] if i["dedupe_kind"] == "storage" and i["affected"].get("filesystem") == "/store"]
+    assert len(store) == 2 and {i["affected"]["host"] for i in store} == {"qr-ep01", "qr-console01"}
+    ep = next(i for i in store if i["affected"]["host"] == "qr-ep01" and i["occurrence_count"] > 1)
+    assert ep["occurrence_count"] == 3 and ep["first_seen"] < ep["last_seen"] and len(ep["members"]) == 3
+    # views
+    rep = client.get(f"{base}?view=repeated", headers=admin_headers).json()["items"]
+    uni = client.get(f"{base}?view=unique", headers=admin_headers).json()["items"]
+    assert rep and all(i["occurrence_count"] > 1 for i in rep) and all(i["occurrence_count"] == 1 for i in uni)
+    assert len(rep) + len(uni) == g["total"]
+    raw = client.get(f"{base}?view=all", headers=admin_headers).json()
+    assert len(raw["items"]) == g["raw_total"] and raw["total"] == g["total"]     # summary counters stay deduplicated
+    assert client.get(f"{base}?view=nope", headers=admin_headers).status_code == 422
+
+
+def test_notification_exports_use_deduplicated_rows(client, admin_headers, completed_assessment):
+    from app.db.base import SessionFactory
+    from app.db.models import Assessment
+    from app.reports.model import build_report_model
+    with SessionFactory() as db:
+        model = build_report_model(db, db.get(Assessment, completed_assessment))
+    n = model["notifications"]
+    assert len(n["export_rows"]) == n["total"] < n["raw_total"]
+    assert {"notification", "severity", "occurrences", "first_seen", "last_seen", "affected_object", "recommendation", "status", "comment"} <= set(n["export_rows"][0])
+    assert all("members" not in i for i in n["items"])
+
+
 def test_applications_endpoint(client, admin_headers, completed_assessment):
     r = client.get(f"/api/assessments/{completed_assessment}/applications", headers=admin_headers).json()
     assert r["items"] and "comment" in r["items"][0]
@@ -332,6 +370,21 @@ def test_exports(client, admin_headers, role_headers, completed_assessment, fmt,
     assert fmt in dl.headers["content-disposition"]
     lst = client.get(f"/api/assessments/{aid}/exports", headers=admin_headers).json()
     assert any(e["format"] == fmt for e in lst)
+
+
+@pytest.mark.parametrize("fmt,part", [("docx", "word/document.xml"), ("pptx", "ppt/slides/")])
+def test_exports_carry_deduplicated_notification_fields(client, admin_headers, completed_assessment, fmt, part):
+    import io
+    import re
+    import zipfile
+    r = client.post(f"/api/assessments/{completed_assessment}/exports/{fmt}", headers=admin_headers)
+    assert r.status_code == 200, r.text
+    z = zipfile.ZipFile(io.BytesIO(client.get(r.json()["download"], headers=admin_headers).content))
+    text = " ".join(re.sub(r"<[^>]+>", " ", z.read(n).decode("utf-8", "ignore")) for n in z.namelist() if n.startswith(part) and n.endswith(".xml"))
+    assert "unique" in text.lower()
+    assert "Occurrences" in text or "Occ." in text
+    assert "First seen" in text and "Last seen" in text
+    assert "duplicate" in text.lower()
 
 
 def test_export_bad_format_and_missing(client, admin_headers, completed_assessment):

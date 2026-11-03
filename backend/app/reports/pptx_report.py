@@ -89,9 +89,10 @@ def build_payload(model: dict[str, Any]) -> dict[str, Any]:
         "nodes": [{"hostname": n.get("hostname") or "", "role": n.get("role"), "cpu": n.get("cpu_cores"), "ram": _gb(n.get("memory_bytes")), "disk": _gb(n.get("disk_bytes"))} for n in model["topology"].get("nodes", [])],
         "checks": model["deployment_checks"],
         "ha_text": "High availability: " + (f"{len(ha['pairs'])} HA pair(s) configured." if ha.get("pairs") else "not configured - single points of failure exist."),
-        "notif": {"by_severity": model["notifications"].get("by_severity", {}),
-                  "top": [{"severity": i["effective_severity"], "title": i["title"], "root_cause": i["root_cause"], "priority": i["priority"]}
-                          for i in model["notifications"].get("items", []) if i["effective_severity"] in ("critical", "high", "medium")][:10]},
+        "notif": {"by_severity": model["notifications"].get("by_severity", {}), "total": model["notifications"].get("total", 0),
+                  "hidden": model["notifications"].get("hidden_duplicates", 0),
+                  "top": [{**r, "title": r["notification"]} for r in model["notifications"].get("export_rows", [])
+                          if r["severity"].lower() in ("critical", "high", "medium")][:10]},
         "logsources": {k: ls.get(k) for k in ("total", "enabled", "disabled", "error", "silent_count", "total_eps", "top_eps")},
         "wincollect": wc_slim,
         "applications": {k: apps.get(k) for k in ("total", "running", "stopped", "degraded", "error")},

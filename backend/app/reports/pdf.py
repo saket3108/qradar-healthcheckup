@@ -241,10 +241,17 @@ def build_pdf(model: dict[str, Any]) -> bytes:
         n = model["notifications"]
         story.append(Paragraph("Notification Analysis", st["H1"]))
         bs = n.get("by_severity", {})
-        story += [tbl([["Critical", "High", "Medium", "Low", "Info", "Open"], [bs.get("critical", 0), bs.get("high", 0), bs.get("medium", 0), bs.get("low", 0), bs.get("info", 0), n.get("open", 0)]], [28 * mm] * 6, st), Spacer(1, 6)]
+        story += [tbl([["Total unique", "Critical", "High", "Medium", "Low", "Info", "Open"], [n.get("total", 0), bs.get("critical", 0), bs.get("high", 0), bs.get("medium", 0), bs.get("low", 0), bs.get("info", 0), n.get("open", 0)]], [24 * mm] * 7, st), Spacer(1, 6)]
+        if n.get("hidden_duplicates"):
+            story.append(Paragraph(f"Repeated notifications are consolidated by impacted object: {n.get('total', 0)} unique notification(s), "
+                                   f"{n['hidden_duplicates']} duplicate occurrence(s) hidden.", st["Small"]))
+        exp = dict(zip((i["id"] for i in n.get("items", [])), n.get("export_rows", [])))
         shown = [i for i in n.get("items", []) if i["effective_severity"] in ("critical", "high", "medium")][:40]
         for i in shown:
+            r = exp.get(i["id"], {})
             block = [Paragraph(f"{esc(i['title'])} <font color='#6f7782' size=8>- {esc(i['effective_severity'].upper())} / {esc(i['priority'])}</font>", st["H3"]),
+                     Paragraph(f"<b>Occurrences:</b> {r.get('occurrences', 1)} &nbsp; <b>First seen:</b> {esc(r.get('first_seen', '-'))} &nbsp; <b>Last seen:</b> {esc(r.get('last_seen', '-'))} "
+                               f"&nbsp; <b>Affected:</b> {esc(r.get('affected_object', '-'))} &nbsp; <b>Status:</b> {esc(r.get('status', '-'))}", st["Small"]),
                      Paragraph(f"<i>{esc(i['message'][:300])}</i>", st["Small"]),
                      Paragraph(f"<b>Root cause:</b> {esc(i['root_cause'])}", st["B"]), Paragraph(f"<b>Business impact:</b> {esc(i['business_impact'])}", st["B"]),
                      Paragraph("<b>Recommendation:</b>", st["B"])] + [Paragraph(esc(r), st["Bullet"], bulletText="\u2022") for r in i["recommendation"][:4]] + \
@@ -383,7 +390,9 @@ def build_pdf(model: dict[str, Any]) -> bytes:
         story.append(tbl(rows, [10 * mm, 20 * mm, 16 * mm, 28 * mm, 96 * mm], st))
         low = [i for i in model["notifications"].get("items", []) if i["effective_severity"] in ("low", "info")][:60]
         if low:
-            story += [Paragraph("B. Low-severity notifications", st["H2"]), tbl([["Severity", "Timestamp", "Message"]] + [[i["effective_severity"], (i.get("timestamp") or "-")[:16], i["message"][:200]] for i in low], [20 * mm, 30 * mm, 120 * mm], st)]
+            story += [Paragraph("B. Low-severity notifications (unique)", st["H2"]),
+                      tbl([["Severity", "Occ.", "Last seen", "Message"]] + [[i["effective_severity"], i.get("occurrence_count", 1), (i.get("last_seen") or i.get("timestamp") or "-")[:16], i["message"][:180]] for i in low],
+                          [20 * mm, 12 * mm, 30 * mm, 108 * mm], st)]
         m = model["manifest"]
         story += [Paragraph("C. Data collection", st["H2"]), Paragraph(f"Source package: {esc(a['source_filename'])}. Archive members scanned: {m.get('total_members', 'n/a')}. "
                                                                          f"Analysis is based exclusively on the data present in the supplied get_logs package; metrics not present in the package are reported as unavailable.", st["B"])]

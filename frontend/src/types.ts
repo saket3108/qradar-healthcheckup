@@ -70,8 +70,18 @@ export interface Overview { environment: Environment; topology: Topology; logsou
 export interface Notification {
   id: string; severity: string; severity_raw?: string | null; timestamp: string | null; status: string; message: string; host: string | null; effective_severity: Severity; priority: string; title: string; domain: string; category: string
   kb_code: string | null; matched: boolean; technical_explanation: string; root_cause: string; business_impact: string; impact: string; risk: string; recommendation: string[]; best_practice: string; comment: string; count: number
+  /** Deduplication (grouped by impacted object, see backend app/analysis/dedupe.py) */
+  dedupe_key?: string; dedupe_kind?: string; occurrence_count?: number; first_seen?: string | null; last_seen?: string | null; is_grouped?: boolean; parent_notification_id?: string | null
+  group_id?: string; affected?: Record<string, string>; affected_object?: string; hosts?: string[]; member_count?: number
+  members?: { id: string; timestamp: string | null; status: string | null; host: string | null; message: string }[]
+  validation?: { basis: string; host_source: string; validated_against_bundle: boolean; unresolved: string[]; log_corroborated: boolean; log_occurrences: number }
 }
-export interface NotificationsResp { items: Notification[]; total: number; open: number; by_severity: Record<string, number>; by_domain: Record<string, number>; unmapped: number }
+export type NotificationView = "grouped" | "unique" | "repeated" | "all"
+export interface NotificationsResp {
+  items: Notification[]; total: number; open: number; by_severity: Record<string, number>; by_domain: Record<string, number>; unmapped: number
+  /** Counters are always computed on unique (deduplicated) notifications. */
+  raw_total?: number; hidden_duplicates?: number; repeated_groups?: number; unique_only?: number; occurrence_total?: number; view?: NotificationView; shown?: number
+}
 
 export interface Finding {
   id: string; code: string; category: string; source: string; severity: Severity; priority: string; title: string; observation: string; description: string; root_cause: string
