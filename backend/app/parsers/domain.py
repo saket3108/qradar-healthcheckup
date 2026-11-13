@@ -9,6 +9,7 @@ import re
 from collections import Counter
 from typing import Any
 
+from app.parsers import logsources as _ls
 from app.parsers.common import parse_ts, pick, size_to_bytes, to_bool, to_float, to_int
 from app.parsers.tables import Row
 
@@ -18,8 +19,28 @@ WANTED_TABLES = [
     "deployed_component", "license", "licensepool", "license_pool", "license_key", "licensekey", "license_usage",
     "autoupdate", "auto_update", "auto_update_history", "wincollect", "wincollect_agent", "wincollect_agents",
     "wincollect_destination", "host_license", "eps_usage", "eps_history", "fpm_history", "device_eps",
-    "log_source_eps", "ha_cluster", "ha_status", "backup_config", "backup_history",
+    "log_source_eps", "ha_cluster", "ha_status", "backup_config", "backup_history", "backup",
+    # licensing, deployment roles, HA and app framework evidence
+    "license_pool_allocation", "license_history", "license_temporary_files", "managedhostcapabilityxref", "serverhost", "component",
+    "removed_deployment_components", "guiappframework_docker_config", "ha_pair", "ha_node", "ha_config", "hapair", "hacluster",
+    "high_availability", "haoptions",
+    # log source -> protocol / DSM / category / collector relationships
+    "sensordeviceprotocols", "sensordevicecategory", "sensorprotocolconfigparameters", "sensorprotocolstatus",
 ]
+
+# Tables whose authoritative copy lives on the Console.  A get_logs bundle can also nest a managed host's own bundle
+# (logs_<host>_<date>_<id>/DB_Dumps) holding a stale local replica; for these tables the Console's rows win.
+CONSOLE_AUTHORITATIVE = {
+    "license_key", "license_history", "license_pool_allocation", "license", "license_temporary_files", "managedhost", "serverhost", "component",
+    "deployed_component", "managedhostcapabilityxref", "removed_deployment_components", "installed_application",
+    "installed_application_instance", "guiappframework_docker_config",
+}
+_NESTED_BUNDLE = re.compile(r"(^|/)logs_[^/]+_\d{8}_[0-9A-Za-z]+/")
+
+
+def is_nested_bundle(rel: str) -> bool:
+    return bool(_NESTED_BUNDLE.search(rel))
+
 
 SEVERITY_MAP = {"critical": "critical", "emergency": "critical", "alert": "critical", "fatal": "critical",
                 "error": "high", "err": "high", "high": "high", "major": "high", "warning": "medium",
@@ -207,6 +228,18 @@ def notification_log_evidence(text: str, into: dict[str, dict[str, Any]] | None 
     return ev
 
 
+# QRadar ``managedhost.appliancetype`` numeric codes that identify a role on their own
+_APPLIANCE_ROLE = {"4000": "App Host"}
+
+
+def _host_role_raw(r: Row) -> Any:
+    """Console flag and numeric appliance type first (they are authoritative), then the free-text columns."""
+    if str(pick(r, "isconsole", "is_console", default="") or "").strip().lower() in ("t", "true", "1", "yes"):
+        return "Console"
+    at = pick(r, "appliance_type", "appliancetype", "type", "role", "host_type", "applianceid", "appliance")
+    return _APPLIANCE_ROLE.get(str(at).strip(), at) if at is not None else at
+
+
 def parse_hosts(rows: list[Row]) -> list[dict[str, Any]]:
     out = []
     for r in rows:
@@ -214,9 +247,13 @@ def parse_hosts(rows: list[Row]) -> list[dict[str, Any]]:
             "id": str(pick(r, "id", "managed_host_id", "managedhostid", "hostid", "host_id", "mhid", default="")),
             "hostname": pick(r, "hostname", "host_name", "name", "managed_host", "host"),
             "ip": pick(r, "ip", "ipaddress", "ip_address", "address", "primary_ip", "managementip"),
-            "role_raw": pick(r, "appliance_type", "type", "role", "host_type", "applianceid", "appliance"),
+            "role_raw": _host_role_raw(r),
+            "isconsole": str(pick(r, "isconsole", "is_console", default="") or "").strip().lower() in ("t", "true", "1", "yes"),
             "status": pick(r, "status", "state", "connection_status"),
-            "version": pick(r, "version", "software_version"),
+            "version": pick(r, "version", "software_version", "qradar_version", "qradarversion"),
+            "appliance_code": str(pick(r, "appliance_type", "appliancetype", default="") or "").strip() or None,
+            "primary_host": pick(r, "primary_host"), "secondary_host": pick(r, "secondary_host"),
+            "haoptions": pick(r, "haoptions"),
             "cpu_cores": to_int(pick(r, "cpu", "cpus", "cpu_count", "cores", "num_cpus")),
             "memory_bytes": size_to_bytes(pick(r, "memory", "ram", "mem_total", "memory_bytes", "total_memory")),
             "disk_bytes": size_to_bytes(pick(r, "disk", "disk_size", "storage", "disk_total")),
@@ -230,77 +267,9 @@ def parse_hosts(rows: list[Row]) -> list[dict[str, Any]]:
     return out
 
 
-PROTOCOL_GROUPS = [
-    ("WinCollect", re.compile(r"wincollect|win\s*collect", re.I)),
-    ("AWS", re.compile(r"aws|amazon|cloudtrail|s3|kinesis|cloudwatch", re.I)),
-    ("Azure", re.compile(r"azure|event\s*hub", re.I)),
-    ("Office365", re.compile(r"office\s*365|o365|microsoft\s*365", re.I)),
-    ("JDBC", re.compile(r"jdbc", re.I)),
-    ("SNMP", re.compile(r"snmp", re.I)),
-    ("SFTP", re.compile(r"sftp|ftp|scp|log\s*file", re.I)),
-    ("OPSEC", re.compile(r"opsec|lea\b|check\s*point", re.I)),
-    ("LEEF", re.compile(r"leef", re.I)),
-    ("TLS", re.compile(r"tls|ssl", re.I)),
-    ("REST API", re.compile(r"rest|http\s*receiver|api|https?", re.I)),
-    ("TCP", re.compile(r"tcp", re.I)),
-    ("UDP", re.compile(r"udp", re.I)),
-    ("Syslog", re.compile(r"syslog", re.I)),
-    ("Universal DSM", re.compile(r"universal|udsm", re.I)),
-]
-
-
-def protocol_group(protocol: str | None, dsm: str | None = None) -> str:
-    text = f"{protocol or ''} {dsm or ''}"
-    if dsm and re.search(r"universal", dsm, re.I):
-        return "Universal DSM"
-    for name, rx in PROTOCOL_GROUPS:
-        if rx.search(protocol or ""):
-            return name
-    for name, rx in PROTOCOL_GROUPS:
-        if rx.search(text):
-            return name
-    return "Other"
-
-
-def parse_log_sources(rows: list[Row], types: dict[str, str] | None = None, protocols: dict[str, str] | None = None) -> list[dict[str, Any]]:
-    types, protocols = types or {}, protocols or {}
-    out = []
-    for i, r in enumerate(rows):
-        tid = str(pick(r, "devicetypeid", "device_type_id", "typeid", "sensordevicetypeid", default=""))
-        pid = str(pick(r, "protocolid", "protocol_id", "sensorprotocolid", default=""))
-        dsm = pick(r, "type", "devicetype", "device_type", "dsm", "type_name", "devicetypename") or types.get(tid)
-        proto = pick(r, "protocol", "protocol_name", "protocolname", "sensorprotocol") or protocols.get(pid)
-        enabled = to_bool(pick(r, "enabled", "is_enabled", "active"))
-        raw_status = str(pick(r, "status", "state", "health", default="")).lower()
-        deleted = to_bool(pick(r, "deleted", "is_deleted"))
-        if deleted:
-            continue
-        if raw_status in ("error", "failed", "failure", "err", "warn", "warning"):
-            status = "error"
-        elif enabled is False or raw_status in ("disabled", "inactive"):
-            status = "disabled"
-        elif enabled is True or raw_status in ("enabled", "active", "ok", "running", "success"):
-            status = "enabled"
-        else:
-            status = "unknown"
-        last_evt = parse_ts(pick(r, "last_event", "last_event_time", "lastseen", "last_event_received", "last_seen", "lastevent", "last_event_ts"))
-        out.append({
-            "id": str(pick(r, "id", "sensordeviceid", "log_source_id", "logsourceid", default=i)),
-            "name": pick(r, "devicename", "name", "log_source_name", "logsourcename", "sensordevice_name", default=f"LogSource-{i}"),
-            "identifier": pick(r, "deviceid", "identifier", "hostname", "log_source_identifier"),
-            "type": dsm or "Unknown", "protocol": proto or "Unknown",
-            "protocol_group": protocol_group(proto, dsm),
-            "status": status, "status_raw": raw_status or None, "enabled": enabled,
-            "eps": to_float(pick(r, "eps", "avg_eps", "average_eps", "current_eps", "events_per_second"), 0.0) or 0.0,
-            "last_event": last_evt, "coalesce": to_bool(pick(r, "coalesce_events", "coalesce")),
-            "store_payload": to_bool(pick(r, "store_event_payload", "storepayload")),
-            "group": pick(r, "groups", "group", "group_name"),
-            "wincollect": bool(re.search(r"wincollect", f"{proto} {dsm} {pick(r, 'wincollect_agent', default='')}", re.I)),
-            "host": pick(r, "managed_host", "managedhost", "host", "qradar_host", "eventcollector"),
-            "creation_date": parse_ts(pick(r, "creationdate", "created", "creation_date")),
-            "description": pick(r, "description"),
-        })
-    return out
+# Log source parsing and protocol discovery live in app.parsers.logsources (re-exported for compatibility)
+protocol_group = _ls.protocol_group
+parse_log_sources = _ls.parse_log_sources
 
 
 def parse_wincollect(rows: list[Row]) -> list[dict[str, Any]]:

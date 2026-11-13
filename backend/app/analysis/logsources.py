@@ -2,65 +2,351 @@
 from __future__ import annotations
 
 import re
+import statistics
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from typing import Any
 
 from app.analysis import kb
+from app.parsers.logsources import FAMILY_ORDER, UNKNOWN
 
-PROTOCOL_ORDER = ["Syslog", "TCP", "UDP", "TLS", "SNMP", "JDBC", "WinCollect", "AWS", "Azure", "Office365", "SFTP",
-                  "OPSEC", "LEEF", "REST API", "Universal DSM", "Other"]
+PROTOCOL_ORDER = FAMILY_ORDER
+SEV_RANK = {"critical": 0, "high": 1, "medium": 2, "low": 3, "healthy": 4}
+SOURCE_CAP = 5000                  # sources embedded in the analysis payload (search / filters / inventory)
+TOP_N = 20                         # sources listed in the customer report unless the full inventory is requested
+
+# Severity model (per log source)
+#   critical: no events > 7 days (or never), disabled source, parsing / DSM / authentication failure
+#   high:     no events > 24 hours, high event delay, frequent disconnects
+#   medium:   intermittent events, configuration warning
+#   low:      minor recommendation
+CRITICAL_SILENT_H = 7 * 24
+HIGH_SILENT_H = 24
+INTERMITTENT_H = 6
+HIGH_EPS_ABS = 500
+_GENERIC_DSM = re.compile(r"generic|stored|unknown", re.I)
+_AUTH = re.compile(r"auth|credential|password|login|denied|forbidden|unauthori[sz]ed|token|certificate", re.I)
+_PARSE = re.compile(r"pars|dsm|unrecogni[sz]ed", re.I)
+
+# Protocol-specific remediation, used for the grouped, evidence-based recommendations
+SILENT_ACTIONS: dict[str, str] = {
+    "Syslog": "validate network path, firewall rules and rsyslog forwarding",
+    "TCP Syslog": "validate network path, firewall rules and rsyslog forwarding",
+    "UDP Syslog": "validate network path, firewall rules and rsyslog forwarding",
+    "TLS Syslog": "validate the TLS certificate chain, listener port and forwarder configuration",
+    "WinCollect": "validate agent service, config-server communication and certificate trust",
+    "Windows Event Log": "validate WinRM/MSRPC reachability, service account permissions and event log access",
+    "JDBC": "validate database connectivity, credentials and the polling query / schedule",
+    "SNMP": "validate SNMP credentials, trap forwarding and UDP 162 reachability",
+    "SMB": "validate share reachability, credentials and the file pattern",
+    "SFTP": "validate remote host reachability, SSH credentials / keys and the file path",
+    "FTP": "validate remote host reachability, credentials and the file path",
+    "Log File": "validate remote host reachability, credentials and the file path / pattern",
+    "OPSEC": "validate the OPSEC/LEA certificate pull and Check Point management connectivity",
+    "AWS": "validate IAM credentials, permissions and outbound connectivity to AWS",
+    "Amazon S3": "validate IAM credentials, bucket permissions and outbound connectivity to AWS",
+    "CloudWatch": "validate IAM credentials, log group permissions and outbound connectivity to AWS",
+    "Azure": "validate the Event Hub connection string / consumer group and outbound connectivity",
+    "Office365": "validate the application registration, secret expiry and API permissions",
+    "Microsoft Graph": "validate the application registration, secret expiry and API permissions",
+    "REST API": "validate API credentials / token expiry, permissions and outbound connectivity",
+    "Cisco eStreamer": "validate the eStreamer certificate and the FMC connection",
+    "Universal DSM": "validate the sender configuration and the DSM extension event matching",
+    "SEM": "verify the QRadar component is running on the Event Collector / Processor",
+}
+_DEFAULT_ACTION = "validate the sender configuration, network path and the collection protocol settings"
 
 
 def _dt(s: str | None) -> datetime | None:
     try:
-        return datetime.fromisoformat(s) if s else None
+        d = datetime.fromisoformat(s) if s else None
     except ValueError:
         return None
+    if d is not None and d.tzinfo is None:
+        d = d.replace(tzinfo=timezone.utc)
+    return d
+
+
+def _age_text(h: float | None) -> str:
+    if h is None:
+        return "never"
+    return f"{h / 24:.1f} days" if h >= 48 else f"{h:.0f} hours"
+
+
+def silent_action(family: str) -> str:
+    return SILENT_ACTIONS.get(family, _DEFAULT_ACTION)
+
+
+def assess_source(s: dict[str, Any], now: datetime, high_eps: bool) -> dict[str, Any]:
+    """Severity, flags, issue / impact / recommendation for one log source."""
+    le = _dt(s.get("last_event"))
+    age_h = max(0.0, (now - le).total_seconds() / 3600) if le else None
+    issues: list[tuple[str, str, str]] = []             # (severity, kind, text)
+    internal = bool(s.get("internal"))
+    fam = s.get("protocol_group") or UNKNOWN
+    raw = str(s.get("status_raw") or "")
+    if s["status"] == "disabled":
+        issues.append(("critical", "disabled", "Log source is disabled - no events are collected"))
+    if s["status"] == "error":
+        kind = "auth" if _AUTH.search(raw) else "parsing" if _PARSE.search(raw) else "error"
+        txt = {"auth": "Authentication failure", "parsing": "Parsing / DSM failure", "error": "Log source in ERROR state (DSM / protocol failure)"}[kind]
+        issues.append(("critical", kind, txt + (f" ({raw})" if raw else "")))
+    if s["status"] == "enabled" and not internal:
+        if age_h is None and s["eps"] == 0:
+            issues.append(("critical", "no_events", "Enabled but has never reported events"))
+        elif age_h is not None and age_h > CRITICAL_SILENT_H:
+            issues.append(("critical", "no_events", f"No events for {_age_text(age_h)}"))
+        elif age_h is not None and age_h > HIGH_SILENT_H:
+            issues.append(("high", "no_events", f"No events for {_age_text(age_h)}"))
+        elif age_h is not None and age_h > INTERMITTENT_H and s["eps"] == 0:
+            issues.append(("medium", "intermittent", f"Intermittent events - last event {_age_text(age_h)} ago"))
+    if s["status"] == "enabled" and _GENERIC_DSM.search(str(s.get("type_name") or "")) and not internal:
+        issues.append(("medium", "generic_dsm", f"Configuration warning: generic DSM '{s.get('type_name')}' - events may not be fully parsed"))
+    if s["status"] == "unknown":
+        issues.append(("low", "unknown_status", "Status could not be determined from the bundle"))
+    if fam == UNKNOWN:
+        issues.append(("low", "unknown_protocol", "Protocol could not be determined (" + (s.get("protocol_unknown_reason") or "no metadata") + ")"))
+    if high_eps:
+        issues.append(("low", "high_eps", f"High event rate ({s['eps']:.0f} EPS) - review for tuning / coalescing"))
+    issues.sort(key=lambda i: SEV_RANK[i[0]])
+    sev = issues[0][0] if issues else "healthy"
+    kinds = {k for _, k, _ in issues}
+    flags = sorted(kinds)
+    if "auth" in kinds or "error" in kinds:
+        flags.append("status_error")
+    if "parsing" in kinds or "generic_dsm" in kinds:
+        flags.append("parsing_error")
+    top = issues[0] if issues else None
+    k = top[1] if top else None
+    impact = {
+        "disabled": "No events are collected - the technology is a monitoring blind spot.",
+        "no_events": "Security telemetry from this source is missing - attacks on it would go undetected and compliance logging may be incomplete.",
+        "intermittent": "Gaps in telemetry may hide short-lived activity.",
+        "auth": "Events cannot be collected until authentication is restored.",
+        "parsing": "Events are missing or stored unparsed, so rules and reports miss them.",
+        "error": "Events are missing, delayed or incorrectly normalised.",
+        "generic_dsm": "Events are normalised generically; detections and reports may not match them.",
+        "high_eps": "Consumes a disproportionate share of the EPS licence and pipeline capacity.",
+    }.get(k or "", "")
+    reco = {
+        "disabled": "Confirm whether the source is still required; re-enable it or delete it to keep the inventory accurate.",
+        "no_events": f"{silent_action(fam).capitalize()}.",
+        "intermittent": f"Monitor the source; if it is expected to be continuous, {silent_action(fam)}.",
+        "auth": "Renew / re-enter the credentials and run the protocol Test Connection.",
+        "parsing": "Install the latest DSM and protocol updates and confirm the log source type matches the device.",
+        "error": "Review the status message, run Test Connection and verify credentials, certificates and firewall rules.",
+        "generic_dsm": "Assign the correct DSM, or build a DSM extension / Universal DSM for the device.",
+        "high_eps": "Filter or route noisy low-value events and enable event coalescing.",
+        "unknown_status": "Verify the log source in Log Source Management.",
+        "unknown_protocol": "Open the log source in Log Source Management and confirm its protocol.",
+    }.get(k or "", "")
+    return {"severity": sev, "health": "critical" if sev == "critical" else "warning" if sev in ("high", "medium") else "healthy",
+            "flags": flags, "issues": [t for _, _, t in issues], "issue_kinds": [kk for _, kk, _ in issues],
+            "issue": top[2] if top else "", "impact": impact, "recommendation": reco,
+            "age_hours": round(age_h, 1) if age_h is not None else None}
+
+
+def health_score(total: int, critical: int, warning: int, low: int) -> dict[str, Any]:
+    """Log Source Health Score: 100 all healthy / 90 minor / 75 moderate / 50 significant / 25 critical."""
+    if not total:
+        return {"score": None, "label": "No data", "basis": "No log sources"}
+    bad = (critical + 0.5 * warning) / total
+    if critical == 0 and warning == 0 and low == 0:
+        score, label = 100, "All healthy"
+    elif bad <= 0.05:
+        score, label = 90, "Minor issues"
+    elif bad <= 0.15:
+        score, label = 75, "Moderate issues"
+    elif bad <= 0.30:
+        score, label = 50, "Significant issues"
+    else:
+        score, label = 25, "Critical"
+    return {"score": score, "label": label, "critical_pct": round(100 * critical / total, 1), "warning_pct": round(100 * warning / total, 1),
+            "basis": f"{critical} critical and {warning} warning of {total} log sources"}
+
+
+GROUP_TITLES = {
+    "no_events": "not reporting", "disabled": "disabled", "error": "in error state", "auth": "failing authentication", "parsing": "failing to parse events",
+    "generic_dsm": "using a generic DSM", "intermittent": "reporting intermittently", "high_eps": "generating a high event rate",
+}
+
+
+def group_findings(sources: list[dict[str, Any]], total: int) -> list[dict[str, Any]]:
+    """Findings grouped by problem and protocol, e.g. '12 Syslog sources not reporting' with a protocol-specific action."""
+    buckets: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
+    for s in sources:
+        kinds = s.get("issue_kinds") or []
+        main = next((k for k in kinds if k in GROUP_TITLES), None)
+        if main:
+            buckets[(main, s["protocol_group"])].append(s)
+    out = []
+    for (kind, fam), items in buckets.items():
+        sev = min((i["severity"] for i in items), key=lambda x: SEV_RANK[x])
+        if kind == "high_eps":
+            sev = "low"
+        n = len(items)
+        label = "Agents" if fam == "WinCollect" and kind == "no_events" else "sources" if n != 1 else "source"
+        if fam == "WinCollect" and kind == "no_events":
+            title = f"{n} WinCollect Agents Disconnected" if n != 1 else "1 WinCollect Agent Disconnected"
+        else:
+            famname = fam if fam != UNKNOWN else "Unknown-protocol"
+            title = f"{n} {famname} {label} {GROUP_TITLES[kind]}"
+        if kind == "no_events":
+            action = silent_action(fam)
+        elif kind == "disabled":
+            action = "confirm whether each source is still required, then re-enable or delete it"
+        elif kind in ("auth",):
+            action = "renew the credentials / tokens and run Test Connection"
+        elif kind in ("parsing", "generic_dsm"):
+            action = "install the latest DSM and protocol updates and assign the correct log source type"
+        elif kind == "high_eps":
+            action = "filter or route noisy events and enable coalescing"
+        elif kind == "intermittent":
+            action = "confirm the expected event cadence and " + silent_action(fam)
+        else:
+            action = "review the status message, run Test Connection and verify credentials and firewall rules"
+        out.append({"key": f"{kind}:{fam}", "kind": kind, "protocol": fam, "count": n, "severity": sev, "title": title,
+                    "action": action, "recommendation": f"{title} \u2192 {action}.", "pct": round(100 * n / total, 1) if total else 0.0,
+                    "sources": [i["name"] for i in sorted(items, key=lambda x: (SEV_RANK[x["severity"]], -(x.get("peak_eps") or 0)))][:25]})
+    out.sort(key=lambda g: (SEV_RANK[g["severity"]], -g["count"]))
+    return out
 
 
 def analyse_log_sources(sources: list[dict[str, Any]], now: datetime | None = None, silent_hours: int = 24) -> dict[str, Any]:
-    now = now or datetime.now(timezone.utc)
+    # Reference time: when the table was exported.  QRadar's own components update last-seen continuously, so the newest last-seen is
+    # the collection moment; "now" would age every source by however long ago the bundle was captured.
+    now = now or max((d for d in (_dt(s.get("last_event")) for s in sources) if d), default=datetime.now(timezone.utc))
     st = Counter(s["status"] for s in sources)
     total_eps = sum(s["eps"] for s in sources)
-    proto = defaultdict(lambda: {"count": 0, "eps": 0.0})
+    active_eps = [s["eps"] for s in sources if s["status"] in ("enabled", "error") and s["eps"] > 0]
+    mean_eps = statistics.fmean(active_eps) if active_eps else 0.0
+    proto = defaultdict(lambda: {"count": 0, "eps": 0.0, "critical": 0, "warning": 0})
     types = defaultdict(lambda: {"count": 0, "eps": 0.0})
-    problematic: list[dict[str, Any]] = []
+    catalog: dict[str, dict[str, Any]] = {}
+    unknown_reasons: Counter[str] = Counter()
+    rows: list[dict[str, Any]] = []
     for s in sources:
+        he = s["eps"] >= HIGH_EPS_ABS or (s["eps"] >= 100 and mean_eps > 0 and s["eps"] >= 4 * mean_eps)
+        a = assess_source(s, now, he)
+        row = {**s, **a, "high_eps": he}
+        if he:
+            row["flags"] = sorted({*row["flags"], "high_eps"})
+        rows.append(row)
         p = proto[s["protocol_group"]]
         p["count"] += 1
         p["eps"] += s["eps"]
+        p["critical"] += a["health"] == "critical"
+        p["warning"] += a["health"] == "warning"
         t = types[s["type"]]
         t["count"] += 1
         t["eps"] += s["eps"]
-        le = _dt(s.get("last_event"))
-        age_h = (now - le).total_seconds() / 3600 if le else None
-        reasons = []
-        if s["status"] == "error":
-            reasons.append("Status ERROR" + (f" ({s['status_raw']})" if s.get("status_raw") else ""))
-        if s["status"] == "enabled" and age_h is not None and age_h > silent_hours:
-            reasons.append(f"No events for {age_h / 24:.1f} days")
-        if s["status"] == "enabled" and le is None and s["eps"] == 0:
-            reasons.append("Enabled but never reported events")
-        if s["status"] == "unknown":
-            reasons.append("Status unknown")
-        if reasons:
-            problematic.append({"id": s["id"], "name": s["name"], "type": s["type"], "protocol": s["protocol"], "status": s["status"],
-                                "eps": s["eps"], "last_event": s.get("last_event"), "reasons": reasons,
-                                "severity": "high" if s["status"] == "error" else "medium"})
-    top = sorted(sources, key=lambda s: s["eps"], reverse=True)[:15]
+        c = catalog.setdefault(s["protocol"], {"protocol": s["protocol"], "family": s["protocol_group"], "count": 0, "source_table": s.get("protocol_table"),
+                                               "source_file": s.get("protocol_source_file"), "confidences": [], "methods": Counter(), "protocol_id": s.get("protocol_id")})
+        c["count"] += 1
+        c["confidences"].append(s.get("protocol_confidence") or 0)
+        c["methods"][s.get("protocol_method") or "-"] += 1
+        if s["protocol_group"] == UNKNOWN:
+            unknown_reasons[s.get("protocol_unknown_reason") or "no metadata"] += 1
+
+    total = len(rows)
+    sev = Counter(r["severity"] for r in rows)
+    health = Counter(r["health"] for r in rows)
+    flag = Counter(f for r in rows for f in r["flags"])
+    groups = group_findings(rows, total)
+    problematic = sorted((r for r in rows if r["severity"] in ("critical", "high", "medium")), key=lambda r: (SEV_RANK[r["severity"]], -(r.get("peak_eps") or 0), -r["eps"]))
+    prob_view = [{"id": r["id"], "name": r["name"], "type": r["type"], "protocol": r["protocol"], "status": r["status"], "eps": r["eps"], "last_event": r.get("last_event"),
+                  "reasons": r["issues"], "severity": r["severity"], "impact": r["impact"], "recommendation": r["recommendation"], "flags": r["flags"]} for r in problematic]
+    top = sorted(rows, key=lambda s: s["eps"], reverse=True)[:15]
     enabled = [s for s in sources if s["status"] in ("enabled", "error")]
-    protocols = [{"name": n, "count": proto[n]["count"], "eps": round(proto[n]["eps"], 2)} for n in PROTOCOL_ORDER if n in proto]
+    order = {n: i for i, n in enumerate(PROTOCOL_ORDER)}
+    protocols = [{"name": n, "count": v["count"], "eps": round(v["eps"], 2), "critical": v["critical"], "warning": v["warning"]}
+                 for n, v in sorted(proto.items(), key=lambda kv: (kv[0] == UNKNOWN, order.get(kv[0], 999), -kv[1]["count"]))]
     types_sorted = sorted(({"name": k, "count": v["count"], "eps": round(v["eps"], 2)} for k, v in types.items()), key=lambda x: (-x["eps"], -x["count"]))
+    cat = sorted(({"protocol": c["protocol"], "family": c["family"], "count": c["count"], "source_table": c["source_table"], "source_file": c["source_file"],
+                   "confidence": round(sum(c["confidences"]) / len(c["confidences"])), "protocol_id": c["protocol_id"],
+                   "method": c["methods"].most_common(1)[0][0]} for c in catalog.values()), key=lambda x: -x["count"])
+    hs = health_score(total, health.get("critical", 0), health.get("warning", 0), sev.get("low", 0))
+    inv = [{k: r.get(k) for k in ("id", "name", "identifier", "sending_ip", "target_host", "type", "type_name", "category", "protocol", "protocol_group", "protocol_id",
+                                  "protocol_method", "protocol_table", "protocol_source_file", "protocol_confidence", "status", "enabled", "eps", "peak_eps", "last_event", "host",
+                                  "severity", "health", "flags", "issue", "impact", "recommendation", "internal", "wincollect", "autodiscovered")} for r in
+           sorted(rows, key=lambda r: (SEV_RANK[r["severity"]], -r["eps"], str(r["name"])))[:SOURCE_CAP]]
     return {
-        "total": len(sources), "enabled": st.get("enabled", 0), "disabled": st.get("disabled", 0), "error": st.get("error", 0),
+        "total": total, "enabled": st.get("enabled", 0), "disabled": st.get("disabled", 0), "error": st.get("error", 0),
         "unknown": st.get("unknown", 0), "total_eps": round(total_eps, 2),
         "average_eps": round(total_eps / len(enabled), 2) if enabled else 0.0,
+        "healthy": health.get("healthy", 0), "warning": health.get("warning", 0), "critical": health.get("critical", 0),
+        "by_severity": {k: sev.get(k, 0) for k in ("critical", "high", "medium", "low", "healthy")},
+        "counts": {"healthy": health.get("healthy", 0), "warning": health.get("warning", 0), "critical": health.get("critical", 0), "disabled": st.get("disabled", 0),
+                   "no_events": flag.get("no_events", 0), "parsing_error": flag.get("parsing_error", 0), "unknown_status": st.get("unknown", 0),
+                   "high_eps": flag.get("high_eps", 0), "status_error": flag.get("status_error", 0), "unknown_protocol": flag.get("unknown_protocol", 0)},
+        "health_score": hs, "as_of": now.isoformat(),
         "top_eps": [{"name": s["name"], "type": s["type"], "eps": s["eps"], "protocol": s["protocol"]} for s in top],
-        "protocols": protocols, "types": types_sorted[:40],
-        "problematic": sorted(problematic, key=lambda p: (p["severity"] != "high", -p["eps"])),
-        "silent_count": sum(1 for p in problematic if any("No events" in r or "never" in r for r in p["reasons"])),
-        "unparsed_types": sum(v["count"] for k, v in types.items() if re.search(r"unknown|stored|sim generic|generic", k, re.I)),
+        "protocols": protocols, "protocol_catalog": cat, "types": types_sorted[:40],
+        "unknown_protocols": {"count": proto.get(UNKNOWN, {}).get("count", 0), "reasons": [{"reason": k, "count": v} for k, v in unknown_reasons.most_common(5)]},
+        "problematic": prob_view, "groups": groups, "sources": inv, "sources_truncated": total > SOURCE_CAP,
+        "silent_count": flag.get("no_events", 0),
+        "unparsed_types": sum(1 for r in rows if "generic_dsm" in r["issue_kinds"] or "parsing" in r["issue_kinds"]),
+    }
+
+
+# ---------------------------------------------------------------------------
+# Search (shared semantics with the UI): every term must match one of the searchable fields
+SEARCH_FIELDS = ("name", "type", "type_name", "protocol", "protocol_group", "identifier", "sending_ip", "target_host", "status", "host", "severity", "health", "id", "category")
+_KEYWORDS = {
+    "error": lambda s: s["status"] == "error" or any(f in s["flags"] for f in ("status_error", "parsing_error")) or bool(re.search(r"error|fail", s.get("issue") or "", re.I)),
+    "errors": None, "failed": None, "failing": None,
+    "problem": lambda s: s["severity"] in ("critical", "high", "medium"), "problems": None, "problematic": None,
+    "silent": lambda s: "no_events" in s["flags"], "noevents": None,
+    "healthy": lambda s: s["health"] == "healthy", "warning": lambda s: s["health"] == "warning", "critical": lambda s: s["health"] == "critical",
+    "disabled": lambda s: s["status"] == "disabled",
+}
+for _k in ("errors", "failed", "failing"):
+    _KEYWORDS[_k] = _KEYWORDS["error"]
+for _k in ("problems", "problematic"):
+    _KEYWORDS[_k] = _KEYWORDS["problem"]
+_KEYWORDS["noevents"] = _KEYWORDS["silent"]
+
+
+def search_sources(sources: list[dict[str, Any]], query: str) -> list[dict[str, Any]]:
+    terms = [t for t in re.split(r"\s+", (query or "").strip().lower()) if t]
+    if not terms:
+        return list(sources)
+    out = []
+    for s in sources:
+        blob = " ".join(str(s.get(f) or "") for f in SEARCH_FIELDS).lower()
+        if all((t in blob) or (t in _KEYWORDS and _KEYWORDS[t](s)) for t in terms):
+            out.append(s)
+    return out
+
+
+FILTERS = {
+    "all": lambda s: True, "healthy": lambda s: s["health"] == "healthy", "warning": lambda s: s["health"] == "warning",
+    "critical": lambda s: s["health"] == "critical", "disabled": lambda s: s["status"] == "disabled",
+    "no_events": lambda s: "no_events" in s["flags"], "parsing_error": lambda s: "parsing_error" in s["flags"],
+    "unknown_status": lambda s: s["status"] == "unknown",
+}
+
+
+def report_view(ls: dict[str, Any], full_inventory: bool = False) -> dict[str, Any]:
+    """What the customer report shows: executive summary, critical / high findings, recommendations and the Top-20 problematic sources.
+    The full inventory is only included when explicitly requested."""
+    srcs = ls.get("sources") or []
+    prob = [s for s in srcs if s["severity"] in ("critical", "high", "medium") or "high_eps" in s["flags"]
+            or "no_events" in s["flags"] or "parsing_error" in s["flags"] or s["status"] in ("disabled", "error")]
+    def entry(s: dict[str, Any]) -> dict[str, Any]:
+        return {"name": s["name"], "type": s["type"], "protocol": s["protocol"], "severity": s["severity"], "status": s["status"], "eps": s["eps"],
+                "issue": s["issue"], "last_event": (s.get("last_event") or "")[:16].replace("T", " ") or "Never", "impact": s["impact"], "recommendation": s["recommendation"]}
+    crit = [entry(s) for s in srcs if s["severity"] == "critical"]
+    high = [entry(s) for s in srcs if s["severity"] == "high"]
+    ranked = [entry(s) for s in sorted(prob, key=lambda s: (SEV_RANK[s["severity"]], -(s.get("peak_eps") or 0), -s["eps"]))]
+    return {
+        "summary": {"total": ls.get("total", 0), "healthy": ls.get("healthy", 0), "warning": ls.get("warning", 0), "critical": ls.get("critical", 0),
+                    "disabled": ls.get("disabled", 0), "no_events": (ls.get("counts") or {}).get("no_events", 0), "health_score": (ls.get("health_score") or {}).get("score"),
+                    "health_label": (ls.get("health_score") or {}).get("label")},
+        "critical_findings": crit[:TOP_N], "critical_total": len(crit), "high_findings": high[:TOP_N], "high_total": len(high),
+        "recommendations": [g["recommendation"] for g in (ls.get("groups") or []) if g["severity"] in ("critical", "high")][:10],
+        "top_problematic": ranked[:TOP_N], "problematic_total": len(ranked),
+        "inventory": [entry(s) for s in srcs] if full_inventory else [], "full_inventory": bool(full_inventory),
     }
 
 

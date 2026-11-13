@@ -12,8 +12,11 @@ import assessment from "./fixtures/assessment.json";
 import assessments from "./fixtures/assessments.json";
 import overview from "./fixtures/overview.json";
 import deployment from "./fixtures/deployment.json";
+import architecture from "./fixtures/architecture.json";
 import logsources from "./fixtures/logsources.json";
 import licensing from "./fixtures/licensing.json";
+import sizing from "./fixtures/sizing.json";
+import hosts from "./fixtures/hosts.json";
 import performance from "./fixtures/performance.json";
 import health from "./fixtures/health.json";
 import applications from "./fixtures/applications.json";
@@ -24,7 +27,7 @@ import users from "./fixtures/users.json";
 import audit from "./fixtures/audit.json";
 
 export const AID = (assessment as { id: string }).id;
-export const fx = { assessment, assessments, overview, deployment, logsources, licensing, performance, health, applications, notifications, findings, reportconfig, users, audit };
+export const fx = { assessment, assessments, overview, deployment, architecture, logsources, licensing, sizing, hosts, performance, health, applications, notifications, findings, reportconfig, users, audit };
 
 export const mkUser = (role: Role): User => ({ id: "u1", email: `${role}@example.com`, full_name: `Test ${role}`, role, is_active: true, created_at: "2026-01-01T00:00:00", last_login: null });
 export const signIn = (role: Role = "administrator") => { act(() => { store.dispatch(loggedIn({ token: "tok", user: mkUser(role) })); }); };
@@ -39,8 +42,11 @@ export const defaultRoutes = (): Routes => ({
   [`GET ${A}`]: assessment,
   [`GET ${A}/overview`]: overview,
   [`GET ${A}/deployment`]: deployment,
+  [`GET ${A}/deployment/architecture`]: architecture,
   [`GET ${A}/logsources-analysis`]: logsources,
   [`GET ${A}/licensing`]: licensing,
+  [`GET ${A}/sizing`]: sizing,
+  [`GET ${A}/hosts`]: hosts,
   [`GET ${A}/performance`]: performance,
   [`GET ${A}/health`]: health,
   [`GET ${A}/applications`]: applications,

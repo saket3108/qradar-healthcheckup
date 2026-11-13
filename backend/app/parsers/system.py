@@ -34,6 +34,20 @@ def parse_df(text: str) -> list[dict[str, Any]]:
     return out
 
 
+_MOUNT_CMD = re.compile(r"^(?P<dev>\S+) on (?P<mnt>\S.*?) type (?P<fs>\S+)(?: \((?P<opt>[^)]*)\))?\s*$")
+_MOUNT_PROC = re.compile(r"^(?P<dev>\S+) (?P<mnt>/\S*) (?P<fs>\S+) (?P<opt>\S+) \d+ \d+\s*$")
+
+
+def parse_mount(text: str) -> dict[str, dict[str, str]]:
+    """``mount`` output (``/dev/sr0 on /media/cdrom type iso9660 (ro,...)``) or ``/proc/mounts`` -> ``{mount: {device, fstype, options}}``."""
+    out: dict[str, dict[str, str]] = {}
+    for l in text.splitlines():
+        m = _MOUNT_CMD.match(l.strip()) or _MOUNT_PROC.match(l.strip())
+        if m:
+            out[m["mnt"]] = {"device": m["dev"], "fstype": m["fs"], "options": m["opt"] or ""}
+    return out
+
+
 def parse_free(text: str) -> dict[str, Any]:
     mem: dict[str, Any] = {}
     unit = 1024

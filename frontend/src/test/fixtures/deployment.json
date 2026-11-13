@@ -1,1 +1,1153 @@
-{"topology":{"nodes":[{"id":"53","hostname":"qr-console01","ip":"10.10.1.10","role":"Console","status_raw":"active","version":"7.5.0","components":["Console"],"ha_role":null,"ha_peer":null,"ha_status":null,"eps":null,"fpm":null,"token":true,"source":["deployment.xml","managedhost"],"cpu_cores":32,"memory_bytes":137438953472,"disk_bytes":8589934592000,"last_seen":null,"perf_key":"get_logs_qr-console01/qr-console01_10.10.1.10","os":null,"notifications":4,"status":"healthy","health":80},{"id":"55","hostname":"qr-ep01","ip":"10.10.1.21","role":"EP","status_raw":"active","version":"7.5.0","components":["EventProcessor"],"ha_role":null,"ha_peer":null,"ha_status":null,"eps":null,"fpm":null,"token":true,"source":["deployment.xml","managedhost"],"cpu_cores":24,"memory_bytes":68719476736,"disk_bytes":12884901888000,"last_seen":null,"perf_key":"get_logs_qr-console01/qr-ep01_10.10.1.21","os":null,"notifications":3,"status":"healthy","health":85},{"id":"56","hostname":"qr-ec01","ip":"10.10.1.22","role":"EC","status_raw":"error","version":"7.5.0","components":["EventCollector"],"ha_role":null,"ha_peer":null,"ha_status":null,"eps":null,"fpm":null,"token":true,"source":["deployment.xml","managedhost"],"cpu_cores":16,"memory_bytes":34359738368,"disk_bytes":2147483648000,"last_seen":null,"perf_key":"get_logs_qr-console01/qr-ec01_10.10.1.22","os":null,"notifications":3,"status":"error","health":5},{"id":"57","hostname":"qr-fp01","ip":"10.10.1.23","role":"FP","status_raw":"active","version":"7.5.0","components":["FlowProcessor"],"ha_role":null,"ha_peer":null,"ha_status":null,"eps":null,"fpm":null,"token":true,"source":["deployment.xml","managedhost"],"cpu_cores":16,"memory_bytes":68719476736,"disk_bytes":4294967296000,"last_seen":null,"perf_key":"get_logs_qr-console01/qr-fp01_10.10.1.23","os":null,"notifications":0,"status":"healthy","health":100},{"id":"58","hostname":"qr-apphost01","ip":"10.10.1.30","role":"App Host","status_raw":"active","version":"7.5.0","components":["AppHost"],"ha_role":null,"ha_peer":null,"ha_status":null,"eps":null,"fpm":null,"token":true,"source":["deployment.xml","managedhost"],"cpu_cores":16,"memory_bytes":68719476736,"disk_bytes":2147483648000,"last_seen":null,"perf_key":"get_logs_qr-console01/qr-apphost01_10.10.1.30","os":null,"notifications":1,"status":"healthy","health":95},{"id":"59","hostname":"qr-dn01","ip":"10.10.1.40","role":"DN","status_raw":"active","version":"7.5.0","components":["DataNode"],"ha_role":null,"ha_peer":null,"ha_status":null,"eps":null,"fpm":null,"token":true,"source":["deployment.xml","managedhost"],"cpu_cores":24,"memory_bytes":68719476736,"disk_bytes":21474836480000,"last_seen":null,"perf_key":"get_logs_qr-console01/qr-dn01_10.10.1.40","os":null,"notifications":0,"status":"healthy","health":100}],"edges":[{"source":"53","target":"55","kind":"managed"},{"source":"53","target":"56","kind":"managed"},{"source":"53","target":"57","kind":"managed"},{"source":"53","target":"58","kind":"managed"},{"source":"53","target":"59","kind":"managed"}],"ha":{"pairs":[],"protected_hosts":[],"unprotected":[{"id":"53","hostname":"qr-console01","role":"Console"},{"id":"55","hostname":"qr-ep01","role":"EP"},{"id":"59","hostname":"qr-dn01","role":"DN"}],"configured":false},"role_counts":{"Console":1,"EP":1,"EC":1,"FP":1,"App Host":1,"DN":1},"alias":{"53":"53","qr-console01":"53","10.10.1.10":"53","55":"55","qr-ep01":"55","10.10.1.21":"55","56":"56","qr-ec01":"56","10.10.1.22":"56","57":"57","qr-fp01":"57","10.10.1.23":"57","58":"58","qr-apphost01":"58","10.10.1.30":"58","59":"59","qr-dn01":"59","10.10.1.40":"59"}},"checks":[{"id":"xml","name":"Deployment XML Validation","status":"PASS","detail":"Well-formed XML with 6 host(s) and 7 component(s).","recommendation":""},{"id":"connectivity","name":"Managed Host Connectivity","status":"CRITICAL","detail":"Hosts in error/unreachable state: qr-ec01 (10.10.1.22)","recommendation":"Verify SSH/encryption tunnel (TCP 22/4333), hostcontext service and time sync on these hosts."},{"id":"refs","name":"Host References","status":"WARNING","detail":"1 component(s) reference hosts that are not defined: 999","recommendation":"Remove orphaned components via the Deployment Editor or restore the missing managed hosts, then Deploy Changes."},{"id":"consistency","name":"Deployment Consistency","status":"PASS","detail":"Host inventory is consistent between deployment.xml and the managedhost table.","recommendation":""},{"id":"token","name":"Token Validity","status":"PASS","detail":"All remote hosts have a registration token.","recommendation":""},{"id":"masterlist","name":"Masterlist Validation","status":"PASS","detail":"Masterlist lists 6 IP address(es), consistent with deployment hosts.","recommendation":""},{"id":"tunnel","name":"Tunnel Validation","status":"WARNING","detail":"3 tunnel/SSH error line(s) found in logs.","recommendation":""},{"id":"version","name":"Software Version Alignment","status":"PASS","detail":"All hosts report version 7.5.0.","recommendation":""},{"id":"ha","name":"HA Validation","status":"WARNING","detail":"No High Availability configuration detected for any host.","recommendation":"Deploy HA for the Console and critical processors."}],"environment":{"version":"7.5.0","fix_pack":"7.5.0 UP8","build":null,"deployment_type":"Distributed","install_type":"Virtual appliance","platform":"VMware Virtual Platform","manufacturer":"VMware, Inc.","software_hardware":"Virtual appliance","hosts":6,"console":"qr-console01","source_files":623574,"supported_line":true}}
+{
+ "topology": {
+  "nodes": [
+   {
+    "id": "53",
+    "hostname": "qr-console01",
+    "ip": "10.10.1.10",
+    "role": "Console",
+    "status_raw": "active",
+    "version": "7.5.0",
+    "components": [
+     "Console"
+    ],
+    "ha_role": null,
+    "ha_peer": null,
+    "ha_status": null,
+    "eps": null,
+    "fpm": null,
+    "token": true,
+    "source": [
+     "deployment.xml",
+     "managedhost"
+    ],
+    "cpu_cores": 32,
+    "memory_bytes": 137438953472,
+    "disk_bytes": 8589934592000,
+    "last_seen": null,
+    "perf_key": "get_logs_qr-console01/qr-console01_10.10.1.10",
+    "os": null,
+    "notifications": 4,
+    "status": "healthy",
+    "health": 80,
+    "parent": null,
+    "parents": [],
+    "children": [
+     "55",
+     "57",
+     "58"
+    ],
+    "upstream": [],
+    "downstream": [
+     "55",
+     "57",
+     "58"
+    ],
+    "level": 1,
+    "linked": true,
+    "hierarchy_root": true
+   },
+   {
+    "id": "55",
+    "hostname": "qr-ep01",
+    "ip": "10.10.1.21",
+    "role": "EP",
+    "status_raw": "active",
+    "version": "7.5.0",
+    "components": [
+     "EventProcessor"
+    ],
+    "ha_role": null,
+    "ha_peer": null,
+    "ha_status": null,
+    "eps": null,
+    "fpm": null,
+    "token": true,
+    "source": [
+     "deployment.xml",
+     "managedhost"
+    ],
+    "cpu_cores": 24,
+    "memory_bytes": 68719476736,
+    "disk_bytes": 12884901888000,
+    "last_seen": null,
+    "perf_key": "get_logs_qr-console01/qr-ep01_10.10.1.21",
+    "os": null,
+    "notifications": 3,
+    "status": "healthy",
+    "health": 85,
+    "parent": "53",
+    "parents": [
+     "53"
+    ],
+    "children": [
+     "56"
+    ],
+    "upstream": [
+     "53"
+    ],
+    "downstream": [
+     "56"
+    ],
+    "level": 2,
+    "linked": true,
+    "hierarchy_root": false
+   },
+   {
+    "id": "56",
+    "hostname": "qr-ec01",
+    "ip": "10.10.1.22",
+    "role": "EC",
+    "status_raw": "error",
+    "version": "7.5.0",
+    "components": [
+     "EventCollector"
+    ],
+    "ha_role": null,
+    "ha_peer": null,
+    "ha_status": null,
+    "eps": null,
+    "fpm": null,
+    "token": true,
+    "source": [
+     "deployment.xml",
+     "managedhost"
+    ],
+    "cpu_cores": 16,
+    "memory_bytes": 34359738368,
+    "disk_bytes": 2147483648000,
+    "last_seen": null,
+    "perf_key": "get_logs_qr-console01/qr-ec01_10.10.1.22",
+    "os": null,
+    "notifications": 3,
+    "status": "error",
+    "health": 5,
+    "parent": "55",
+    "parents": [
+     "55"
+    ],
+    "children": [],
+    "upstream": [
+     "55"
+    ],
+    "downstream": [],
+    "level": 3,
+    "linked": true,
+    "hierarchy_root": false
+   },
+   {
+    "id": "57",
+    "hostname": "qr-fp01",
+    "ip": "10.10.1.23",
+    "role": "FP",
+    "status_raw": "active",
+    "version": "7.5.0",
+    "components": [
+     "FlowProcessor"
+    ],
+    "ha_role": null,
+    "ha_peer": null,
+    "ha_status": null,
+    "eps": null,
+    "fpm": null,
+    "token": true,
+    "source": [
+     "deployment.xml",
+     "managedhost"
+    ],
+    "cpu_cores": 16,
+    "memory_bytes": 68719476736,
+    "disk_bytes": 4294967296000,
+    "last_seen": null,
+    "perf_key": "get_logs_qr-console01/qr-fp01_10.10.1.23",
+    "os": null,
+    "notifications": 0,
+    "status": "healthy",
+    "health": 100,
+    "parent": "53",
+    "parents": [
+     "53"
+    ],
+    "children": [
+     "59"
+    ],
+    "upstream": [
+     "53"
+    ],
+    "downstream": [
+     "59"
+    ],
+    "level": 2,
+    "linked": true,
+    "hierarchy_root": false
+   },
+   {
+    "id": "58",
+    "hostname": "qr-apphost01",
+    "ip": "10.10.1.30",
+    "role": "App Host",
+    "status_raw": "active",
+    "version": "7.5.0",
+    "components": [
+     "AppHost"
+    ],
+    "ha_role": null,
+    "ha_peer": null,
+    "ha_status": null,
+    "eps": null,
+    "fpm": null,
+    "token": true,
+    "source": [
+     "deployment.xml",
+     "managedhost"
+    ],
+    "cpu_cores": 16,
+    "memory_bytes": 68719476736,
+    "disk_bytes": 2147483648000,
+    "last_seen": null,
+    "perf_key": "get_logs_qr-console01/qr-apphost01_10.10.1.30",
+    "os": null,
+    "notifications": 1,
+    "status": "healthy",
+    "health": 95,
+    "parent": "53",
+    "parents": [
+     "53"
+    ],
+    "children": [],
+    "upstream": [
+     "53"
+    ],
+    "downstream": [],
+    "level": 2,
+    "linked": true,
+    "hierarchy_root": false
+   },
+   {
+    "id": "59",
+    "hostname": "qr-dn01",
+    "ip": "10.10.1.40",
+    "role": "DN",
+    "status_raw": "active",
+    "version": "7.5.0",
+    "components": [
+     "DataNode"
+    ],
+    "ha_role": null,
+    "ha_peer": null,
+    "ha_status": null,
+    "eps": null,
+    "fpm": null,
+    "token": true,
+    "source": [
+     "deployment.xml",
+     "managedhost"
+    ],
+    "cpu_cores": 24,
+    "memory_bytes": 68719476736,
+    "disk_bytes": 21474836480000,
+    "last_seen": null,
+    "perf_key": "get_logs_qr-console01/qr-dn01_10.10.1.40",
+    "os": null,
+    "notifications": 0,
+    "status": "healthy",
+    "health": 100,
+    "parent": "57",
+    "parents": [
+     "57"
+    ],
+    "children": [],
+    "upstream": [
+     "57"
+    ],
+    "downstream": [],
+    "level": 3,
+    "linked": true,
+    "hierarchy_root": false
+   }
+  ],
+  "edges": [
+   {
+    "source": "55",
+    "target": "56",
+    "kind": "hierarchy",
+    "relationship": "event routing",
+    "relationships": [
+     "event routing"
+    ],
+    "evidence_source": "deployment.xml",
+    "evidence": [
+     "deployment.xml connection eventCxn: component 1056 (host 56) -> component 1055 (host 55)"
+    ],
+    "confidence": 1.0,
+    "id": "h0",
+    "label": "event routing",
+    "confidence_pct": 100
+   },
+   {
+    "source": "53",
+    "target": "55",
+    "kind": "hierarchy",
+    "relationship": "event routing",
+    "relationships": [
+     "event routing"
+    ],
+    "evidence_source": "deployment.xml",
+    "evidence": [
+     "deployment.xml connection eventCxn: component 1055 (host 55) -> component 1053 (host 53)"
+    ],
+    "confidence": 1.0,
+    "id": "h1",
+    "label": "event routing",
+    "confidence_pct": 100
+   },
+   {
+    "source": "53",
+    "target": "57",
+    "kind": "hierarchy",
+    "relationship": "flow routing",
+    "relationships": [
+     "flow routing"
+    ],
+    "evidence_source": "deployment.xml",
+    "evidence": [
+     "deployment.xml connection flowCxn: component 1057 (host 57) -> component 1053 (host 53)"
+    ],
+    "confidence": 1.0,
+    "id": "h2",
+    "label": "flow routing",
+    "confidence_pct": 100
+   },
+   {
+    "source": "57",
+    "target": "59",
+    "kind": "hierarchy",
+    "relationship": "data node attachment",
+    "relationships": [
+     "data node attachment"
+    ],
+    "evidence_source": "deployment.xml",
+    "evidence": [
+     "deployment.xml connection dnCxn: component 1059 (host 59) -> component 1057 (host 57)"
+    ],
+    "confidence": 1.0,
+    "id": "h3",
+    "label": "data node attachment",
+    "confidence_pct": 100
+   },
+   {
+    "source": "53",
+    "target": "58",
+    "kind": "hierarchy",
+    "relationship": "ssh tunnel (management)",
+    "relationships": [
+     "ssh tunnel (management)"
+    ],
+    "evidence_source": "deployment.xml",
+    "evidence": [
+     "deployment.xml sshTunnel host_58_tunnel on host 58 -> 10.10.1.10 (port 22)"
+    ],
+    "confidence": 0.9,
+    "id": "h4",
+    "label": "ssh tunnel (management)",
+    "confidence_pct": 90
+   }
+  ],
+  "ha": {
+   "pairs": [],
+   "protected_hosts": [],
+   "unprotected": [
+    {
+     "id": "53",
+     "hostname": "qr-console01",
+     "role": "Console"
+    },
+    {
+     "id": "55",
+     "hostname": "qr-ep01",
+     "role": "EP"
+    },
+    {
+     "id": "59",
+     "hostname": "qr-dn01",
+     "role": "DN"
+    }
+   ],
+   "configured": false,
+   "evidence": [
+    {
+     "source": "deployment.xml",
+     "checked": "ha attribute on 6 managedHost element(s)",
+     "result": "ha=false on every host",
+     "configured": false
+    }
+   ],
+   "conclusion": "not_configured"
+  },
+  "role_counts": {
+   "Console": 1,
+   "EP": 1,
+   "EC": 1,
+   "FP": 1,
+   "App Host": 1,
+   "DN": 1
+  },
+  "alias": {
+   "53": "53",
+   "qr-console01": "53",
+   "10.10.1.10": "53",
+   "55": "55",
+   "qr-ep01": "55",
+   "10.10.1.21": "55",
+   "56": "56",
+   "qr-ec01": "56",
+   "10.10.1.22": "56",
+   "57": "57",
+   "qr-fp01": "57",
+   "10.10.1.23": "57",
+   "58": "58",
+   "qr-apphost01": "58",
+   "10.10.1.30": "58",
+   "59": "59",
+   "qr-dn01": "59",
+   "10.10.1.40": "59"
+  },
+  "role_validation": [
+   {
+    "id": "53",
+    "hostname": "qr-console01",
+    "ip": "10.10.1.10",
+    "role": "Console",
+    "confidence": 0.95,
+    "detection_source": "deployment.xml, managedhost",
+    "evidence": [],
+    "conflicts": []
+   },
+   {
+    "id": "55",
+    "hostname": "qr-ep01",
+    "ip": "10.10.1.21",
+    "role": "EP",
+    "confidence": 0.95,
+    "detection_source": "deployment.xml, managedhost",
+    "evidence": [],
+    "conflicts": []
+   },
+   {
+    "id": "56",
+    "hostname": "qr-ec01",
+    "ip": "10.10.1.22",
+    "role": "EC",
+    "confidence": 0.95,
+    "detection_source": "deployment.xml, managedhost",
+    "evidence": [],
+    "conflicts": []
+   },
+   {
+    "id": "57",
+    "hostname": "qr-fp01",
+    "ip": "10.10.1.23",
+    "role": "FP",
+    "confidence": 0.95,
+    "detection_source": "deployment.xml, managedhost",
+    "evidence": [],
+    "conflicts": []
+   },
+   {
+    "id": "58",
+    "hostname": "qr-apphost01",
+    "ip": "10.10.1.30",
+    "role": "App Host",
+    "confidence": 0.95,
+    "detection_source": "deployment.xml, managedhost",
+    "evidence": [],
+    "conflicts": []
+   },
+   {
+    "id": "59",
+    "hostname": "qr-dn01",
+    "ip": "10.10.1.40",
+    "role": "DN",
+    "confidence": 0.95,
+    "detection_source": "deployment.xml, managedhost",
+    "evidence": [],
+    "conflicts": []
+   }
+  ],
+  "unknown": [
+   {
+    "id": "77",
+    "hostname": "mystery",
+    "reason": "no role-defining evidence",
+    "searched": [
+     "deployment.xml",
+     "managedhost"
+    ],
+    "missing": [
+     "Data Node capability"
+    ]
+   }
+  ],
+  "excluded": [
+   {
+    "id": "55",
+    "hostname": "removed-dn",
+    "ip": "10.0.0.9",
+    "status": "Deleted",
+    "reason": "managedhost status is 'Deleted'",
+    "sources": [
+     "managedhost"
+    ]
+   }
+  ],
+  "version": {
+   "value": "7.5.0",
+   "source": "managedhost / serverhost",
+   "consistent": true,
+   "candidates": []
+  },
+  "hierarchy": {
+   "rejected": [],
+   "levels": {
+    "53": 1,
+    "55": 2,
+    "57": 2,
+    "58": 2,
+    "56": 3,
+    "59": 3
+   },
+   "roots": [
+    "53"
+   ],
+   "unlinked": [],
+   "diagnostics": [
+    {
+     "id": "53",
+     "host_id": null,
+     "managed_host_id": "53",
+     "hostname": "qr-console01",
+     "ip": "10.10.1.10",
+     "role": "Console",
+     "level": 1,
+     "state": "root",
+     "parent": null,
+     "parent_id": null,
+     "children": [
+      "qr-ep01",
+      "qr-fp01",
+      "qr-apphost01"
+     ],
+     "children_ids": [
+      "55",
+      "57",
+      "58"
+     ],
+     "upstream": [],
+     "downstream": [
+      "qr-ep01",
+      "qr-fp01",
+      "qr-apphost01"
+     ],
+     "source": "deployment.xml (managedHost console=true)",
+     "confidence": 100,
+     "deployment_references": [
+      "1053"
+     ],
+     "internal_routing": []
+    },
+    {
+     "id": "55",
+     "host_id": null,
+     "managed_host_id": "55",
+     "hostname": "qr-ep01",
+     "ip": "10.10.1.21",
+     "role": "EP",
+     "level": 2,
+     "state": "linked",
+     "parent": "qr-console01",
+     "parent_id": "53",
+     "children": [
+      "qr-ec01"
+     ],
+     "children_ids": [
+      "56"
+     ],
+     "upstream": [
+      "qr-console01"
+     ],
+     "downstream": [
+      "qr-ec01"
+     ],
+     "source": "deployment.xml - event routing",
+     "confidence": 100,
+     "deployment_references": [
+      "1055"
+     ],
+     "internal_routing": []
+    },
+    {
+     "id": "56",
+     "host_id": null,
+     "managed_host_id": "56",
+     "hostname": "qr-ec01",
+     "ip": "10.10.1.22",
+     "role": "EC",
+     "level": 3,
+     "state": "linked",
+     "parent": "qr-ep01",
+     "parent_id": "55",
+     "children": [],
+     "children_ids": [],
+     "upstream": [
+      "qr-ep01"
+     ],
+     "downstream": [],
+     "source": "deployment.xml - event routing",
+     "confidence": 100,
+     "deployment_references": [
+      "1056"
+     ],
+     "internal_routing": []
+    },
+    {
+     "id": "57",
+     "host_id": null,
+     "managed_host_id": "57",
+     "hostname": "qr-fp01",
+     "ip": "10.10.1.23",
+     "role": "FP",
+     "level": 2,
+     "state": "linked",
+     "parent": "qr-console01",
+     "parent_id": "53",
+     "children": [
+      "qr-dn01"
+     ],
+     "children_ids": [
+      "59"
+     ],
+     "upstream": [
+      "qr-console01"
+     ],
+     "downstream": [
+      "qr-dn01"
+     ],
+     "source": "deployment.xml - flow routing",
+     "confidence": 100,
+     "deployment_references": [
+      "1057"
+     ],
+     "internal_routing": []
+    },
+    {
+     "id": "58",
+     "host_id": null,
+     "managed_host_id": "58",
+     "hostname": "qr-apphost01",
+     "ip": "10.10.1.30",
+     "role": "App Host",
+     "level": 2,
+     "state": "linked",
+     "parent": "qr-console01",
+     "parent_id": "53",
+     "children": [],
+     "children_ids": [],
+     "upstream": [
+      "qr-console01"
+     ],
+     "downstream": [],
+     "source": "deployment.xml - ssh tunnel (management)",
+     "confidence": 90,
+     "deployment_references": [
+      "1058"
+     ],
+     "internal_routing": []
+    },
+    {
+     "id": "59",
+     "host_id": null,
+     "managed_host_id": "59",
+     "hostname": "qr-dn01",
+     "ip": "10.10.1.40",
+     "role": "DN",
+     "level": 3,
+     "state": "linked",
+     "parent": "qr-fp01",
+     "parent_id": "57",
+     "children": [],
+     "children_ids": [],
+     "upstream": [
+      "qr-fp01"
+     ],
+     "downstream": [],
+     "source": "deployment.xml - data node attachment",
+     "confidence": 100,
+     "deployment_references": [
+      "1059"
+     ],
+     "internal_routing": []
+    }
+   ],
+   "relationship_checks": [
+    {
+     "id": "h0",
+     "parent": "qr-ep01",
+     "child": "qr-ec01",
+     "parent_role": "EP",
+     "child_role": "EC",
+     "status": "valid",
+     "rule": "EC child of EP",
+     "detail": "Relationship declared in deployment.xml and consistent with the QRadar component hierarchy.",
+     "evidence": "deployment.xml connection eventCxn: component 1056 (host 56) -> component 1055 (host 55)",
+     "confidence": 100
+    },
+    {
+     "id": "h1",
+     "parent": "qr-console01",
+     "child": "qr-ep01",
+     "parent_role": "Console",
+     "child_role": "EP",
+     "status": "valid",
+     "rule": "EP child of Console",
+     "detail": "Relationship declared in deployment.xml and consistent with the QRadar component hierarchy.",
+     "evidence": "deployment.xml connection eventCxn: component 1055 (host 55) -> component 1053 (host 53)",
+     "confidence": 100
+    },
+    {
+     "id": "h2",
+     "parent": "qr-console01",
+     "child": "qr-fp01",
+     "parent_role": "Console",
+     "child_role": "FP",
+     "status": "valid",
+     "rule": "FP child of Console",
+     "detail": "Relationship declared in deployment.xml and consistent with the QRadar component hierarchy.",
+     "evidence": "deployment.xml connection flowCxn: component 1057 (host 57) -> component 1053 (host 53)",
+     "confidence": 100
+    },
+    {
+     "id": "h3",
+     "parent": "qr-fp01",
+     "child": "qr-dn01",
+     "parent_role": "FP",
+     "child_role": "DN",
+     "status": "valid",
+     "rule": "DN child of FP",
+     "detail": "Relationship declared in deployment.xml and consistent with the QRadar component hierarchy.",
+     "evidence": "deployment.xml connection dnCxn: component 1059 (host 59) -> component 1057 (host 57)",
+     "confidence": 100
+    },
+    {
+     "id": "h4",
+     "parent": "qr-console01",
+     "child": "qr-apphost01",
+     "parent_role": "Console",
+     "child_role": "App Host",
+     "status": "valid",
+     "rule": "App Host child of Console",
+     "detail": "Relationship declared in deployment.xml and consistent with the QRadar component hierarchy.",
+     "evidence": "deployment.xml sshTunnel host_58_tunnel on host 58 -> 10.10.1.10 (port 22)",
+     "confidence": 90
+    }
+   ],
+   "internal_connections": 0,
+   "unresolved_connections": [],
+   "integrity": {
+    "status": "PASS",
+    "passed": true,
+    "checks": [
+     {
+      "id": "connected",
+      "name": "All nodes connected",
+      "status": "PASS",
+      "detail": "Every host is part of the hierarchy."
+     },
+     {
+      "id": "parents",
+      "name": "All parent relationships valid",
+      "status": "PASS",
+      "detail": "Every parent reference resolves to a deployed host with deployment evidence."
+     },
+     {
+      "id": "cycles",
+      "name": "No circular references",
+      "status": "PASS",
+      "detail": "No circular parent references."
+     },
+     {
+      "id": "source",
+      "name": "Hierarchy matches deployment.xml",
+      "status": "PASS",
+      "detail": "5 relationship(s), each backed by deployment.xml evidence."
+     }
+    ]
+   }
+  }
+ },
+ "checks": [
+  {
+   "id": "xml",
+   "name": "Deployment XML Validation",
+   "status": "PASS",
+   "detail": "Well-formed XML with 6 host(s) and 7 component(s).",
+   "recommendation": ""
+  },
+  {
+   "id": "connectivity",
+   "name": "Managed Host Connectivity",
+   "status": "CRITICAL",
+   "detail": "Hosts in error/unreachable state: qr-ec01 (10.10.1.22)",
+   "recommendation": "Verify SSH/encryption tunnel (TCP 22/4333), hostcontext service and time sync on these hosts."
+  },
+  {
+   "id": "refs",
+   "name": "Host References",
+   "status": "WARNING",
+   "detail": "1 component(s) reference hosts that are not defined: 999",
+   "recommendation": "Remove orphaned components via the Deployment Editor or restore the missing managed hosts, then Deploy Changes."
+  },
+  {
+   "id": "consistency",
+   "name": "Deployment Consistency",
+   "status": "PASS",
+   "detail": "Host inventory is consistent between deployment.xml and the managedhost table.",
+   "recommendation": ""
+  },
+  {
+   "id": "token",
+   "name": "Token Validity",
+   "status": "PASS",
+   "detail": "All remote hosts have a registration token.",
+   "recommendation": ""
+  },
+  {
+   "id": "masterlist",
+   "name": "Masterlist Validation",
+   "status": "PASS",
+   "detail": "Masterlist lists 6 IP address(es), consistent with deployment hosts.",
+   "recommendation": ""
+  },
+  {
+   "id": "tunnel",
+   "name": "Tunnel Validation",
+   "status": "WARNING",
+   "detail": "3 tunnel/SSH error line(s) found in logs.",
+   "recommendation": ""
+  },
+  {
+   "id": "version",
+   "name": "Software Version Alignment",
+   "status": "PASS",
+   "detail": "All hosts report version 7.5.0.",
+   "recommendation": ""
+  },
+  {
+   "id": "ha",
+   "name": "HA Validation",
+   "status": "WARNING",
+   "detail": "No High Availability configuration detected.",
+   "recommendation": "Deploy HA for the Console and critical processors."
+  }
+ ],
+ "environment": {
+  "version": "7.5.0",
+  "fix_pack": null,
+  "build": "2026.4.0.20260710212409",
+  "deployment_type": "Distributed",
+  "install_type": "Software Install",
+  "platform": "VMware",
+  "hosts": 6,
+  "console": "qr-console01",
+  "source_files": 623574,
+  "supported_line": true,
+  "os": "Red Hat Enterprise Linux release 8.10 (Ootpa)",
+  "console_count": 1,
+  "managed_hosts": 5,
+  "app_hosts": 1,
+  "detected_hosts": 6,
+  "validation": {
+   "fields": {
+    "version": {
+     "key": "version",
+     "label": "QRadar Version",
+     "value": "7.5.0",
+     "display": "7.5.0",
+     "source": "managedhost / serverhost",
+     "record": null,
+     "confidence": 0.95,
+     "status": "validated",
+     "reason": null,
+     "detail": {}
+    },
+    "fix_pack": {
+     "key": "fix_pack",
+     "label": "Fix Pack",
+     "value": null,
+     "display": "Unable To Validate",
+     "source": null,
+     "record": null,
+     "confidence": 0.0,
+     "status": "unvalidated",
+     "reason": "no hotfix history or fix pack statement was found in the bundle",
+     "detail": {}
+    },
+    "build": {
+     "key": "build",
+     "label": "Build",
+     "value": "2026.4.0.20260710212409",
+     "display": "2026.4.0.20260710212409",
+     "source": "nva.conf + install.log",
+     "record": null,
+     "confidence": 0.95,
+     "status": "validated",
+     "reason": null,
+     "detail": {}
+    },
+    "os": {
+     "key": "os",
+     "label": "Operating System",
+     "value": "Red Hat Enterprise Linux release 8.10 (Ootpa)",
+     "display": "Red Hat Enterprise Linux release 8.10 (Ootpa)",
+     "source": "nva.conf",
+     "record": null,
+     "confidence": 0.9,
+     "status": "validated",
+     "reason": null,
+     "detail": {}
+    },
+    "install_type": {
+     "key": "install_type",
+     "label": "Installation Type",
+     "value": "Software Install",
+     "display": "Software Install",
+     "source": "deployment.xml",
+     "record": null,
+     "confidence": 0.85,
+     "status": "validated",
+     "reason": null,
+     "detail": {}
+    },
+    "platform": {
+     "key": "platform",
+     "label": "Platform",
+     "value": "VMware",
+     "display": "VMware",
+     "source": "dmidecode.txt",
+     "record": null,
+     "confidence": 0.95,
+     "status": "validated",
+     "reason": null,
+     "detail": {}
+    },
+    "console_count": {
+     "key": "console_count",
+     "label": "Console Count",
+     "value": 1,
+     "display": "1",
+     "source": "deployment.xml + managedhost table",
+     "record": null,
+     "confidence": 0.95,
+     "status": "validated",
+     "reason": null,
+     "detail": {}
+    },
+    "detected_hosts": {
+     "key": "detected_hosts",
+     "label": "Detected Hosts",
+     "value": 6,
+     "display": "6",
+     "source": "deployment.xml + managedhost table",
+     "record": null,
+     "confidence": 0.95,
+     "status": "validated",
+     "reason": null,
+     "detail": {}
+    },
+    "managed_hosts": {
+     "key": "managed_hosts",
+     "label": "Managed Hosts",
+     "value": 5,
+     "display": "5",
+     "source": "deployment.xml + managedhost table",
+     "record": null,
+     "confidence": 0.95,
+     "status": "validated",
+     "reason": null,
+     "detail": {}
+    },
+    "app_hosts": {
+     "key": "app_hosts",
+     "label": "App Hosts",
+     "value": 1,
+     "display": "1",
+     "source": "deployment.xml + managedhost table",
+     "record": null,
+     "confidence": 0.95,
+     "status": "validated",
+     "reason": null,
+     "detail": {}
+    },
+    "deployment_type": {
+     "key": "deployment_type",
+     "label": "Deployment Type",
+     "value": "Distributed",
+     "display": "Distributed",
+     "source": "deployment.xml + managedhost table",
+     "record": null,
+     "confidence": 0.95,
+     "status": "validated",
+     "reason": null,
+     "detail": {}
+    },
+    "eps_license": {
+     "key": "eps_license",
+     "label": "EPS License",
+     "value": "25,000 EPS",
+     "display": "25,000 EPS",
+     "source": "license_key records",
+     "record": null,
+     "confidence": 0.9,
+     "status": "validated",
+     "reason": null,
+     "detail": {}
+    },
+    "fpm_license": {
+     "key": "fpm_license",
+     "label": "FPM License",
+     "value": "600,000 FPM",
+     "display": "600,000 FPM",
+     "source": "license_key records",
+     "record": null,
+     "confidence": 0.9,
+     "status": "validated",
+     "reason": null,
+     "detail": {}
+    }
+   },
+   "hosts": {
+    "detected": 6,
+    "console": 1,
+    "app_hosts": 1,
+    "managed": 5,
+    "result": "PASS",
+    "reasons": [],
+    "corrections": [],
+    "sources": [
+     {
+      "source": "deployment.xml",
+      "hosts": 6,
+      "consoles": [
+       "1"
+      ]
+     }
+    ],
+    "confidence": 0.95,
+    "console_hostname": "qr-console01",
+    "console_ip": "10.0.0.1",
+    "console_id": "1",
+    "excluded": []
+   },
+   "audit": [
+    {
+     "key": "version",
+     "label": "QRadar Version",
+     "ok": true,
+     "display": "7.5.0",
+     "confidence": 0.95,
+     "source": "managedhost / serverhost",
+     "reason": null
+    },
+    {
+     "key": "console_count",
+     "label": "Console Count",
+     "ok": true,
+     "display": "1",
+     "confidence": 0.95,
+     "source": "deployment.xml + managedhost table",
+     "reason": null
+    },
+    {
+     "key": "managed_hosts",
+     "label": "Managed Hosts",
+     "ok": true,
+     "display": "5",
+     "confidence": 0.95,
+     "source": "deployment.xml + managedhost table",
+     "reason": null
+    },
+    {
+     "key": "eps_license",
+     "label": "EPS License",
+     "ok": true,
+     "display": "25,000 EPS",
+     "confidence": 0.9,
+     "source": "license_key records",
+     "reason": null
+    },
+    {
+     "key": "fpm_license",
+     "label": "FPM License",
+     "ok": true,
+     "display": "600,000 FPM",
+     "confidence": 0.9,
+     "source": "license_key records",
+     "reason": null
+    },
+    {
+     "key": "install_type",
+     "label": "Installation Type",
+     "ok": true,
+     "display": "Software Install",
+     "confidence": 0.85,
+     "source": "deployment.xml",
+     "reason": null
+    },
+    {
+     "key": "platform",
+     "label": "Platform",
+     "ok": true,
+     "display": "VMware",
+     "confidence": 0.95,
+     "source": "dmidecode.txt",
+     "reason": null
+    }
+   ],
+   "all_validated": true,
+   "rule": "A value is shown only when its source was found, parsed and validated."
+  }
+ },
+ "ha_assessment": {
+  "status": "not_configured",
+  "status_label": "Not Configured",
+  "pairs": 0,
+  "protected_hosts": [],
+  "unprotected_hosts": [
+   {
+    "id": "53",
+    "hostname": "qr-console01",
+    "role": "Console"
+   },
+   {
+    "id": "55",
+    "hostname": "qr-ep01",
+    "role": "Event Processor"
+   },
+   {
+    "id": "59",
+    "hostname": "qr-dn01",
+    "role": "Data Node"
+   }
+  ],
+  "protected_text": "No protected hosts detected.",
+  "risk": "High",
+  "risk_label": "No HA configured for critical infrastructure",
+  "headline": "No High Availability configuration detected.",
+  "summary": [
+   "No HA pairs were detected in the deployment.",
+   "All managed hosts are operating in standalone mode.",
+   "Failure of any host could result in service interruption until manual recovery is completed."
+  ],
+  "recommendation": "Consider implementing High Availability for critical QRadar components (Console, Event Processors and Data Nodes) to improve resilience and minimize outage risk.",
+  "check_status": "WARNING"
+ }
+}

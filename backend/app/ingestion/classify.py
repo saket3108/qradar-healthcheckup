@@ -3,11 +3,15 @@ from __future__ import annotations
 
 import re
 
-CATEGORIES = ("deployment", "hostcontext", "autoupdate", "db_dump", "sar", "system", "config",
+CATEGORIES = ("deployment", "perfdata", "hostcontext", "autoupdate", "db_dump", "sar", "system", "config",
               "application", "wincollect", "logsource", "log", "other")
 
 _RULES: list[tuple[str, re.Pattern[str]]] = [
     ("deployment", re.compile(r"(^|/)deployment[^/]*\.xml(\.gz)?$|(^|/)(globalconfig|staging)/[^/]*deployment[^/]*\.xml$", re.I)),
+    # QRadar systemStabMon collector output (PERFDATA_LOGS) and generic performance-collector directories;
+    # includes the daily *.gz rotations so older days are not lost.
+    ("perfdata", re.compile(r"(^|/)systemStabMon/|(^|/)PERFDATA_LOGS/|(^|/)(sysstat|performance|perf_?data)/|"
+                            r"(^|/)var/log/sa/|(^|/)(mpstat|pidstat|dstat)[^/]*$", re.I)),
     ("hostcontext", re.compile(r"hostcontext", re.I)),
     ("autoupdate", re.compile(r"auto[_-]?update|autoupdate", re.I)),
     ("wincollect", re.compile(r"wincollect|win_collect", re.I)),
@@ -46,7 +50,7 @@ def member_cap(category: str, global_cap: int, text_cap: int) -> int:
         return min(LOG_MAX_BYTES, text_cap)
     if category in ("db_dump",):
         return global_cap
-    if category in ("sar", "system", "config", "deployment", "hostcontext", "autoupdate", "application",
+    if category in ("sar", "perfdata", "system", "config", "deployment", "hostcontext", "autoupdate", "application",
                     "wincollect", "logsource"):
-        return min(text_cap, CONFIG_MAX_BYTES) if category != "sar" else text_cap
+        return min(text_cap, CONFIG_MAX_BYTES) if category not in ("sar", "perfdata") else text_cap
     return OTHER_MAX_BYTES

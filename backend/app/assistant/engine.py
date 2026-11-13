@@ -21,10 +21,13 @@ SEV_ORDER = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
 
 INTENTS: list[tuple[str, re.Pattern[str]]] = [
     ("why_score_low", re.compile(r"why.*(health|score).*(low|bad|poor|down|\d)|(low|poor|bad).*(health )?score|score.*(explain|breakdown|reason)|what.*(drag|lower|reduc).*score", re.I)),
-    ("critical", re.compile(r"(show|list|what|give).*(critical|urgent|severe)|critical (findings|issues)|p1\b", re.I)),
+    ("critical", re.compile(r"(show|list|what|give).*(critical|urgent|severe)|critical (findings|issues)|\bp1\b", re.I)),
     ("fix_first", re.compile(r"(fix|address|prioriti[sz]e|tackle|start).*first|top (priorit|recommend|action)|what should.*(customer|we|i).*(do|fix)|next steps?|priorit", re.I)),
     ("eps_high", re.compile(r"(why|what).*(eps|events? per second).*(high|spike|exceed|licen)|\beps\b.*(high|exceed|license|licence|usage|consum)|top eps|noisy", re.I)),
     ("explain_notification", re.compile(r"explain.*notif|notif.*(mean|explain|about)|what does.*notif|notification\s*#?\s*\d+", re.I)),
+    ("hosts", re.compile(r"(which|what|worst|top|most).*(managed )?hosts?.*(problem|issue|unhealthy|critical|cause|causing|worst)|problematic hosts?|host (health|score)|managed host (health|analysis)|"
+                         r"per[- ]host|host[- ]by[- ]host|\b(ep|ec|fp|dn|apphost)\d\b", re.I)),
+    ("sizing", re.compile(r"siz(e|ing)|undersiz|vcpu|ibm (recommend|guidance|requirement|minimum)|compliance|below (the )?(ibm|recommend)|hardware (requirement|compliance)|infrastructure", re.I)),
     ("license", re.compile(r"licen[sc]e|fpm|forecast|capacity|growth", re.I)),
     ("wincollect", re.compile(r"wincollect|win collect|agents?", re.I)),
     ("logsources", re.compile(r"log ?sources?|dsm|parsing|silent|protocol", re.I)),
@@ -119,12 +122,21 @@ def _fix_first(q: str, ctx: AssessmentContext) -> dict[str, Any]:
     return {"answer": "\n".join(lines), "references": [t["code"] for t in top[:5]]}
 
 
+def _usage_sentence(m: dict[str, Any]) -> str:
+    """Usage wording that never invents a value: a measured figure, or the reason none can be given."""
+    u = m.get("usage") or {}
+    if u.get("status") != "validated":
+        return (u.get("text") or "Usage Data Not Available") + (f" ({u['reason']})" if u.get("reason") else "") + "."
+    peak = f", peak **{m['peak']:.2f}**" if m.get("peak") is not None else ", peak Not Available In Bundle"
+    return f"Current **{m['current']:.2f}** ({m['consumption_pct']:.2f}% of the licence){peak}. Risk: **{m['risk']}**."
+
+
 def _eps(q: str, ctx: AssessmentContext) -> dict[str, Any]:
     lic, ls = ctx.get("a_licensing") or {}, ctx.get("a_logsources") or {}
     lines = []
     e = lic.get("eps") or {}
     if e.get("licensed"):
-        lines.append(f"EPS licence: **{e['licensed']:.0f}**, current **{(e.get('current') or 0):.0f}** ({e.get('consumption_pct') or 0:.0f}%), peak **{(e.get('peak') or 0):.0f}** ({e.get('peak_pct') or 0:.0f}%). Risk: **{e['risk']}**.")
+        lines.append(f"EPS licence: **{e['licensed']:.0f}**. " + _usage_sentence(e))
         if e.get("forecast"):
             lines.append("Forecast: " + ", ".join(f"{f['months']}m → {f['pct']:.0f}%" for f in e["forecast"] if f.get("pct") is not None) + ".")
     if ls.get("top_eps"):
@@ -168,14 +180,65 @@ def _explain_notification(q: str, ctx: AssessmentContext) -> dict[str, Any]:
 def _license(q: str, ctx: AssessmentContext) -> dict[str, Any]:
     lic = ctx.get("a_licensing") or {}
     if not lic.get("has_data"):
-        return {"answer": "No licensing data was found in the bundle.", "references": []}
+        disc = lic.get("discovery") or {}
+        return {"answer": f"No licensing data was found in the bundle after scanning {disc.get('files_scanned', 0)} file(s) with every extraction method.", "references": []}
     lines = [f"Overall licence utilisation risk: **{lic['utilisation_risk']}**."]
     for m in (lic.get("eps"), lic.get("fpm")):
         if m and m.get("licensed"):
-            lines.append(f"- **{m['name']}**: licensed {m['licensed']:.0f}, current {(m.get('current') or 0):.0f} ({m.get('consumption_pct') or 0:.0f}%), peak {(m.get('peak') or 0):.0f} ({m.get('peak_pct') or 0:.0f}%)"
+            lines.append(f"- **{m['name']}**: licensed {m['licensed']:.0f}. {_usage_sentence(m)}"
                          + (f", trend {m['trend']['direction']} ({m['trend']['growth_pct_per_month']}%/month)" if m.get("trend") else ""))
-    if lic.get("expiry_days") is not None:
+    if lic.get("license_status"):
+        lines.append(f"- Licence status: **{lic['license_status']}**.")
+    if lic.get("perpetual"):
+        lines.append("- Expiration: **Perpetual**.")
+    elif lic.get("expiry_days") is not None:
         lines.append(f"- Licence expiry in **{lic['expiry_days']} days**.")
+    af = lic.get("app_framework") or {}
+    if af.get("licensed") is not None:
+        lines.append(f"- App Framework: **{af['licensed']}** licensed app host(s), {af.get('installed_apps') or 0} installed app(s).")
+    return {"answer": "\n".join(lines), "references": []}
+
+
+def _hosts(q: str, ctx: AssessmentContext) -> dict[str, Any]:
+    h = ctx.get("a_hosts") or {}
+    hosts = h.get("hosts") or []
+    if not hosts:
+        return {"answer": "No managed host could be identified in this bundle.", "references": []}
+    sm = h["summary"]
+    named = [x for x in hosts if re.search(r"(?<![\w.-])" + re.escape(str(x["hostname"])) + r"(?![\w.-])", q, re.I) and len(str(x["hostname"])) > 1]
+    if named:
+        lines = []
+        for x in named:
+            lines.append(f"**{x['hostname']}** ({x['role_name']}, {x['ip'] or 'no IP'}): health score **{x['score'] if x['score'] is not None else 'n/a'}/100**, status **{x['status']}**."
+                         + (" No logs or performance data were collected from this host." if x["bundle"] == "not_collected" else ""))
+            lines += [f"- {k.replace('_', ' ').title()}: {d['score'] if d['score'] is not None else 'not measured'} - {d['summary']}" for k, d in x["dimensions"].items()]
+            lines += [f"- _Critical:_ {c['title']} - {c['detail']}" for c in x["critical_findings"]]
+            lines += [f"- _Correlation:_ {c['conclusion']} ({c['evidence']})" for c in x["correlations"]]
+            lines += [f"- _Recommendation:_ {r['recommendation']} Reason: {r['reason']}" for r in x["recommendations"][:4]]
+        return {"answer": "\n".join(lines), "references": []}
+    lines = [f"**{sm['total']}** managed host(s): {sm['healthy']} healthy, {sm['warning']} warning, {sm['critical']} critical, {sm['unknown']} not assessed."]
+    for x in sm.get("top_problematic", []):
+        lines.append(f"- **{x['hostname']}** ({x['role']}) score {x['score']}/100, {x['critical_findings']} critical finding(s): " + "; ".join(x["reasons"]))
+    for c in h.get("correlations", [])[:4]:
+        lines.append(f"- _Correlation ({c['host']}):_ {c['conclusion']} ({c['evidence']})")
+    lines += [f"- {n}" for n in h.get("notes", [])[:2]]
+    return {"answer": "\n".join(lines), "references": []}
+
+
+def _sizing(q: str, ctx: AssessmentContext) -> dict[str, Any]:
+    z = ctx.get("a_sizing") or {}
+    if not z.get("available"):
+        return {"answer": "Infrastructure sizing could not be validated: the QRadar version or the host hardware inventory was not found in the bundle.", "references": []}
+    sm, v = z["summary"], z["version"]
+    lines = [f"Hosts were compared with IBM QRadar **{v['ibm_table']}** sizing guidance (detected {v['detected']}). Infrastructure health: **{sm['health_score']}/100**. "
+             f"CPU compliance {sm['cpu_pct']:.0f}%, memory {sm['ram_pct']:.0f}%" + (f", storage {sm['storage_pct']:.0f}%." if sm.get("storage_pct") is not None else ".")]
+    for h in z["hosts"]:
+        lines.append(f"- {h['status_icon']} **{h['hostname']}** ({h['role_name']}): CPU {h['cpu']['actual']} vs IBM {h['cpu']['rec']} (min {h['cpu']['min']}), "
+                     f"RAM {h['ram']['actual']} GB vs IBM {h['ram']['rec']} GB (min {h['ram']['min']}) - **{h['status_label']}**")
+    for c in z.get("correlations", []):
+        lines.append(f"- _Correlation ({c['host']}):_ {c['text']} {c['evidence']}")
+    if not z.get("correlations") and sm["below_recommendation"] + sm["below_minimum"]:
+        lines.append("- No measured CPU or memory pressure is linked to these shortfalls in the bundle; the allocation is below guidance but utilisation does not currently show a constraint.")
     return {"answer": "\n".join(lines), "references": []}
 
 
@@ -194,11 +257,27 @@ def _logsources(q: str, ctx: AssessmentContext) -> dict[str, Any]:
     l = ctx.get("a_logsources") or {}
     if not l.get("total"):
         return {"answer": "No log source data was found in this bundle.", "references": []}
-    lines = [f"**{l['total']}** log sources: {l['enabled']} enabled, {l['disabled']} disabled, {l['error']} error, {l['unknown']} unknown; total {l['total_eps']:.0f} EPS."]
-    if l["problematic"]:
+    hs = (l.get("health_score") or {}).get("score")
+    lines = [f"**{l['total']}** log sources: {l['healthy']} healthy, {l['warning']} warning, {l['critical']} critical ({l['disabled']} disabled, "
+             f"{l['silent_count']} not reporting); log source health **{hs if hs is not None else 'n/a'}/100**; total {l['total_eps']:.0f} EPS."]
+    terms = [w for w in re.findall(r"[a-z0-9_.@-]{3,}", q.lower()) if w not in _LS_STOP]
+    if terms and l.get("sources"):
+        from app.analysis.logsources import search_sources
+        hits = search_sources(l["sources"], " ".join(terms))
+        if hits:
+            lines.append(f"\n{len(hits)} log source(s) match **{' '.join(terms)}**:")
+            lines += [f"- {h['name']} - {h['protocol']} ({h['status']}, {h['severity']})" + (f": {h['issue']}" if h.get("issue") else "") for h in hits[:10]]
+    if l.get("groups"):
+        lines.append("\nRecommendations from the findings:")
+        lines += [f"- {g['recommendation']}" for g in l["groups"][:6]]
+    elif l["problematic"]:
         lines.append("\nProblematic sources:")
         lines += [f"- {p['name']} ({p['type']}): {'; '.join(p['reasons'])}" for p in l["problematic"][:8]]
     return {"answer": "\n".join(lines), "references": ["DSM_ERRORS"]}
+
+
+_LS_STOP = {"log", "logs", "source", "sources", "what", "which", "show", "list", "the", "are", "how", "many", "have", "does", "about", "protocol", "protocols",
+            "with", "for", "all", "any", "from", "that", "this", "dsm", "parsing", "silent"}
 
 
 def _applications(q: str, ctx: AssessmentContext) -> dict[str, Any]:
@@ -213,21 +292,41 @@ def _applications(q: str, ctx: AssessmentContext) -> dict[str, Any]:
 
 
 def _performance(q: str, ctx: AssessmentContext) -> dict[str, Any]:
+    hosts = ctx.get("a_performance_hosts") or {}
+    measured = [n for n, h in hosts.items() if (h.get("verdict") or {}).get("state") not in (None, "unavailable")]
+    if not measured:
+        return {"answer": "Performance assessment unavailable. Required source data not found.", "references": []}
     p = [x for x in (ctx.get("a_performance_assessments") or []) if x["severity"] not in ("ok", "info")]
     if not p:
-        return {"answer": "No performance risks were identified in the collected system data.", "references": []}
+        partial = [n for n in measured if hosts[n]["verdict"]["state"] == "partial"]
+        if partial:
+            return {"answer": f"No performance risks were found in the data that exists, but health cannot be confirmed for {', '.join(partial)}: "
+                              "CPU or memory samples are missing.", "references": []}
+        return {"answer": "No performance risks were identified in the measured system data.", "references": []}
     p.sort(key=lambda x: (SEV_ORDER.get(x["severity"], 5)))
     lines = [f"**{len(p)} performance finding(s)**:"]
     for x in p[:8]:
         lines.append(f"- **[{x['severity'].upper()}] {x['label']} ({x['host']})**: {x['finding']} _Cause:_ {x['root_cause']}")
+    for c in (ctx.get("a_sizing") or {}).get("correlations", []):
+        lines.append(f"- **Sizing correlation ({c['host']})**: {c['text']} {c['evidence']}")
     return {"answer": "\n".join(lines), "references": []}
 
 
 def _deployment(q: str, ctx: AssessmentContext) -> dict[str, Any]:
-    topo, checks = ctx.get("a_topology") or {}, ctx.get("a_deployment_checks") or []
+    from app.analysis.ha_summary import refresh_ha_check
+    topo = ctx.get("a_topology") or {}
+    checks = refresh_ha_check(ctx.get("a_deployment_checks"), topo)
     lines = [f"Deployment: **{len(topo.get('nodes', []))}** host(s) - " + ", ".join(f"{k}: {v}" for k, v in (topo.get("role_counts") or {}).items())]
+    from app.reports import deploy_lic
+    lines.append("Topology: " + deploy_lic.hierarchy_text(topo).replace("Deployment hierarchy", "hierarchy", 1))
+    for d in (topo.get("hierarchy") or {}).get("diagnostics", []):
+        if re.search(re.escape(str(d.get("hostname") or "\0")), q, re.I) and d.get("hostname"):
+            lines.append(f"- **{d['hostname']}** ({d['role']}): parent {d['parent'] or ('none - root' if d['state'] == 'root' else 'not found (unlinked)')}; children "
+                         f"{', '.join(c for c in d['children'] if c) or 'none'}; evidence: {d['source']} ({d['confidence']}%)")
     ha = topo.get("ha") or {}
     lines.append("HA: " + (f"{len(ha['pairs'])} pair(s) configured" if ha.get("pairs") else "**not configured**"))
+    for u in topo.get("unknown") or []:
+        lines.append(f"- Unclassified host **{u['hostname']}**: {u['reason']}")
     for c in checks:
         if c["status"] != "PASS":
             lines.append(f"- **{c['status']}** - {c['name']}: {c['detail']}")
@@ -237,7 +336,11 @@ def _deployment(q: str, ctx: AssessmentContext) -> dict[str, Any]:
 def _environment(q: str, ctx: AssessmentContext) -> dict[str, Any]:
     e = ctx.get("a_environment") or {}
     s = ctx.get("executive_summary") or {}
-    lines = [f"QRadar **{e.get('version') or 'unknown version'}**, {e.get('deployment_type') or 'deployment type unknown'}, {e.get('hosts', 0)} host(s)."]
+    lines = [f"QRadar **{e.get('version') or 'Unable To Validate'}**, {e.get('deployment_type') or 'deployment type Unable To Validate'}, "
+             f"{e.get('detected_hosts') if e.get('detected_hosts') is not None else 'host count Unable To Validate'} host(s) "
+             f"(Console count {e.get('console_count') if e.get('console_count') is not None else 'Unable To Validate'}). "
+             f"Fix pack: {e.get('fix_pack') or 'Unable To Validate'}; build: {e.get('build') or 'Unable To Validate'}; "
+             f"install type: {e.get('install_type') or 'Unable To Validate'}; platform: {e.get('platform') or 'Unable To Validate'}."]
     lines += s.get("paragraphs", [])
     return {"answer": "\n\n".join(lines), "references": []}
 
@@ -255,7 +358,7 @@ def _general(q: str, ctx: AssessmentContext) -> dict[str, Any]:
 
 
 _HANDLERS = {"why_score_low": _why_score_low, "critical": _critical, "fix_first": _fix_first, "eps_high": _eps, "explain_notification": _explain_notification,
-             "license": _license, "wincollect": _wincollect, "logsources": _logsources, "applications": _applications, "performance": _performance,
+             "hosts": _hosts, "sizing": _sizing, "license": _license, "wincollect": _wincollect, "logsources": _logsources, "applications": _applications, "performance": _performance,
              "deployment": _deployment, "environment": _environment}
 
 

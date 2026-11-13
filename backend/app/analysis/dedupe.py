@@ -162,6 +162,7 @@ class DedupeContext:
 
     hosts: HostIndex = field(default_factory=HostIndex)
     mounts: dict[str, dict[str, str]] = field(default_factory=dict)          # host key -> {mount: filesystem device}
+    fs: dict[str, dict[str, Any]] = field(default_factory=dict)              # host key -> {df, mounts:{mount:{device,fstype,options}}, series, as_of}
     apps: list[dict[str, Any]] = field(default_factory=list)                 # {name, id, hosts:set[str]}
     log_sources: list[dict[str, Any]] = field(default_factory=list)          # {id, name, identifier, type}
     dsm_types: list[str] = field(default_factory=list)
@@ -186,10 +187,17 @@ class DedupeContext:
             rec = c.hosts.canon(ident.get("hostname") or ident.get("ip"))
             if not rec:
                 continue
-            m = c.mounts.setdefault(HostIndex.key_of(rec), {})
+            key = HostIndex.key_of(rec)
+            m = c.mounts.setdefault(key, {})
             for f in (p or {}).get("df") or []:
                 if f.get("mount"):
                     m.setdefault(str(f["mount"]), str(f.get("filesystem") or ""))
+            if (p or {}).get("df") or (p or {}).get("mounts"):
+                e = c.fs.setdefault(key, {"df": [], "mounts": {}, "series": {}, "as_of": None})
+                e["df"] += [dict(f) for f in (p or {}).get("df") or []]
+                e["mounts"].update((p or {}).get("mounts") or {})
+                e["series"].update((((p or {}).get("metrics") or {}).get("fs_series")) or {})
+                e["as_of"] = e["as_of"] or (p or {}).get("df_as_of")
         types: set[str] = set()
         for ls in log_sources or []:
             c.log_sources.append({"id": _clean(ls.get("id")), "name": _clean(ls.get("name")), "identifier": _clean(ls.get("identifier")),

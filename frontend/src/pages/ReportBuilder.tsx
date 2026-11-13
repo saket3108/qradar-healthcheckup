@@ -3,12 +3,15 @@ import { Download, FileText, FileType2, Image as ImageIcon, Loader2, Presentatio
 import { useEffect, useRef, useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { z } from "zod";
+import { ExportProgress } from "@/components/analysis/ExportProgress";
 import { Async, EmptyState, PageHeader, Section } from "@/components/common";
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { toast } from "@/components/ui/toast";
 import { Checkbox, Input, Label, Textarea } from "@/components/ui/primitives";
 import { useAssessmentCtx } from "@/pages/AssessmentLayout";
 import { api, downloadUrl } from "@/lib/api";
-import { useCreateExport, useExports, useReportConfig, useSaveReportConfig } from "@/lib/queries";
+import { useCreateExport, useDeleteExport, useExports, useReportConfig, useSaveReportConfig } from "@/lib/queries";
 import { errMsg, fmtBytes, fmtDate } from "@/lib/utils";
 import type { ExportRow, ReportConfigResp } from "@/types";
 
@@ -20,13 +23,14 @@ export const reportSchema = z.object({
   notes: z.string().max(20000),
   next_steps: z.string().max(20000),
   sections: z.array(z.string()).min(1, "Select at least one section"),
+  full_log_source_inventory: z.boolean().optional(),
 });
 export type ReportForm = z.infer<typeof reportSchema>;
 
 const FORMATS = [
   { key: "pdf", label: "PDF report", desc: "Consulting-style customer deliverable", icon: FileText },
   { key: "docx", label: "Word report", desc: "Editable DOCX with tables and charts", icon: FileType2 },
-  { key: "pptx", label: "PowerPoint", desc: "13-slide executive presentation", icon: Presentation },
+  { key: "pptx", label: "PowerPoint", desc: "Executive presentation with infrastructure sizing", icon: Presentation },
 ] as const;
 
 function LogoCard({ id, has, canEdit }: { id: string; has: boolean; canEdit: boolean }) {
@@ -68,8 +72,27 @@ function LogoCard({ id, has, canEdit }: { id: string; has: boolean; canEdit: boo
 function ExportsPanel({ id, canExport }: { id: string; canExport: boolean }) {
   const list = useExports(id);
   const create = useCreateExport(id);
+  const remove = useDeleteExport(id);
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [pending, setPending] = useState<string[] | null>(null);          // export ids awaiting delete confirmation
+  const [deleting, setDeleting] = useState(false);
+  const rows = list.data ?? [];
+  const toggle = (eid: string, on: boolean) => setSelected((s) => (on ? [...s, eid] : s.filter((x) => x !== eid)));
+
+  async function confirmDelete() {
+    if (!pending) return;
+    setDeleting(true);
+    const results = await Promise.allSettled(pending.map((eid) => remove.mutateAsync(eid)));
+    setDeleting(false);
+    const failed = results.flatMap((r, i) => (r.status === "rejected" ? [{ eid: pending[i]!, e: r.reason }] : []));
+    const ok = pending.length - failed.length;
+    if (ok > 0) toast.success(ok === 1 ? "Export deleted successfully" : `${ok} exports deleted successfully`);
+    if (failed.length > 0) toast.error(`Could not delete ${failed.length === 1 ? "the export" : `${failed.length} exports`}: ${errMsg(failed[0]!.e)}`);
+    setSelected(failed.map((f) => f.eid));                                  // failed rows stay listed (and selected) for a retry
+    setPending(null);
+  }
   async function gen(fmt: string) {
     setErr(null); setBusy(fmt);
     try { const r = await create.mutateAsync(fmt); window.location.assign(downloadUrl(r.download)); } catch (e) { setErr(errMsg(e)); } finally { setBusy(null); }
@@ -81,20 +104,41 @@ function ExportsPanel({ id, canExport }: { id: string; canExport: boolean }) {
           <button key={f.key} onClick={() => void gen(f.key)} disabled={!canExport || busy !== null} aria-label={`Generate ${f.label}`}
             className="group rounded-lg border bg-background/40 p-4 text-left transition-all hover:-translate-y-0.5 hover:border-primary/50 disabled:opacity-50 disabled:hover:translate-y-0">
             <f.icon className="mb-2 size-6 text-primary" /><div className="text-sm font-semibold">{f.label}</div><div className="text-xs text-muted-foreground">{f.desc}</div>
-            <div className="mt-3 flex items-center gap-1.5 text-xs font-medium text-primary">{busy === f.key ? <><Loader2 className="size-3.5 animate-spin" />Generating…</> : <><Download className="size-3.5" />Generate &amp; download</>}</div>
+            <div className="mt-3 flex items-center gap-1.5 text-xs font-medium text-primary">{busy === f.key ? <><Loader2 className="size-3.5 animate-spin" />In progress…</> : <><Download className="size-3.5" />Generate &amp; download</>}</div>
           </button>
         ))}
       </div>
+      {busy && <ExportProgress format={busy} label={FORMATS.find((f) => f.key === busy)?.label ?? busy} />}
       {!canExport && <p className="mt-3 text-xs text-muted-foreground">Your role cannot generate exports.</p>}
       {err && <p role="alert" className="mt-3 text-sm text-sev-critical">{err}</p>}
-      <div className="mt-5"><div className="label-caps mb-2">Previous exports</div>
-        {list.data && list.data.length === 0 ? <p className="text-sm text-muted-foreground">No exports generated yet.</p> : (
-          <ul className="divide-y rounded-lg border">{(list.data ?? []).map((e: ExportRow) => (
-            <li key={e.id} className="flex items-center gap-3 px-3 py-2 text-sm"><span className="w-12 font-mono text-xs font-semibold uppercase">{e.format}</span><span className="text-muted-foreground">{fmtBytes(e.size)}</span><span className="text-xs text-muted-foreground">{fmtDate(e.created_at)} · {e.created_by}</span>
-              {canExport && <a className="ml-auto inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline" href={downloadUrl(e.download)} download><Download className="size-3.5" />Download</a>}</li>
+      <div className="mt-5">
+        <div className="mb-2 flex items-center justify-between gap-2">
+          <div className="label-caps">Previous exports</div>
+          {canExport && rows.length > 0 && (
+            <div className="flex items-center gap-3">
+              <label className="flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground">
+                <Checkbox aria-label="Select all exports" checked={selected.length === rows.length} onCheckedChange={(v) => setSelected(v ? rows.map((r) => r.id) : [])} />Select all</label>
+              {selected.length > 0 && <Button type="button" size="sm" variant="destructive" onClick={() => setPending(selected)}><Trash2 />Delete selected ({selected.length})</Button>}
+            </div>
+          )}
+        </div>
+        {list.data && rows.length === 0 ? <p className="text-sm text-muted-foreground">No previous exports available</p> : (
+          <ul className="divide-y rounded-lg border">{rows.map((e: ExportRow) => (
+            <li key={e.id} className="flex items-center gap-3 px-3 py-2 text-sm">
+              {canExport && <Checkbox aria-label={`Select ${e.format.toUpperCase()} export from ${fmtDate(e.created_at)}`} checked={selected.includes(e.id)} onCheckedChange={(v) => toggle(e.id, v)} />}
+              <span className="w-12 font-mono text-xs font-semibold uppercase">{e.format}</span><span className="text-muted-foreground">{fmtBytes(e.size)}</span><span className="text-xs text-muted-foreground">{fmtDate(e.created_at)} · {e.created_by}</span>
+              {canExport && (
+                <span className="ml-auto flex items-center gap-2">
+                  <a className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline" href={downloadUrl(e.download)} download><Download className="size-3.5" />Download</a>
+                  <Button type="button" variant="ghost" size="icon" className="size-7 text-muted-foreground hover:bg-sev-critical/15 hover:text-sev-critical" aria-label={`Delete ${e.format.toUpperCase()} export from ${fmtDate(e.created_at)}`} title="Delete export" onClick={() => setPending([e.id])}><Trash2 className="size-4" /></Button>
+                </span>
+              )}
+            </li>
           ))}</ul>
         )}
       </div>
+      <ConfirmDialog open={pending !== null} title="Delete Export" busy={deleting} confirmLabel="Delete" onCancel={() => setPending(null)} onConfirm={() => void confirmDelete()}
+        message={pending && pending.length > 1 ? `Are you sure you want to permanently delete these ${pending.length} exported files? This action cannot be undone.` : "Are you sure you want to permanently delete this exported file? This action cannot be undone."} />
     </Section>
   );
 }
@@ -102,7 +146,7 @@ function ExportsPanel({ id, canExport }: { id: string; canExport: boolean }) {
 function Editor({ id, data, canEdit }: { id: string; data: ReportConfigResp; canEdit: boolean }) {
   const save = useSaveReportConfig(id);
   const c = data.config;
-  const defaults: ReportForm = { customer_name: c.customer_name ?? "", consultant_name: c.consultant_name ?? "", title: c.title, classification: c.classification, notes: c.notes, next_steps: c.next_steps.join("\n"), sections: c.sections };
+  const defaults: ReportForm = { customer_name: c.customer_name ?? "", consultant_name: c.consultant_name ?? "", title: c.title, classification: c.classification, notes: c.notes, next_steps: c.next_steps.join("\n"), sections: c.sections, full_log_source_inventory: !!c.full_log_source_inventory };
   const { register, handleSubmit, control, reset, formState: { errors, isDirty, isSubmitting } } = useForm<ReportForm>({ resolver: zodResolver(reportSchema), defaultValues: defaults });
   const [saved, setSaved] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -111,7 +155,7 @@ function Editor({ id, data, canEdit }: { id: string; data: ReportConfigResp; can
   const onSubmit = handleSubmit(async (v) => {
     setErr(null); setSaved(false);
     try {
-      await save.mutateAsync({ customer_name: v.customer_name, consultant_name: v.consultant_name, title: v.title, classification: v.classification, notes: v.notes, sections: v.sections, next_steps: v.next_steps.split("\n").map((s) => s.trim()).filter(Boolean) });
+      await save.mutateAsync({ customer_name: v.customer_name, consultant_name: v.consultant_name, title: v.title, classification: v.classification, notes: v.notes, sections: v.sections, full_log_source_inventory: !!v.full_log_source_inventory, next_steps: v.next_steps.split("\n").map((s) => s.trim()).filter(Boolean) });
       setSaved(true); setTimeout(() => setSaved(false), 2200);
     } catch (e) { setErr(errMsg(e)); }
   });
@@ -136,6 +180,12 @@ function Editor({ id, data, canEdit }: { id: string; data: ReportConfigResp; can
                 <Checkbox aria-label={s.label} checked={on} onCheckedChange={(v) => field.onChange(v ? data.available_sections.map((x) => x.key).filter((k) => k === s.key || field.value.includes(k)) : field.value.filter((k) => k !== s.key))} />{s.label}</label>); })}
           </fieldset>)} />
         {errors.sections && <p role="alert" className="mt-2 text-xs text-sev-critical">{errors.sections.message}</p>}
+        <Controller control={control} name="full_log_source_inventory" render={({ field }) => (
+          <label className="mt-4 flex items-start gap-2 border-t pt-3 text-sm">
+            <Checkbox aria-label="Include Full Log Source Inventory" checked={!!field.value} onCheckedChange={field.onChange} />
+            <span><span className="font-medium">Include Full Log Source Inventory</span>
+              <span className="block text-xs text-muted-foreground">Off by default. The report lists only critical, problematic, no-event, error, disabled, parsing and high-EPS sources (top 20 shown); turn this on to append every log source.</span></span>
+          </label>)} />
       </Section>
       <Section title="Notes and next steps" description="Notes appear in the executive summary; next steps replace the generated action plan (one per line).">
         <div className="grid gap-4 lg:grid-cols-2">

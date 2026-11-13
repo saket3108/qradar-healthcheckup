@@ -1,0 +1,214 @@
+{
+ "sizing": {
+  "available": true,
+  "version": {
+   "detected": "7.6.0.0",
+   "ibm_table": "7.6",
+   "note": null
+  },
+  "platform": "KVM",
+  "virtual": true,
+  "source": "IBM QRadar 7.6 - System requirements for virtual appliances",
+  "hosts": [
+   {
+    "hostname": "con",
+    "ip": "10.0.0.1",
+    "role": "Console",
+    "role_name": "Console (All-in-One)",
+    "model": "QRadar SIEM All-in-One Virtual 3199",
+    "model_source": "derived",
+    "appliance_type": null,
+    "platform": "KVM",
+    "virtual": true,
+    "platform_label": "Virtual",
+    "version": "7.6.0.0",
+    "tier": {
+     "label": "500 EPS or less / 25,000 FPM or less",
+     "basis": "deployment-wide peak",
+     "eps": 0.5,
+     "fpm": 0,
+     "ambiguous": false
+    },
+    "actual": {
+     "cpu": 16,
+     "ram_gb": 32.6,
+     "disk_gb": 272.2
+    },
+    "store": {
+     "size_gb": 192,
+     "use_pct": 18,
+     "free_gb": 158
+    },
+    "utilisation": {
+     "cpu_avg": 6,
+     "cpu_p95": 12,
+     "mem_avg": 42,
+     "cpu_measured": true,
+     "mem_measured": true
+    },
+    "cpu": {
+     "status": "below_recommendation",
+     "actual": 16,
+     "min": 4,
+     "rec": 24,
+     "label": "Below Recommendation",
+     "icon": "⚠"
+    },
+    "ram": {
+     "status": "below_recommendation",
+     "actual": 32.6,
+     "min": 32,
+     "rec": 64,
+     "label": "Below Recommendation",
+     "icon": "⚠"
+    },
+    "storage": {
+     "status": "compliant",
+     "actual": 272.2,
+     "min": 256,
+     "rec": 256,
+     "detail": "272.2 GB meets the IBM minimum of 256 GB.",
+     "label": "Compliant",
+     "icon": "✅"
+    },
+    "status": "below_recommendation",
+    "status_label": "Below Recommendation",
+    "status_icon": "⚠",
+    "score": 77,
+    "correlations": [
+     {
+      "metric": "ram",
+      "text": "Likely memory pressure caused by undersized allocation.",
+      "evidence": "Swap-out activity with 32.6 GB against IBM suggested 64 GB."
+     }
+    ],
+    "findings": [
+     {
+      "metric": "cpu",
+      "status": "below_recommendation",
+      "severity": "low",
+      "observation": "Console (All-in-One) 'con' has 16 vCPU; IBM QRadar 7.6 suggests 24 (minimum 4).",
+      "impact": "Reduced processing headroom.",
+      "recommendation": [
+       "Increase con from 16 to at least 24 vCPU.",
+       "Review virtualisation CPU reservations/shares and host over-commitment."
+      ],
+      "correlation": null,
+      "evidence": null,
+      "measured": "CPU averages 6%"
+     },
+     {
+      "metric": "ram",
+      "status": "below_recommendation",
+      "severity": "high",
+      "observation": "Console (All-in-One) 'con' has 32.6 GB memory; IBM QRadar 7.6 suggests 64 GB (minimum 32 GB).",
+      "impact": "Limited memory headroom.",
+      "recommendation": [
+       "Increase con memory from 32.6 GB to at least 64 GB."
+      ],
+      "correlation": "Likely memory pressure caused by undersized allocation.",
+      "evidence": "Swap-out activity with 32.6 GB against IBM suggested 64 GB.",
+      "measured": null
+     }
+    ]
+   },
+   {
+    "hostname": "ec",
+    "ip": "10.0.0.3",
+    "role": "EC",
+    "role_name": "Event Collector",
+    "model": "QRadar Event Collector Virtual 1599",
+    "model_source": "derived",
+    "appliance_type": null,
+    "platform": "KVM",
+    "virtual": true,
+    "platform_label": "Virtual",
+    "version": "7.6.0.0",
+    "tier": {
+     "label": "5,000 EPS or less",
+     "basis": "deployment-wide peak",
+     "eps": 0.5,
+     "fpm": null,
+     "ambiguous": false
+    },
+    "actual": {
+     "cpu": 16,
+     "ram_gb": 32.6,
+     "disk_gb": null
+    },
+    "store": null,
+    "utilisation": {
+     "cpu_avg": null,
+     "cpu_p95": null,
+     "mem_avg": null,
+     "cpu_measured": false,
+     "mem_measured": false
+    },
+    "cpu": {
+     "status": "compliant",
+     "actual": 16,
+     "min": 8,
+     "rec": 16,
+     "label": "Compliant",
+     "icon": "✅"
+    },
+    "ram": {
+     "status": "compliant",
+     "actual": 32.6,
+     "min": 12,
+     "rec": 16,
+     "label": "Compliant",
+     "icon": "✅"
+    },
+    "storage": {
+     "status": "unknown",
+     "actual": null,
+     "min": 256,
+     "rec": 256,
+     "detail": "Disk size is not present in the bundle for this host.",
+     "label": "Not Determined",
+     "icon": "—"
+    },
+    "status": "compliant",
+    "status_label": "Compliant",
+    "status_icon": "✅",
+    "score": 100,
+    "correlations": [],
+    "findings": []
+   }
+  ],
+  "correlations": [
+   {
+    "host": "con",
+    "metric": "ram",
+    "text": "Likely memory pressure caused by undersized allocation.",
+    "evidence": "Swap-out activity with 32.6 GB against IBM suggested 64 GB."
+   }
+  ],
+  "notes": [
+   "Platform 'KVM' was detected on the host that produced the bundle and is applied to every managed host."
+  ],
+  "assumptions": [
+   "Utilisation (CPU / memory) exists only for hosts with performance data in the bundle; other hosts are assessed on allocation alone."
+  ],
+  "summary": {
+   "hosts_total": 2,
+   "hosts_assessed": 2,
+   "compliant": 1,
+   "below_recommendation": 1,
+   "below_minimum": 0,
+   "non_compliant_hosts": [
+    "con"
+   ],
+   "cpu_pct": 50.0,
+   "ram_pct": 50.0,
+   "storage_pct": 100.0,
+   "cpu_min_pct": 100.0,
+   "ram_min_pct": 100.0,
+   "storage_min_pct": 100.0,
+   "correlations": 1,
+   "health_score": 78,
+   "grade": "C"
+  }
+ }
+}

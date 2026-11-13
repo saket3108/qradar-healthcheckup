@@ -1,1 +1,360 @@
-{"licensing":{"eps":{"name":"EPS","unit":"events/s","licensed":25000.0,"current":26886.0,"average":22069.091666666667,"peak":35987.0,"consumption_pct":107.5,"peak_pct":143.9,"trend":{"slope_per_day":109.3018,"growth_pct_per_month":11.4,"direction":"growing"},"forecast":[{"months":3,"value":45030.5,"pct":180.1},{"months":6,"value":54867.6,"pct":219.5},{"months":12,"value":74542.0,"pct":298.2}],"risk":"critical","series":[{"ts":"2026-07-02T00:00:00+00:00","value":16055.0,"peak":20872.0},{"ts":"2026-07-03T00:00:00+00:00","value":18257.0,"peak":23734.0},{"ts":"2026-07-04T00:00:00+00:00","value":17850.0,"peak":23204.0},{"ts":"2026-07-05T00:00:00+00:00","value":17083.0,"peak":22208.0},{"ts":"2026-07-06T00:00:00+00:00","value":17550.0,"peak":22814.0},{"ts":"2026-07-07T00:00:00+00:00","value":16312.0,"peak":21205.0},{"ts":"2026-07-08T00:00:00+00:00","value":18107.0,"peak":23539.0},{"ts":"2026-07-09T00:00:00+00:00","value":16582.0,"peak":21557.0},{"ts":"2026-07-10T00:00:00+00:00","value":17038.0,"peak":22149.0},{"ts":"2026-07-11T00:00:00+00:00","value":18039.0,"peak":23451.0},{"ts":"2026-07-12T00:00:00+00:00","value":18459.0,"peak":23996.0},{"ts":"2026-07-13T00:00:00+00:00","value":17605.0,"peak":22887.0},{"ts":"2026-07-14T00:00:00+00:00","value":17887.0,"peak":23253.0},{"ts":"2026-07-15T00:00:00+00:00","value":18495.0,"peak":24044.0}],"days_to_limit":0},"fpm":{"name":"FPM","unit":"flows/min","licensed":1200000.0,"current":591497.0,"average":485520.3416666667,"peak":775106.0,"consumption_pct":49.3,"peak_pct":64.6,"trend":{"slope_per_day":2354.2034,"growth_pct_per_month":11.4,"direction":"growing"},"forecast":[{"months":3,"value":969888.4,"pct":80.8},{"months":6,"value":1181766.7,"pct":98.5},{"months":12,"value":1605523.3,"pct":133.8}],"risk":"medium","series":[{"ts":"2026-07-02T00:00:00+00:00","value":353213.0,"peak":449543.0},{"ts":"2026-07-03T00:00:00+00:00","value":401651.0,"peak":511192.0},{"ts":"2026-07-04T00:00:00+00:00","value":392689.0,"peak":499786.0},{"ts":"2026-07-05T00:00:00+00:00","value":375831.0,"peak":478331.0},{"ts":"2026-07-06T00:00:00+00:00","value":386089.0,"peak":491386.0},{"ts":"2026-07-07T00:00:00+00:00","value":358856.0,"peak":456726.0},{"ts":"2026-07-08T00:00:00+00:00","value":398355.0,"peak":506997.0},{"ts":"2026-07-09T00:00:00+00:00","value":364809.0,"peak":464302.0},{"ts":"2026-07-10T00:00:00+00:00","value":374835.0,"peak":477062.0},{"ts":"2026-07-11T00:00:00+00:00","value":396856.0,"peak":505089.0},{"ts":"2026-07-12T00:00:00+00:00","value":406089.0,"peak":516840.0},{"ts":"2026-07-13T00:00:00+00:00","value":387314.0,"peak":492945.0},{"ts":"2026-07-14T00:00:00+00:00","value":393514.0,"peak":500836.0},{"ts":"2026-07-15T00:00:00+00:00","value":406891.0,"peak":517861.0}],"days_to_limit":187},"app_framework":{"licensed":10.0},"expiry":"2026-12-14T11:33:24.514516+00:00","expiry_days":44,"license_type":null,"utilisation_risk":"critical","has_data":true}}
+{
+ "licensing": {
+  "eps": {
+   "name": "EPS",
+   "unit": "events/s",
+   "licensed": 25000.0,
+   "current": 21000.0,
+   "average": 20100.0,
+   "peak": 35987.0,
+   "consumption_pct": 84.0,
+   "peak_pct": 143.9,
+   "trend": {
+    "slope_per_day": 109.3018,
+    "growth_pct_per_month": 11.4,
+    "direction": "growing"
+   },
+   "forecast": [
+    {
+     "months": 3,
+     "value": 45030.5,
+     "pct": 180.1
+    },
+    {
+     "months": 6,
+     "value": 54867.6,
+     "pct": 219.5
+    },
+    {
+     "months": 12,
+     "value": 74542.0,
+     "pct": 298.2
+    }
+   ],
+   "risk": "critical",
+   "series": [
+    {
+     "ts": "2026-07-02T00:00:00+00:00",
+     "value": 16055.0,
+     "peak": 20872.0
+    },
+    {
+     "ts": "2026-07-03T00:00:00+00:00",
+     "value": 18257.0,
+     "peak": 23734.0
+    },
+    {
+     "ts": "2026-07-04T00:00:00+00:00",
+     "value": 17850.0,
+     "peak": 23204.0
+    },
+    {
+     "ts": "2026-07-05T00:00:00+00:00",
+     "value": 17083.0,
+     "peak": 22208.0
+    },
+    {
+     "ts": "2026-07-06T00:00:00+00:00",
+     "value": 17550.0,
+     "peak": 22814.0
+    },
+    {
+     "ts": "2026-07-07T00:00:00+00:00",
+     "value": 16312.0,
+     "peak": 21205.0
+    },
+    {
+     "ts": "2026-07-08T00:00:00+00:00",
+     "value": 18107.0,
+     "peak": 23539.0
+    },
+    {
+     "ts": "2026-07-09T00:00:00+00:00",
+     "value": 16582.0,
+     "peak": 21557.0
+    },
+    {
+     "ts": "2026-07-10T00:00:00+00:00",
+     "value": 17038.0,
+     "peak": 22149.0
+    },
+    {
+     "ts": "2026-07-11T00:00:00+00:00",
+     "value": 18039.0,
+     "peak": 23451.0
+    },
+    {
+     "ts": "2026-07-12T00:00:00+00:00",
+     "value": 18459.0,
+     "peak": 23996.0
+    },
+    {
+     "ts": "2026-07-13T00:00:00+00:00",
+     "value": 17605.0,
+     "peak": 22887.0
+    },
+    {
+     "ts": "2026-07-14T00:00:00+00:00",
+     "value": 17887.0,
+     "peak": 23253.0
+    },
+    {
+     "ts": "2026-07-15T00:00:00+00:00",
+     "value": 18495.0,
+     "peak": 24044.0
+    }
+   ],
+   "days_to_limit": 0,
+   "usage": {
+    "status": "validated",
+    "reason": null,
+    "meter": true,
+    "source": "pipeline_performance_ecs_ep.csv",
+    "basis": "event processor 60sEventRate (events per second)",
+    "scope": "hosts whose pipeline files are in this bundle",
+    "text": null,
+    "peak_text": null,
+    "current_text": null
+   }
+  },
+  "fpm": {
+   "name": "FPM",
+   "unit": "flows/min",
+   "licensed": 1200000.0,
+   "current": null,
+   "average": null,
+   "peak": null,
+   "consumption_pct": null,
+   "peak_pct": null,
+   "trend": null,
+   "forecast": [],
+   "risk": "unknown",
+   "series": [
+    {
+     "ts": "2026-07-02T00:00:00+00:00",
+     "value": 353213.0,
+     "peak": 449543.0
+    },
+    {
+     "ts": "2026-07-03T00:00:00+00:00",
+     "value": 401651.0,
+     "peak": 511192.0
+    },
+    {
+     "ts": "2026-07-04T00:00:00+00:00",
+     "value": 392689.0,
+     "peak": 499786.0
+    },
+    {
+     "ts": "2026-07-05T00:00:00+00:00",
+     "value": 375831.0,
+     "peak": 478331.0
+    },
+    {
+     "ts": "2026-07-06T00:00:00+00:00",
+     "value": 386089.0,
+     "peak": 491386.0
+    },
+    {
+     "ts": "2026-07-07T00:00:00+00:00",
+     "value": 358856.0,
+     "peak": 456726.0
+    },
+    {
+     "ts": "2026-07-08T00:00:00+00:00",
+     "value": 398355.0,
+     "peak": 506997.0
+    },
+    {
+     "ts": "2026-07-09T00:00:00+00:00",
+     "value": 364809.0,
+     "peak": 464302.0
+    },
+    {
+     "ts": "2026-07-10T00:00:00+00:00",
+     "value": 374835.0,
+     "peak": 477062.0
+    },
+    {
+     "ts": "2026-07-11T00:00:00+00:00",
+     "value": 396856.0,
+     "peak": 505089.0
+    },
+    {
+     "ts": "2026-07-12T00:00:00+00:00",
+     "value": 406089.0,
+     "peak": 516840.0
+    },
+    {
+     "ts": "2026-07-13T00:00:00+00:00",
+     "value": 387314.0,
+     "peak": 492945.0
+    },
+    {
+     "ts": "2026-07-14T00:00:00+00:00",
+     "value": 393514.0,
+     "peak": 500836.0
+    },
+    {
+     "ts": "2026-07-15T00:00:00+00:00",
+     "value": 406891.0,
+     "peak": 517861.0
+    }
+   ],
+   "days_to_limit": null,
+   "usage": {
+    "status": "not_available",
+    "reason": "No current usage value was found in the bundle",
+    "meter": false,
+    "source": null,
+    "basis": null,
+    "scope": null,
+    "text": "Usage Data Not Available",
+    "peak_text": "Not Available In Bundle",
+    "current_text": "Not Available In Bundle"
+   }
+  },
+  "app_framework": {
+   "licensed": 1,
+   "app_hosts": 1,
+   "installed_apps": 10,
+   "running_apps": 9,
+   "allocated_memory_mb": 14942,
+   "total_memory_mb": 63886,
+   "available_memory_mb": 48944,
+   "default_app_memory_mb": 200,
+   "hosts": [
+    {
+     "id": "59",
+     "hostname": "qr-apphost01",
+     "licensed": true,
+     "licence": "QRadar App Host",
+     "status": "Deployed",
+     "cpu_cores": 16,
+     "memory_mb": 63886
+    }
+   ]
+  },
+  "expiry": "2026-12-14T11:33:24.514516+00:00",
+  "expiry_days": 44,
+  "license_type": null,
+  "utilisation_risk": "critical",
+  "has_data": true,
+  "license_status": "Deployed",
+  "perpetual": true,
+  "expiration_label": "Perpetual",
+  "capacity_basis": "deployed licences on active hosts that have not expired",
+  "licenses": [
+   {
+    "id": "52",
+    "source": "license_key",
+    "hostname": "qr-console01",
+    "host_status": "Active",
+    "identity": "Console",
+    "category": null,
+    "kind": "Appliance",
+    "console_event_limit": 1000,
+    "non_console_event_limit": null,
+    "flow_limit": 25000,
+    "expiration": null,
+    "perpetual": true,
+    "status": "Deployed",
+    "current": true,
+    "notes": []
+   },
+   {
+    "id": "202",
+    "source": "license_key",
+    "hostname": "qr-apphost01",
+    "host_status": "Active",
+    "identity": "QRadar App Host",
+    "category": null,
+    "kind": "App Host",
+    "console_event_limit": 5000,
+    "non_console_event_limit": null,
+    "flow_limit": 200000,
+    "expiration": null,
+    "perpetual": true,
+    "status": "Deployed",
+    "current": true,
+    "notes": []
+   },
+   {
+    "id": "102",
+    "source": "license_key",
+    "hostname": "removed-host",
+    "host_status": "Deleted",
+    "identity": "QRadar App Host",
+    "category": null,
+    "kind": "App Host",
+    "console_event_limit": 5000,
+    "non_console_event_limit": null,
+    "flow_limit": 200000,
+    "expiration": null,
+    "perpetual": true,
+    "status": "Disabled",
+    "current": true,
+    "notes": []
+   }
+  ],
+  "assumptions": [
+   "The *_fps_rate columns are read as flows per minute."
+  ],
+  "discovery": {
+   "files_scanned": 1127,
+   "files_with_references": 171,
+   "terms_searched": [
+    "license"
+   ],
+   "term_totals": {
+    "license": 900
+   },
+   "selected_method": "license_key table",
+   "parser_confidence": 0.98,
+   "references": [
+    {
+     "file": "DB_Dumps/license_key.20261101.sql",
+     "category": "database",
+     "terms": {
+      "license": 5
+     },
+     "hits": 5,
+     "sample": "license"
+    }
+   ],
+   "methods": [
+    {
+     "method": "license_key table",
+     "records": 3,
+     "usable": 3,
+     "confidence": 0.95,
+     "detail": "3 row(s) read"
+    },
+    {
+     "method": "free-text patterns",
+     "records": 0,
+     "usable": 0,
+     "confidence": 0.4,
+     "detail": "none"
+    }
+   ],
+   "values_found": [
+    {
+     "name": "Flow limit",
+     "value": 25000,
+     "licence": "Console",
+     "host": "qr-console01",
+     "file": null,
+     "source": "license_key",
+     "status": "Deployed"
+    }
+   ],
+   "tables": {
+    "license_key": 3
+   },
+   "skipped": []
+  },
+  "licensed_validated": true,
+  "usage_validated": true
+ }
+}

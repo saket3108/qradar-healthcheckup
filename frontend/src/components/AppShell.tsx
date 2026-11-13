@@ -3,6 +3,7 @@ import { Link, NavLink, Outlet } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badges";
+import { Toaster } from "@/components/ui/toast";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import { can, logout, ROLE_LABEL } from "@/store/auth";
 import { toggleTheme } from "@/store/ui";
@@ -48,6 +49,7 @@ export default function AppShell() {
         </div>
       </header>
       <main className="relative mx-auto max-w-[1600px] px-4 py-6 lg:px-6"><Outlet /></main>
+      <Toaster />
     </div>
   );
 }

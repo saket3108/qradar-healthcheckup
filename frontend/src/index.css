@@ -55,6 +55,11 @@
   .card-surface { @apply rounded-lg border bg-card/80 backdrop-blur-md; box-shadow: 0 1px 0 hsl(var(--foreground) / .03) inset, 0 8px 24px -12px rgb(0 0 0 / .35); }
   .label-caps { @apply text-[11px] font-medium uppercase tracking-wider text-muted-foreground; }
   .bg-grid { background-image: radial-gradient(hsl(var(--foreground) / .06) 1px, transparent 1px); background-size: 22px 22px; }
+  .ai-glass { background: linear-gradient(145deg, rgb(var(--glass) / .72), rgb(var(--glass) / .42)); backdrop-filter: blur(18px) saturate(160%); -webkit-backdrop-filter: blur(18px) saturate(160%); border: 1px solid hsl(var(--border) / .7); box-shadow: 0 1px 0 rgb(255 255 255 / .06) inset, 0 18px 44px -22px hsl(var(--primary) / .45); }
+  .ai-border { position: relative; }
+  .ai-border::before { content: ""; position: absolute; inset: 0; border-radius: inherit; padding: 1px; background: linear-gradient(135deg, hsl(var(--primary) / .75), hsl(var(--info) / .6) 50%, hsl(174 70% 45% / .65)); -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; pointer-events: none; }
+  .text-gradient { background: linear-gradient(90deg, hsl(var(--primary)), hsl(var(--info)) 55%, hsl(174 70% 45%)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .bg-ai-gradient { background-image: linear-gradient(90deg, hsl(var(--primary)), hsl(var(--info)) 50%, hsl(174 70% 45%) 100%); }
   .aurora { background: radial-gradient(900px 400px at 15% -10%, hsl(var(--primary) / .18), transparent 60%), radial-gradient(700px 380px at 90% 0%, hsl(var(--info) / .14), transparent 60%); }
 }
 

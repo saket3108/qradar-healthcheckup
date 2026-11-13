@@ -6,12 +6,13 @@ import { Badge, PriorityBadge, SeverityBadge } from "@/components/ui/badges";
 import { Async, Disclosure, KV, Kpi, PageHeader, RecoList, Section } from "@/components/common";
 import { Meter, ScoreRing } from "@/components/charts/gauges";
 import { useAssessmentCtx } from "@/pages/AssessmentLayout";
-import { useHealth } from "@/lib/queries";
+import { TopProblematicHosts } from "@/components/hosts";
+import { useHealth, useHosts } from "@/lib/queries";
 import { scoreColor } from "@/lib/utils";
 import type { CategoryScore } from "@/types";
 
-export const CATEGORY_ORDER = ["deployment", "applications", "performance", "notifications", "logsources", "wincollect", "licensing"] as const;
-export const CATEGORY_LINK: Record<string, string> = { deployment: "deployment", applications: "applications", performance: "performance", notifications: "notifications", logsources: "logsources", wincollect: "logsources", licensing: "licensing" };
+export const CATEGORY_ORDER = ["deployment", "applications", "performance", "notifications", "logsources", "wincollect", "licensing", "infrastructure"] as const;
+export const CATEGORY_LINK: Record<string, string> = { deployment: "deployment", applications: "applications", performance: "performance", notifications: "notifications", logsources: "logsources", wincollect: "logsources", licensing: "licensing", infrastructure: "sizing" };
 
 export function CategoryCard({ c, to }: { c: CategoryScore; to: string }) {
   const total = c.findings.critical + c.findings.high + c.findings.medium + c.findings.low;
@@ -28,6 +29,7 @@ export function CategoryCard({ c, to }: { c: CategoryScore; to: string }) {
 export default function Dashboard() {
   const { id, assessment } = useAssessmentCtx();
   const q = useHealth(id, true);
+  const hostsQ = useHosts(id, true);
   const [open, setOpen] = useState<string | null>(null);
   return (
     <div>
@@ -67,6 +69,14 @@ export default function Dashboard() {
                   {CATEGORY_ORDER.map((k) => h.scores.categories[k] && <CategoryCard key={k} c={h.scores.categories[k]} to={CATEGORY_LINK[k]} />)}
                 </div>
               </section>
+
+              {hostsQ.data?.hosts.available && (
+                <Section title="Top Problematic Hosts" description="Managed hosts most likely to be causing issues, worst first."
+                  actions={<Link to="hosts" className="text-xs font-medium text-primary hover:underline">Open Host Health</Link>}>
+                  <TopProblematicHosts s={hostsQ.data.hosts.summary} />
+                </Section>
+              )}
+
 
               <Section title="Top 10 recommendations" description="Highest-impact actions ranked by severity, priority and number of affected objects.">
                 <div className="space-y-2">

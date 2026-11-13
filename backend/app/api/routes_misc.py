@@ -3,7 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -80,6 +80,24 @@ def list_exports(aid: str, user: User = Depends(current_user), db: Session = Dep
 
 _MEDIA = {"pdf": "application/pdf", "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
           "pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation"}
+
+
+@router.delete("/reports/exports/{eid}", status_code=204)
+def delete_export(eid: str, request: Request, user: User = Depends(require(Perm.export)), db: Session = Depends(get_db)):
+    """Remove an export: the file on disk first, then the database record.  If the file cannot be removed the record is kept,
+    so the entry stays visible and the user can retry; a file that is already gone does not block cleanup of the record."""
+    e = db.get(Export, eid)
+    if not e:
+        raise HTTPException(404, "Export not found")
+    try:
+        Path(e.path).unlink(missing_ok=True)
+    except OSError as exc:
+        raise HTTPException(500, f"Could not remove the export file: {exc.strerror or exc}") from exc
+    aid, fmt = e.assessment_id, e.fmt
+    db.delete(e)
+    db.commit()
+    audit.record(db, "export_deleted", user.email, aid, target=fmt, detail={"export_id": eid}, ip=client_ip(request))
+    return Response(status_code=204)
 
 
 @router.get("/exports/{eid}/download")

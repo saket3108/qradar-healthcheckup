@@ -1,6 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { del, get, patch, post, put } from "./api";
-import type { ArchiveDiagnostics, Assessment, AuditRow, ChatMsg, CommentRow, DeploymentCheck, ExportRow, Finding, HealthResp, Licensing, NotificationsResp, NotificationView, Overview, PerformanceResp, ReportConfig, ReportConfigResp, Topology, User, Environment, LogSourceSummary, WinCollectSummary, AppSummary } from "@/types";
+import type { ArchScene, ArchiveDiagnostics, Assessment, AuditRow, ChatMsg, CommentRow, DeploymentCheck, ExportRow, HaAssessment, Finding, HealthResp, Licensing, NotificationsResp, NotificationView, Overview, Offenses, PerformanceResp, Sizing, Hosts, ReportConfig, ReportConfigResp, Topology, User, Environment, LogSourceSummary, WinCollectSummary, AppSummary } from "@/types";
 
 export const qk = {
   assessments: (q?: string, status?: string) => ["assessments", q ?? "", status ?? ""] as const,
@@ -31,9 +31,16 @@ function useData<T>(id: string, path: string, enabled: boolean, extra = "") {
 }
 export const useDiagnostics = (id: string, ok: boolean) => useData<ArchiveDiagnostics>(id, "diagnostics", ok);
 export const useOverview = (id: string, ok: boolean) => useData<Overview>(id, "overview", ok);
-export const useDeployment = (id: string, ok: boolean) => useData<{ topology: Topology; checks: DeploymentCheck[]; environment: Environment }>(id, "deployment", ok);
+export const useDeployment = (id: string, ok: boolean) => useData<{ topology: Topology; checks: DeploymentCheck[]; environment: Environment; ha_assessment?: HaAssessment | null }>(id, "deployment", ok);
+/** Layered architecture scene built by the server (same engine as the PDF / DOCX / PPTX exports). */
+export const useArchitecture = (id: string, ok: boolean, expand: string[], collapse: string[]) => {
+  const qs = new URLSearchParams({ ...(expand.length ? { expand: expand.join(",") } : {}), ...(collapse.length ? { collapse: collapse.join(",") } : {}) }).toString();
+  return useQuery({ queryKey: qk.data(id, "architecture", qs), enabled: ok, placeholderData: keepPreviousData, queryFn: () => get<ArchScene>(`/api/assessments/${id}/deployment/architecture${qs ? `?${qs}` : ""}`) });
+};
 export const useLogSourceAnalysis = (id: string, ok: boolean) => useData<{ logsources: LogSourceSummary; wincollect: WinCollectSummary }>(id, "logsources-analysis", ok);
 export const useLicensing = (id: string, ok: boolean) => useData<{ licensing: Licensing }>(id, "licensing", ok);
+export const useSizing = (id: string, ok: boolean) => useData<{ sizing: Sizing }>(id, "sizing", ok);
+export const useHosts = (id: string, ok: boolean) => useData<{ hosts: Hosts }>(id, "hosts", ok);
 export const usePerformance = (id: string, ok: boolean) => useData<PerformanceResp>(id, "performance", ok);
 export const useHealth = (id: string, ok: boolean) => useData<HealthResp>(id, "health", ok);
 export const useApplications = (id: string, ok: boolean) => useData<AppSummary>(id, "applications", ok);
@@ -50,6 +57,16 @@ export function useSaveComment(id: string) {
     mutationFn: (v: { type: string; key: string; text: string }) => put(`/api/assessments/${id}/comments/${v.type}/${encodeURIComponent(v.key).replace(/%2F/g, "/")}`, { text: v.text }),
     onSuccess: () => { void qc.invalidateQueries({ queryKey: ["data", id] }); },
   });
+}
+/** Offense counts are not in a get_logs bundle: the consultant reads them from the console / REST API and stores them with the assessment. */
+export interface OffenseCountsIn { total: number; active: number; inactive: number; dormant?: number | null; note?: string | null }
+export function useSaveOffenseCounts(id: string) {
+  const qc = useQueryClient();
+  return useMutation({ mutationFn: (v: OffenseCountsIn) => put<Offenses>(`/api/assessments/${id}/offense-counts`, v), onSuccess: () => { void qc.invalidateQueries({ queryKey: ["data", id] }); } });
+}
+export function useClearOffenseCounts(id: string) {
+  const qc = useQueryClient();
+  return useMutation({ mutationFn: () => del<Offenses>(`/api/assessments/${id}/offense-counts`), onSuccess: () => { void qc.invalidateQueries({ queryKey: ["data", id] }); } });
 }
 export function useUpdateFinding(id: string) {
   const qc = useQueryClient();
@@ -86,6 +103,17 @@ export function useSaveReportConfig(id: string) {
   });
 }
 export const useExports = (id: string) => useQuery({ queryKey: qk.data(id, "exports"), queryFn: () => get<ExportRow[]>(`/api/assessments/${id}/exports`) });
+/** Deletes one export (file + record). The row leaves the cached list immediately on success; on failure the cache is untouched. */
+export function useDeleteExport(id: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (exportId: string) => del(`/api/reports/exports/${exportId}`),
+    onSuccess: (_r, exportId) => {
+      qc.setQueryData<ExportRow[]>(qk.data(id, "exports"), (old) => old?.filter((e) => e.id !== exportId));
+      void qc.invalidateQueries({ queryKey: qk.data(id, "exports") });
+    },
+  });
+}
 export function useCreateExport(id: string) {
   const qc = useQueryClient();
   return useMutation({ mutationFn: (fmt: string) => post<{ id: string; download: string; size: number }>(`/api/assessments/${id}/exports/${fmt}`), onSuccess: () => { void qc.invalidateQueries({ queryKey: qk.data(id, "exports") }); } });

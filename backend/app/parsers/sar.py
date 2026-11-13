@@ -44,10 +44,15 @@ def _clock(t: str, ampm: str | None) -> tuple[int, int, int]:
     return h, m, s
 
 
+_ALIAS = {"%usr": "%user", "%sys": "%system"}      # mpstat spellings
+
+
 def _kind(cols: list[str]) -> str | None:
-    c = set(cols)
+    c = {_ALIAS.get(x, x) for x in cols}
     if "%user" in c and "%idle" in c:
         return "cpu"
+    if "proc/s" in c or "cswch/s" in c:
+        return "ctx"
     if "kbmemfree" in c or "kbmemused" in c:
         return "memory"
     if "kbswpfree" in c or "%swpused" in c:
@@ -68,7 +73,15 @@ def _kind(cols: list[str]) -> str | None:
 
 
 def parse_sar(text: str) -> dict[str, Any]:
-    series: dict[str, list[dict[str, Any]]] = {k: [] for k in ("cpu", "memory", "swap", "load", "net", "neterr", "disk", "paging", "io")}
+    series, cpus, _ = parse_sar_rows(text)
+    return _summarise(series, cpus)
+
+
+def parse_sar_rows(text: str) -> tuple[dict[str, list[dict[str, Any]]], int | None, dict[str, int]]:
+    """Raw sample rows per sar section (``cpu, memory, swap, load, net, neterr, disk, paging, io, ctx``), the CPU count
+    from the ``(N CPU)`` banner and a ``{found, parsed, rejected}`` record count."""
+    series: dict[str, list[dict[str, Any]]] = {k: [] for k in ("cpu", "memory", "swap", "load", "net", "neterr", "disk", "paging", "io", "ctx")}
+    found = rejected = 0
     cur_date = _parse_date(text[:2000])
     cpus = None
     m = re.search(r"\((\d+)\s+CPU\)", text[:2000])
@@ -101,7 +114,7 @@ def parse_sar(text: str) -> dict[str, Any]:
             continue
         clock = _clock(tm.group(1), tm.group(2))
         rest = tm.group(3).split()
-        if rest and not all(_NUMERIC.match(x) or x in ("all",) for x in rest[:1]) and any(x.startswith(("%", "kb", "rx", "tx", "ldavg", "runq", "DEV", "IFACE", "CPU", "tps", "pgp", "psw")) for x in rest):
+        if rest and not all(_NUMERIC.match(x) or x in ("all",) for x in rest[:1]) and any(x.startswith(("%", "kb", "rx", "tx", "ldavg", "runq", "DEV", "IFACE", "CPU", "tps", "pgp", "psw", "proc/s")) for x in rest):
             cols = rest
             kind = _kind(cols)
             continue
@@ -116,13 +129,15 @@ def parse_sar(text: str) -> dict[str, Any]:
         vals = rest
         # CPU / DEV / IFACE rows carry a leading label column
         rec: dict[str, Any] = {"ts": ts.isoformat()}
+        found += 1
         if len(vals) != len(cols):
+            rejected += 1
             continue
         for c, v in zip(cols, vals):
-            rec[c] = to_float(v) if _NUMERIC.match(v) else v
+            rec[_ALIAS.get(c, c)] = to_float(v) if _NUMERIC.match(v) else v
         series[kind].append(rec)
 
-    return _summarise(series, cpus)
+    return series, cpus, {"found": found, "parsed": found - rejected, "rejected": rejected}
 
 
 def _col(rows: list[dict], *names: str) -> list[float]:

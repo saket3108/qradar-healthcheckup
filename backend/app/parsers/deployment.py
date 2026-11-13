@@ -58,13 +58,15 @@ def parse_deployment_xml(text: str) -> dict[str, Any]:
     try:
         root = ET.fromstring(text.encode("utf-8", errors="replace") if isinstance(text, str) else text)
     except ET.ParseError as e:
-        return {"valid_xml": False, "parse_error": str(e)[:200], "hosts": [], "components": [], "ha_pairs": [], "tunnels": []}
+        return {"valid_xml": False, "parse_error": str(e)[:200], "hosts": [], "components": [], "ha_pairs": [], "tunnels": [], "connections": []}
 
     hosts: dict[str, dict[str, Any]] = {}
     components: list[dict[str, Any]] = []
     ha_pairs: list[dict[str, Any]] = []
     tunnels: list[dict[str, Any]] = []
+    connections: list[dict[str, Any]] = []    # component-to-component routing declared by <connection> elements
     refs: list[str] = []
+    unassigned: list[dict[str, Any]] = []     # components with hostId="0": defined in the editor but not placed on any host
 
     def host_key(a: dict[str, str]) -> str | None:
         return a.get("id") or a.get("hostid") or a.get("host_id") or a.get("managedhostid") or a.get("name") or a.get("hostname") or a.get("ip") or a.get("ipaddress")
@@ -83,8 +85,19 @@ def parse_deployment_xml(text: str) -> dict[str, Any]:
                 ip = merged.get("ip") or merged.get("ipaddress") or merged.get("ip_address") or merged.get("address")
                 if ip and _IP_RE.match(ip):
                     h["ip"] = ip
-                h["type_raw"] = merged.get("type") or merged.get("role") or merged.get("applianceType") or merged.get("appliancetype") or h.get("type_raw")
+                h["type_raw"] = merged.get("type") or merged.get("role") or merged.get("appliancetype") or h.get("type_raw")
                 h["appliance_type"] = merged.get("appliance") or merged.get("appliancetype") or merged.get("model") or h.get("appliance_type")
+                h["appliance_code"] = merged.get("appliancetype") or h.get("appliance_code")
+                if "console" in merged:
+                    h["console"] = str(merged["console"]).strip().lower() == "true"
+                if "ha" in merged:
+                    h["ha_flag"] = str(merged["ha"]).strip().lower() == "true"
+                if "licensechanged" in merged:
+                    h["license_changed"] = str(merged["licensechanged"]).strip().lower() == "true"
+                ph_ip = merged.get("privateip") or merged.get("publicip")
+                if ph_ip and _IP_RE.match(ph_ip) and not h.get("ip"):
+                    h["ip"] = ph_ip
+                h["hostname"] = merged.get("hostname") or h.get("hostname")
                 h["status"] = merged.get("status") or h.get("status")
                 h["version"] = merged.get("version") or h.get("version")
                 h["token"] = merged.get("token") or merged.get("encryptiontoken") or h.get("token")
@@ -100,9 +113,11 @@ def parse_deployment_xml(text: str) -> dict[str, Any]:
             ctype = a.get("type") or a.get("name") or tag
             host_ref = a.get("host") or a.get("hostid") or a.get("managedhostid") or ph
             if host_ref:
-                components.append({"host": str(host_ref), "type": ctype, "name": a.get("name"), "id": a.get("id"),
-                                   "role": role_from_text(ctype, a.get("name"))})
-                if host_ref not in hosts and tag != "hostcontext":
+                components.append({"host": str(host_ref), "type": ctype, "name": a.get("instancename") or a.get("name"), "id": a.get("id"),
+                                   "version": a.get("version"), "role": role_from_text(ctype)})
+                if str(host_ref) == "0":
+                    unassigned.append({"type": ctype, "id": a.get("id"), "name": a.get("instancename") or a.get("name")})
+                elif host_ref not in hosts and tag != "hostcontext":
                     refs.append(str(host_ref))
                 if ph and ph in hosts:
                     hosts[ph]["components"].append(ctype)
@@ -111,6 +126,15 @@ def parse_deployment_xml(text: str) -> dict[str, Any]:
                              "secondary": merged.get("secondary") or merged.get("secondaryhost") or merged.get("secondary_host"),
                              "status": merged.get("status"), "vip": merged.get("vip") or merged.get("virtualip") or merged.get("cluster_ip"),
                              "sync": merged.get("sync") or merged.get("syncstatus") or merged.get("sync_status")})
+        if tag == "sshtunnel" and ph and a.get("remotehostip"):
+            tunnels.append({"source": ph, "destination": a["remotehostip"], "port": a.get("remoteport"), "status": None, "name": a.get("name"),
+                            "reverse": str(a.get("reversesource", "")).strip().lower() == "true", "local_port": a.get("localport")})
+        if tag == "connection":
+            src = next((_attrs_lower(x) for x in el if _local(x.tag).lower() == "source"), None)
+            dst = next((_attrs_lower(x) for x in el if _local(x.tag).lower() == "target"), None)
+            if src and dst and src.get("id") and dst.get("id"):
+                connections.append({"type": a.get("type"), "source_id": str(src["id"]), "source_port": src.get("port"), "target_id": str(dst["id"]),
+                                    "target_port": dst.get("port"), "inverted": str(a.get("invertsourcetarget", "")).strip().lower() == "true"})
         if tag in ("tunnel", "connection", "link", "encryption"):
             src = merged.get("source") or merged.get("from") or merged.get("src") or merged.get("host")
             dst = merged.get("destination") or merged.get("to") or merged.get("dst") or merged.get("target")
@@ -121,9 +145,15 @@ def parse_deployment_xml(text: str) -> dict[str, Any]:
 
     walk(root, None)
 
+    for c in components:                      # components reference their host by hostId rather than nesting inside it
+        h = hosts.get(c["host"])
+        if h is not None and c["type"] not in h["components"]:
+            h["components"].append(c["type"])
+            if c.get("version") and not h.get("version"):
+                h["version"] = c["version"]
     for h in hosts.values():
-        h["role"] = role_from_text(h.get("type_raw"), h.get("appliance_type"), " ".join(h.get("components", [])),
-                                   h.get("hostname"))
+        # NOTE: hostnames never contribute to a role; the authoritative role comes from analysis.roles.resolve_roles
+        h["role"] = "Console" if h.get("console") else role_from_text(h.get("type_raw"), h.get("appliance_type"), " ".join(h.get("components", [])))
         if h["role"] == "Unknown" and h.get("components"):
             roles = {role_from_text(c) for c in h["components"]} - {"Unknown"}
             for pref in ("Console", "DN", "App Host", "EP", "EC", "FP", "Extension"):
@@ -132,6 +162,6 @@ def parse_deployment_xml(text: str) -> dict[str, Any]:
                     break
     return {
         "valid_xml": True, "root_tag": _local(root.tag), "hosts": list(hosts.values()), "components": components,
-        "ha_pairs": ha_pairs, "tunnels": tunnels, "dangling_refs": sorted({r for r in refs if r not in hosts}),
+        "ha_pairs": ha_pairs, "tunnels": tunnels, "connections": connections, "unassigned_components": unassigned, "dangling_refs": sorted({r for r in refs if r not in hosts}),
         "version": _attrs_lower(root).get("version"),
     }

@@ -8,15 +8,33 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.analysis import kb
+from app.analysis.ha_summary import clean_ha_finding, refresh_ha_check
+from app.analysis.storage_reco import plain
 from app.db.models import Assessment, AssessmentData, Comment, Finding, ReportConfig
 
 ALL_SECTIONS = ["cover", "executive_summary", "health_score", "environment", "deployment", "notifications", "logsources", "wincollect",
-                "applications", "performance", "licensing", "recommendations", "next_steps", "appendix"]
+                "applications", "performance", "sizing", "hosts", "licensing", "recommendations", "next_steps", "appendix"]
 SECTION_LABELS = {
     "cover": "Cover Page", "executive_summary": "Executive Summary", "health_score": "Health Score", "environment": "Environment Overview",
     "deployment": "Deployment", "notifications": "Notifications", "logsources": "Log Sources", "wincollect": "WinCollect",
-    "applications": "Applications", "performance": "Performance", "licensing": "Licensing", "recommendations": "Recommendations",
-    "next_steps": "Next Steps", "appendix": "Appendix"}
+    "applications": "Applications", "performance": "Performance", "sizing": "Infrastructure Assessment", "hosts": "Managed Host Health Assessment",
+    "licensing": "Licensing", "recommendations": "Recommendations", "next_steps": "Next Steps", "appendix": "Appendix"}
+
+_ADDED_SECTIONS = {"sizing": "performance", "hosts": "sizing"}      # key -> section it follows; added to configs saved before the section existed
+
+
+def effective_sections(saved: list[str] | None) -> list[str]:
+    """Saved section list, upgraded when it is exactly the full set that pre-dates a newly added section (a custom selection is left untouched)."""
+    if not saved:
+        return list(ALL_SECTIONS)
+    out = list(saved)
+    missing = {k for k in _ADDED_SECTIONS if k not in out}
+    if missing and set(out) == set(ALL_SECTIONS) - missing:
+        for key, after in _ADDED_SECTIONS.items():          # insertion order: a section may follow another added section
+            if key in missing:
+                out.insert(out.index(after) + 1, key)
+    return out
+
 
 SEV_ORDER = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
 
@@ -47,8 +65,11 @@ def notification_export_rows(items: list[dict]) -> list[dict[str, Any]]:
             "id": i.get("id"), "notification": i.get("title") or str(i.get("message") or "")[:120],
             "severity": str(i.get("effective_severity") or "").capitalize(), "occurrences": int(i.get("occurrence_count") or 1),
             "first_seen": _fmt_ts(i.get("first_seen")), "last_seen": _fmt_ts(i.get("last_seen") or i.get("timestamp")), "affected_object": obj,
-            "recommendation": "; ".join((i.get("recommendation") or [])[:2]) or "-", "status": str(i.get("status") or "open").capitalize(),
+            "recommendation": "; ".join(plain(r) for r in (i.get("recommendation") or [])[:2]) or "-", "status": str(i.get("status") or "open").capitalize(),
             "comment": i.get("comment") or "",
+            # evidence-driven fields (empty for notifications that are not assessed against an affected object)
+            "observed": i.get("observation") or "", "impact": i.get("impact") or "", "impact_level": i.get("impact_level") or "",
+            "confidence": i.get("confidence"),
         })
     return rows
 
@@ -73,10 +94,11 @@ def build_report_model(db: Session, a: Assessment, include_all_findings: bool = 
     cfg = dict(cfg_row.config) if cfg_row else {}
     comments = get_comments(db, a.id)
     comments.update({f"section:{k}": v for k, v in (cfg.get("comments") or {}).items()})
-    findings = [{"id": f.id, "code": f.code, "category": f.category, "severity": f.severity, "priority": f.priority, "title": f.title,
+    topo_raw = get_data(db, a.id, "a_topology")
+    findings = [clean_ha_finding({"id": f.id, "code": f.code, "category": f.category, "severity": f.severity, "priority": f.priority, "title": f.title,
                  "observation": f.observation, "description": f.description, "root_cause": f.root_cause, "impact": f.impact,
                  "business_impact": f.business_impact, "risk": f.risk, "recommendation": f.recommendation or [], "best_practice": f.best_practice,
-                 "hosts": f.hosts or [], "status": f.status, "comment": comments.get(f"finding:{f.id}", "")}
+                 "hosts": f.hosts or [], "status": f.status, "comment": comments.get(f"finding:{f.id}", "")}, topo_raw, f.source, f.source_ref)
                 for f in db.scalars(select(Finding).where(Finding.assessment_id == a.id))
                 if f.status != "dismissed"]
     findings.sort(key=lambda f: (SEV_ORDER.get(f["severity"], 5), f["priority"]))
@@ -91,19 +113,26 @@ def build_report_model(db: Session, a: Assessment, include_all_findings: bool = 
     scores = get_data(db, a.id, "scores") or {}
     from app.analysis.findings import top_recommendations
     top = top_recommendations(findings, 10)
+    ls_data = get_data(db, a.id, "a_logsources") or {}
+    from app.analysis.logsources import report_view
+    ls_report = report_view(ls_data, bool(cfg.get("full_log_source_inventory"))) if ls_data.get("total") else {}
+    ls_data = {k: v for k, v in ls_data.items() if k != "sources"}      # the raw inventory never goes into a report model
     return {
         "assessment": {"id": a.id, "name": a.name, "customer": cfg.get("customer_name") or a.customer_name or "Customer",
                        "consultant": cfg.get("consultant_name") or a.consultant_name or "", "source_filename": a.source_filename,
                        "generated": datetime.now(timezone.utc).strftime("%d %B %Y"), "version": a.qradar_version},
-        "config": {"title": cfg.get("title") or "QRadar Health Check Assessment", "sections": cfg.get("sections") or list(ALL_SECTIONS),
+        "config": {"title": cfg.get("title") or "QRadar Health Check Assessment", "sections": effective_sections(cfg.get("sections")),
                    "notes": cfg.get("notes") or "", "classification": cfg.get("classification") or "Confidential",
-                   "next_steps": cfg.get("next_steps") or default_next_steps(findings), "logo_path": cfg_row.logo_path if cfg_row else None},
+                   "next_steps": cfg.get("next_steps") or default_next_steps(findings), "logo_path": cfg_row.logo_path if cfg_row else None,
+                   "full_log_source_inventory": bool(cfg.get("full_log_source_inventory"))},
         "comments": comments, "scores": scores, "summary": get_data(db, a.id, "executive_summary") or {"headline": "", "paragraphs": [], "highlights": []},
         "environment": get_data(db, a.id, "a_environment") or {}, "topology": get_data(db, a.id, "a_topology") or {"nodes": [], "edges": [], "ha": {"pairs": []}},
-        "deployment_checks": get_data(db, a.id, "a_deployment_checks") or [], "notifications": notif,
-        "logsources": get_data(db, a.id, "a_logsources") or {}, "wincollect": get_data(db, a.id, "a_wincollect") or {},
+        "deployment_checks": refresh_ha_check(get_data(db, a.id, "a_deployment_checks"), get_data(db, a.id, "a_topology")), "notifications": notif,
+        "logsources": ls_data, "logsource_report": ls_report, "wincollect": get_data(db, a.id, "a_wincollect") or {},
         "applications": apps, "performance_hosts": get_data(db, a.id, "a_performance_hosts") or {},
-        "performance_assessments": get_data(db, a.id, "a_performance_assessments") or [], "licensing": get_data(db, a.id, "a_licensing") or {},
+        "performance_assessments": get_data(db, a.id, "a_performance_assessments") or [], "sizing": get_data(db, a.id, "a_sizing") or {},
+        "hosts": get_data(db, a.id, "a_hosts") or {},
+        "licensing": get_data(db, a.id, "a_licensing") or {},
         "autoupdate": get_data(db, a.id, "a_autoupdate") or {}, "findings": findings, "top_recommendations": top,
         "manifest": {k: v for k, v in (get_data(db, a.id, "manifest") or {}).items() if k != "entries"},
         "kb": {c: kb.BY_CODE[c].title for c in {f["code"] for f in findings}},

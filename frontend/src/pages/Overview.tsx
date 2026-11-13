@@ -1,24 +1,72 @@
 import { Cpu, HardDrive, MemoryStick, Network as NetIcon, RefreshCw, Server } from "lucide-react";
 import { Async, Kpi, PageHeader, Section } from "@/components/common";
-import { SemiGauge, Meter } from "@/components/charts/gauges";
+import { Meter } from "@/components/charts/gauges";
+import { LicenseGauge, usagePct } from "@/components/license";
 import { Donut, Legend, PALETTE } from "@/components/charts/ChartKit";
 import { Badge, StatusBadge } from "@/components/ui/badges";
+import { OffenseOverview } from "@/components/offenses";
+import { RetentionOverview } from "@/components/retention";
+import { ComplianceBars, SizingStatusBadge } from "@/components/sizing";
+import { HostStatusBadge, TopProblematicHosts } from "@/components/hosts";
+import { Link } from "react-router-dom";
 import { useAssessmentCtx } from "@/pages/AssessmentLayout";
 import { useOverview, usePerformance } from "@/lib/queries";
-import { fmtBytes, fmtDate, fmtNum, scoreColor, sevColor } from "@/lib/utils";
-import type { Environment, PerfHost, TopoNode } from "@/types";
+import { fmtBytes, fmtDate, fmtNum, scoreColor, sevColor, UNABLE } from "@/lib/utils";
+import type { Environment, OverviewValidation, PerfHost, TopoNode, ValidatedField } from "@/types";
 
 const Row = ({ k, v }: { k: string; v: React.ReactNode }) => (
   <div className="flex items-center justify-between gap-3 border-b py-2 text-sm last:border-0"><span className="text-muted-foreground">{k}</span><span className="text-right font-medium">{v ?? "—"}</span></div>
 );
 
+const CONF_TONE = (c: number) => (c >= 0.9 ? "ok" : c >= 0.7 ? "medium" : "neutral");
+
+/** One validated field. A value is rendered only when the Data Confidence Engine validated it; otherwise the reason is shown. */
+function VRow({ f, k }: { f?: ValidatedField; k: string }) {
+  const ok = f?.status === "validated";
+  const tip = f ? `Source: ${f.source ?? "none"}${f.record ? `\nRecord: ${f.record}` : ""}\nConfidence: ${Math.round(f.confidence * 100)}%\nStatus: ${f.status}${f.reason ? `\nReason: ${f.reason}` : ""}` : "No validation data";
+  return (
+    <div className="flex items-center justify-between gap-3 border-b py-2 text-sm last:border-0" title={tip} data-testid={`env-${k}`}>
+      <span className="text-muted-foreground">{k}</span>
+      <span className="flex items-center gap-2 text-right font-medium">
+        {ok ? f!.display : <span className="text-muted-foreground">{UNABLE}</span>}
+        {ok && <Badge tone={CONF_TONE(f!.confidence)}>{Math.round(f!.confidence * 100)}%</Badge>}
+      </span>
+    </div>
+  );
+}
+
 function EnvCard({ e }: { e: Environment }) {
+  const F = e.validation?.fields ?? {};
+  const h = e.validation?.hosts;
+  const ver = F.version?.status === "validated" && e.version_source ? { ...F.version, display: `${F.version.display} (${e.version_source})` } : F.version;
+  const detected = h ? `Detected Hosts = ${h.detected}, Console = ${h.console}, App Host = ${h.app_hosts}, Managed Hosts = ${h.managed ?? "n/a"}` : null;
   return (
     <Section title="Environment information">
-      <Row k="QRadar version" v={e.version} /><Row k="Fix pack" v={e.fix_pack} /><Row k="Build" v={e.build} /><Row k="Deployment type" v={e.deployment_type} />
-      <Row k="Installation type" v={e.install_type} /><Row k="Software / hardware" v={e.software_hardware} /><Row k="Platform" v={[e.manufacturer, e.platform].filter(Boolean).join(" · ") || null} />
-      <Row k="Managed hosts" v={e.hosts} /><Row k="Console" v={e.console} />
-      {e.supported_line === false && <div role="alert" className="mt-2"><Badge tone="critical">Version is outside the supported QRadar 7.4 / 7.5 line</Badge></div>}
+      <VRow k="QRadar version" f={ver} /><VRow k="Fix pack" f={F.fix_pack} /><VRow k="Build" f={F.build} /><VRow k="Operating system" f={F.os} />
+      <VRow k="Deployment type" f={F.deployment_type} /><VRow k="Installation type" f={F.install_type} /><VRow k="Platform" f={F.platform} />
+      <VRow k="Console count" f={F.console_count} /><VRow k="Managed hosts" f={F.managed_hosts} /><VRow k="App hosts" f={F.app_hosts} />
+      {h && <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted-foreground" data-testid="host-validation">
+        <Badge tone={h.result === "PASS" ? "ok" : h.result === "WARN" ? "medium" : "critical"}>Validation {h.result}</Badge>
+        <span>{detected}</span>{h.console_hostname && <span>· Console host: <span className="font-mono">{h.console_hostname}</span></span>}
+      </div>}
+      {h?.corrections.map((c, i) => <div key={i} className="mt-1 text-xs text-muted-foreground">Auto-corrected: {c}</div>)}
+      {e.supported_line === false && <div role="alert" className="mt-2"><Badge tone="critical">Version is outside the supported QRadar 7.4 or later line</Badge></div>}
+    </Section>
+  );
+}
+
+function AuditPanel({ v }: { v?: OverviewValidation }) {
+  if (!v) return null;
+  return (
+    <Section title="Overview Data Validation" description="Every Overview value must be traced to a bundle file and validated before it is shown or exported">
+      <ul className="grid gap-x-6 gap-y-1 sm:grid-cols-2" aria-label="Overview data validation">
+        {v.audit.map((a) => (
+          <li key={a.key} className="flex items-start gap-2 border-b py-1.5 text-sm last:border-0" title={a.ok ? `Source: ${a.source ?? "n/a"}` : a.reason ?? ""} data-testid={`audit-${a.key}`}>
+            <span aria-label={a.ok ? "validated" : "not validated"} className={a.ok ? "text-emerald-600" : "text-red-600"}>{a.ok ? "✅" : "❌"}</span>
+            <span className="flex-1"><span className="font-medium">{a.label}</span><span className="block text-xs text-muted-foreground">{a.ok ? `${a.display} · ${Math.round(a.confidence * 100)}% · ${a.source ?? ""}` : `${UNABLE}${a.reason ? ` - ${a.reason}` : ""}`}</span></span>
+          </li>
+        ))}
+      </ul>
     </Section>
   );
 }
@@ -47,7 +95,7 @@ function Appliances({ nodes, perf }: { nodes: TopoNode[]; perf?: Record<string, 
 }
 
 export default function Overview() {
-  const { id } = useAssessmentCtx();
+  const { id, canEdit } = useAssessmentCtx();
   const q = useOverview(id, true);
   const perf = usePerformance(id, true);
   return (
@@ -58,7 +106,7 @@ export default function Overview() {
           const lic = o.licensing, ls = o.logsources, wc = o.wincollect, ap = o.applications, au = o.autoupdate;
           const sev = o.scores.overall.severity_totals;
           const hosts = Object.values(perf.data?.hosts ?? {});
-          const avg = (f: (h: PerfHost) => number | undefined) => { const v = hosts.map(f).filter((x): x is number => typeof x === "number"); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
+          const avg = (f: (h: PerfHost) => number | null | undefined) => { const v = hosts.map(f).filter((x): x is number => typeof x === "number"); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
           const cpuAvg = avg((h) => h.sar_summary.cpu?.avg), memAvg = avg((h) => h.sar_summary.memory?.avg), swapAvg = avg((h) => h.sar_summary.swap?.avg);
           const diskMax = hosts.flatMap((h) => h.df.map((d) => d.use_pct)).reduce((a, b) => Math.max(a, b), 0);
           const rx = avg((h) => h.sar_summary.network?.rx_kBps_avg), tx = avg((h) => h.sar_summary.network?.tx_kBps_avg);
@@ -67,18 +115,49 @@ export default function Overview() {
               <div className="grid gap-4 lg:grid-cols-2"><EnvCard e={o.environment} />
                 <Section title="License information" description={lic.expiry_days != null ? `${lic.license_type ?? "License"} ${lic.expiry_days < 0 ? "expired" : `expires in ${lic.expiry_days} days`} (${fmtDate(lic.expiry, false)})` : undefined}>
                   <div className="grid grid-cols-2 gap-2">
-                    <SemiGauge size={200} value={lic.eps.consumption_pct} label="EPS license" sublabel={`${fmtNum(lic.eps.current)} of ${fmtNum(lic.eps.licensed)} EPS`} />
-                    <SemiGauge size={200} value={lic.fpm.consumption_pct} label="FPM license" sublabel={`${fmtNum(lic.fpm.current)} of ${fmtNum(lic.fpm.licensed)} FPM`} />
+                    <LicenseGauge m={lic.eps} />
+                    <LicenseGauge m={lic.fpm} />
                   </div>
                   <div className="mt-3 grid grid-cols-3 gap-3 border-t pt-3 text-center">
                     <div><div className="label-caps">App framework</div><div className="mt-1 font-semibold">{lic.app_framework.licensed ?? "—"}</div></div>
-                    <div><div className="label-caps">EPS usage</div><div className="mt-1 font-semibold tabular-nums">{lic.eps.consumption_pct != null ? `${lic.eps.consumption_pct.toFixed(1)}%` : "—"}</div></div>
-                    <div><div className="label-caps">FPM usage</div><div className="mt-1 font-semibold tabular-nums">{lic.fpm.consumption_pct != null ? `${lic.fpm.consumption_pct.toFixed(1)}%` : "—"}</div></div>
+                    <div><div className="label-caps">EPS usage</div><div className="mt-1 font-semibold tabular-nums">{usagePct(lic.eps)}</div></div>
+                    <div><div className="label-caps">FPM usage</div><div className="mt-1 font-semibold tabular-nums">{usagePct(lic.fpm)}</div></div>
                   </div>
                 </Section>
               </div>
 
+              <AuditPanel v={o.environment.validation} />
+
               <Appliances nodes={o.topology.nodes} perf={perf.data?.hosts} />
+
+              {o.sizing?.available && (
+                <Section title="IBM Infrastructure Compliance" description={`Hosts compared with IBM QRadar ${o.sizing.version.ibm_table} sizing guidance`}
+                  actions={<Link to="../sizing" className="text-xs font-medium text-primary hover:underline">Open Infrastructure Assessment</Link>}>
+                  <div className="grid gap-6 md:grid-cols-[2fr_1fr]">
+                    <ComplianceBars s={o.sizing.summary} />
+                    <div className="space-y-2 text-sm">
+                      <div className="flex items-center justify-between"><span className="text-muted-foreground">Infrastructure health</span><span className="font-semibold tabular-nums">{o.sizing.summary.health_score ?? "n/a"}{o.sizing.summary.health_score != null ? "/100" : ""}</span></div>
+                      <div className="flex items-center justify-between"><SizingStatusBadge status="compliant" label="" /><span className="tabular-nums">{o.sizing.summary.compliant}</span></div>
+                      <div className="flex items-center justify-between"><SizingStatusBadge status="below_recommendation" label="" /><span className="tabular-nums">{o.sizing.summary.below_recommendation}</span></div>
+                      <div className="flex items-center justify-between"><SizingStatusBadge status="below_minimum" label="" /><span className="tabular-nums">{o.sizing.summary.below_minimum}</span></div>
+                    </div>
+                  </div>
+                </Section>
+              )}
+
+              {o.hosts?.available && (
+                <Section title="Managed Host Health" description="Environment summary and the hosts that need attention first"
+                  actions={<Link to="../hosts" className="text-xs font-medium text-primary hover:underline">Open Host Health</Link>}>
+                  <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+                    <Kpi label="Total hosts" value={o.hosts.summary.total} />
+                    <Kpi label="Healthy" value={o.hosts.summary.healthy} tone="ok" />
+                    <Kpi label="Warning" value={o.hosts.summary.warning} tone={o.hosts.summary.warning ? "medium" : undefined} />
+                    <Kpi label="Critical" value={o.hosts.summary.critical} tone={o.hosts.summary.critical ? "critical" : undefined} />
+                  </div>
+                  <div className="mt-4"><TopProblematicHosts s={o.hosts.summary} /></div>
+                  {o.hosts.summary.unknown > 0 && <div className="mt-2 flex items-center gap-2 text-xs text-muted-foreground"><HostStatusBadge status="unknown" />{o.hosts.summary.unknown} host(s) have no collected logs or performance data.</div>}
+                </Section>
+              )}
 
               <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
                 <Section title="Log sources"><div className="grid grid-cols-2 gap-3"><Kpi label="Total" value={fmtNum(ls.total)} /><Kpi label="Enabled" value={fmtNum(ls.enabled)} tone="ok" /><Kpi label="Disabled" value={fmtNum(ls.disabled)} /><Kpi label="Error" value={fmtNum(ls.error)} tone="critical" /></div><div className="mt-2 text-xs text-muted-foreground">Unknown: {ls.unknown} · {fmtNum(ls.total_eps)} EPS total</div></Section>
@@ -112,6 +191,10 @@ export default function Overview() {
                   <Legend items={[{ name: "Healthy", value: ls.enabled - ls.error, color: sevColor("ok") }, { name: "Error", value: ls.error, color: sevColor("critical") }, { name: "Disabled", value: ls.disabled, color: sevColor("unknown") }, { name: "Unknown", value: ls.unknown, color: sevColor("info") }]} /></div></Section>
                 <Section title="Top log source types by EPS"><Legend items={ls.types.slice(0, 8).map((t, i) => ({ name: t.name, value: `${fmtNum(t.eps)} EPS`, color: PALETTE[i % PALETTE.length]! }))} /></Section>
               </div>
+
+              <RetentionOverview r={o.retention} />
+
+              <OffenseOverview id={id} o={o.offenses} canEdit={canEdit} />
             </div>
           );
         }}

@@ -4,7 +4,7 @@ from __future__ import annotations
 from collections import Counter
 from typing import Any
 
-from app.analysis import dedupe, kb
+from app.analysis import dedupe, kb, storage_reco
 
 SEV_ORDER = ["critical", "high", "medium", "low", "info"]
 _RANK = {s: i for i, s in enumerate(SEV_ORDER)}
@@ -72,6 +72,37 @@ def analyse_notification(n: dict[str, Any]) -> dict[str, Any]:
 RISK_LEVEL = {"critical": "Critical", "high": "High", "medium": "Medium", "low": "Low", "info": "Informational"}
 
 
+def _apply_storage(g: dict[str, Any], dctx: dedupe.DedupeContext) -> None:
+    """Replace the KB template with an assessment of the affected filesystem (evidence -> object -> root cause -> validation -> recommendation)."""
+    if g.get("dedupe_kind") != "storage":
+        return
+    if g.get("kb_code") == "DISK_CAPACITY":
+        res = storage_reco.assess_group(g, dctx)
+        fields = storage_reco.finding_fields(res)
+        g["finding_description"] = fields.pop("description", None)      # the notification keeps its own message as description
+        g.update(fields)
+        g.update({"observed": res["observed"], "observation": storage_reco.observation(res), "reco_details": res["recommendations"],
+                  "confidence": res["confidence"], "evidence": res["evidence"], "impact_level": res["impact_level"],
+                  "rejected_recommendations": res["rejected"], "affected_profiles": res["profiles"]})
+        aff = g.get("affected") or {}
+        if res["mounts"] and not aff.get("filesystem"):          # filesystem discovered from df rather than named by the notification
+            aff["filesystem"] = ", ".join(res["mounts"])
+            g["affected"] = aff
+            g["affected_object"] = " · ".join(v for k, v in aff.items() if k not in ("host_id", "application_id"))
+        g["classification"] = res["classification"]
+        if res["severity_cap"]:                       # filesystem tier ceiling: a Tier 3/4 filesystem is never rated like /store
+            eff = storage_reco.cap_severity(g["effective_severity"], res["severity_cap"])
+            if eff != g["effective_severity"]:
+                g.update(effective_severity=eff, risk_level=RISK_LEVEL[eff], priority={"critical": "P1", "high": "P2", "medium": "P3"}.get(eff, "P4"))
+        return
+    # other storage-related KB entries keep their own text, but never carry advice that does not fit the affected filesystem
+    mounts = [m for m in str((g.get("affected") or {}).get("filesystem") or "").split(", ") if m]
+    if len(mounts) == 1:
+        kept, removed = storage_reco.sanitize(g.get("recommendation") or [], mounts[0])
+        if removed:
+            g.update(recommendation=kept, rejected_recommendations=removed)
+
+
 def analyse_notifications(notifs: list[dict[str, Any]], dctx: dedupe.DedupeContext | None = None) -> dict[str, Any]:
     """Analyse EVERY notification (old / dismissed ones included), collapse repeats of the same impacted object into
     groups (see :mod:`app.analysis.dedupe`) and summarise.  ``items`` are the unique groups; every raw record stays
@@ -79,6 +110,9 @@ def analyse_notifications(notifs: list[dict[str, Any]], dctx: dedupe.DedupeConte
     number of occurrences folded away."""
     analysed = [analyse_notification(n) for n in notifs]
     items = dedupe.deduplicate(analysed, dctx)
+    for g in items:
+        _apply_storage(g, dctx or dedupe.DedupeContext())
+    items.sort(key=dedupe.sort_key)
     sev = Counter(i["effective_severity"] for i in items)
     open_items = [i for i in items if i["status"] not in ("closed", "resolved", "dismissed")]
     by_domain = Counter(i["domain"] for i in items)

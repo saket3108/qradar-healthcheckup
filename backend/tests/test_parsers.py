@@ -154,8 +154,8 @@ def test_domain_logsources_and_protocols():
     rows = [{"id": 1, "devicename": "a", "devicetypeid": "1", "protocolid": "2", "enabled": "t", "eps": "5", "last_event": "2020-01-01"},
             {"id": 2, "devicename": "b", "enabled": "f", "deleted": "t"}, {"id": 3, "devicename": "c", "status": "error", "protocol": "Syslog"}]
     ls = domain.parse_log_sources(rows, {"1": "Linux OS"}, {"2": "TLS Syslog"})
-    assert len(ls) == 2 and ls[0]["protocol_group"] == "TLS" and ls[1]["status"] == "error"
-    assert domain.protocol_group("Amazon AWS S3 REST API") == "AWS" and domain.protocol_group(None, "Universal DSM") == "Universal DSM"
+    assert len(ls) == 2 and ls[0]["protocol_group"] == "TLS Syslog" and ls[1]["status"] == "error"
+    assert domain.protocol_group("Amazon AWS S3 REST API") == "Amazon S3" and domain.protocol_group(None, "Universal DSM") == "Universal DSM"
 
 
 def test_domain_wincollect_apps_license():

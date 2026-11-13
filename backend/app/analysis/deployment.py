@@ -5,7 +5,9 @@ import re
 from collections import Counter
 from typing import Any
 
-from app.parsers.deployment import ROLES, role_from_text
+from app.analysis.ha_summary import ha_check
+from app.analysis.topology_graph import build_hierarchy
+
 
 PASS, WARN, CRIT = "PASS", "WARNING", "CRITICAL"
 _IP_RE = re.compile(r"^\d{1,3}(?:\.\d{1,3}){3}$")
@@ -15,51 +17,21 @@ def _norm(s: Any) -> str:
     return str(s or "").strip().lower()
 
 
-def build_topology(dep: dict[str, Any], mh_rows: list[dict[str, Any]], host_perf: dict[str, Any],
-                   sources_by_host: dict[str, float] | None = None, notif_hosts: Counter | None = None) -> dict[str, Any]:
-    """Merge deployment.xml hosts with managedhost table rows and per-host metrics into node cards."""
+def build_topology(dep: dict[str, Any], res: dict[str, Any], host_perf: dict[str, Any],
+                   sources_by_host: dict[str, float] | None = None, notif_hosts: Counter | None = None,
+                   ha_ev: dict[str, Any] | None = None, deployed: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    """Turn the role engine's hosts into node cards.  Only hosts that exist in the deployment become nodes; removed hosts and
+    role guesses never reach the diagram."""
     nodes: dict[str, dict[str, Any]] = {}
-
-    def key_for(rec: dict[str, Any]) -> str:
-        for k in (rec.get("ip"), rec.get("hostname"), rec.get("id")):
-            if k and _norm(k) in nodes_alias:
-                return nodes_alias[_norm(k)]
-        return str(rec.get("id") or rec.get("ip") or rec.get("hostname"))
-
     nodes_alias: dict[str, str] = {}
-    for h in dep.get("hosts", []):
-        nid = h["id"]
-        nodes[nid] = {"id": nid, "hostname": h.get("hostname") or nid, "ip": h.get("ip"), "role": h.get("role", "Unknown"),
-                      "status_raw": h.get("status"), "version": h.get("version"), "components": sorted(set(h.get("components", []))),
-                      "ha_role": h.get("ha_role"), "ha_peer": h.get("ha_peer"), "ha_status": h.get("ha_status"),
-                      "eps": _f(h.get("eps")), "fpm": _f(h.get("fpm")), "token": bool(h.get("token")), "source": ["deployment.xml"]}
-        for a in (nid, h.get("hostname"), h.get("ip")):
+    for h in res["hosts"]:
+        n = dict(h)
+        n["eps"], n["fpm"] = _f(h.get("eps")), _f(h.get("fpm"))
+        n["role_detail"] = {"confidence": h["role_confidence"], "sources": h["role_sources"], "conflicts": h["conflicts"]}
+        nodes[n["id"]] = n
+        for a in (n["id"], n.get("hostname"), n.get("ip")):
             if a:
-                nodes_alias[_norm(a)] = nid
-    for r in mh_rows:
-        nid = key_for(r)
-        n = nodes.setdefault(nid, {"id": nid, "hostname": r.get("hostname") or nid, "ip": r.get("ip"), "role": "Unknown",
-                                   "components": [], "source": [], "token": False})
-        n["source"].append("managedhost")
-        n["hostname"] = n.get("hostname") or r.get("hostname")
-        n["ip"] = n.get("ip") or r.get("ip")
-        n["status_raw"] = n.get("status_raw") or r.get("status")
-        n["version"] = n.get("version") or r.get("version")
-        n["eps"] = n.get("eps") if n.get("eps") is not None else r.get("eps")
-        n["fpm"] = n.get("fpm") if n.get("fpm") is not None else r.get("fpm")
-        n["ha_role"] = n.get("ha_role") or r.get("ha_role")
-        n["ha_peer"] = n.get("ha_peer") or r.get("ha_peer")
-        n["ha_status"] = n.get("ha_status") or r.get("ha_status")
-        if n.get("role") in (None, "Unknown"):
-            n["role"] = role_from_text(r.get("role_raw"), r.get("hostname"))
-        n["cpu_cores"] = r.get("cpu_cores")
-        n["memory_bytes"] = r.get("memory_bytes")
-        n["disk_bytes"] = r.get("disk_bytes")
-        n["last_seen"] = r.get("last_seen")
-        for a in (nid, r.get("hostname"), r.get("ip"), r.get("id")):
-            if a:
-                nodes_alias[_norm(a)] = nid
-    # overlay metrics gathered from host directories
+                nodes_alias[_norm(a)] = n["id"]
     for nid, n in nodes.items():
         perf = None
         for a in (n.get("ip"), n.get("hostname"), nid):
@@ -80,13 +52,16 @@ def build_topology(dep: dict[str, Any], mh_rows: list[dict[str, Any]], host_perf
                     n["eps"] = sources_by_host[a]
         n["notifications"] = (notif_hosts or Counter()).get(n.get("hostname"), 0) + (notif_hosts or Counter()).get(n.get("ip"), 0)
         n["status"], n["health"] = _node_health(n)
-    # ensure there is exactly one console label when only one host exists
-    if nodes and not any(n["role"] == "Console" for n in nodes.values()) and len(nodes) == 1:
-        next(iter(nodes.values()))["role"] = "Console"
-    ha = analyse_ha(dep, list(nodes.values()), nodes_alias)
-    edges = build_edges(list(nodes.values()), dep, ha)
-    return {"nodes": list(nodes.values()), "edges": edges, "ha": ha, "role_counts": dict(Counter(n["role"] for n in nodes.values())),
-            "alias": nodes_alias}
+    ha_dep = {**(dep or {}), "ha_pairs": list((dep or {}).get("ha_pairs", [])) + list((ha_ev or {}).get("pairs", []))}
+    ha = analyse_ha(ha_dep, list(nodes.values()), nodes_alias)
+    ha["evidence"] = (ha_ev or {}).get("evidence", [])
+    ha["conclusion"] = (ha_ev or {}).get("conclusion") or ("configured" if ha["configured"] else "unknown")
+    hier = build_hierarchy(list(nodes.values()), dep or {}, deployed)
+    edges = hier["edges"] + build_ha_edges(ha, set(nodes))
+    return {"nodes": list(nodes.values()), "edges": edges, "ha": ha, "hierarchy": {k: v for k, v in hier.items() if k != "edges"}, "role_counts": dict(Counter(n["role"] for n in nodes.values())),
+            "alias": nodes_alias, "excluded": res.get("excluded", []), "unknown": res.get("unknown", []),
+            "role_validation": res.get("validation", []), "role_sources": res.get("sources_available", {}),
+            "unassigned_components": (dep or {}).get("unassigned_components", [])}
 
 
 def _f(v: Any) -> float | None:
@@ -146,25 +121,11 @@ def analyse_ha(dep: dict[str, Any], nodes: list[dict[str, Any]], alias: dict[str
             "configured": bool(result)}
 
 
-def build_edges(nodes: list[dict[str, Any]], dep: dict[str, Any], ha: dict[str, Any]) -> list[dict[str, Any]]:
-    edges: list[dict[str, Any]] = []
-    console = next((n for n in nodes if n["role"] == "Console"), None)
-    ids = {n["id"] for n in nodes}
-    for t in dep.get("tunnels", []):
-        a = next((n["id"] for n in nodes if _norm(t.get("source")) in (_norm(n["id"]), _norm(n["ip"]), _norm(n["hostname"]))), None)
-        b = next((n["id"] for n in nodes if _norm(t.get("destination")) in (_norm(n["id"]), _norm(n["ip"]), _norm(n["hostname"]))), None)
-        if a and b and a != b:
-            edges.append({"source": a, "target": b, "kind": "tunnel", "label": t.get("port") or "tunnel"})
-    linked = {frozenset((e["source"], e["target"])) for e in edges}
-    if console:
-        for n in nodes:
-            if n["id"] != console["id"] and frozenset((console["id"], n["id"])) not in linked:
-                edges.append({"source": console["id"], "target": n["id"], "kind": "managed"})
-    for p in ha["pairs"]:
-        if p["primary"] in ids and p["secondary"] in ids:
-            edges.append({"source": p["primary"], "target": p["secondary"], "kind": "ha", "label": "HA",
-                          "ok": p["synchronised"]})
-    return edges
+def build_ha_edges(ha: dict[str, Any], ids: set[str]) -> list[dict[str, Any]]:
+    """HA pairs are the only edges added on top of the evidenced deployment hierarchy (see topology_graph.build_hierarchy)."""
+    return [{"source": p["primary"], "target": p["secondary"], "kind": "ha", "label": "HA", "ok": p["synchronised"], "relationship": "high availability",
+             "evidence_source": "deployment.xml / managedhost", "evidence": ["HA pair declared in the deployment data"], "confidence": 1.0, "confidence_pct": 100}
+            for p in ha["pairs"] if p["primary"] in ids and p["secondary"] in ids]
 
 
 def validate_deployment(dep: dict[str, Any], topology: dict[str, Any], mh_rows: list[dict[str, Any]],
@@ -212,6 +173,7 @@ def validate_deployment(dep: dict[str, Any], topology: dict[str, Any], mh_rows: 
     ips = Counter(n["ip"] for n in nodes if n.get("ip"))
     dups = [ip for ip, c in ips.items() if c > 1]
     xml_ids = {h["id"] for h in dep.get("hosts", [])} if dep else set()
+    mh_rows = [r for r in mh_rows if not re.search(r"deleted|removed", str(r.get("status") or ""), re.I)]   # removed hosts are not part of the deployment
     mh_only = [r for r in mh_rows if (r.get("id") and r["id"] not in xml_ids) and xml_ids and r.get("hostname") not in {h.get("hostname") for h in dep.get("hosts", [])}]
     xml_only = [h for h in (dep.get("hosts", []) if dep else []) if mh_rows and h["id"] not in {r["id"] for r in mh_rows} and h.get("hostname") not in {r.get("hostname") for r in mh_rows}]
     if dups:
@@ -259,16 +221,32 @@ def validate_deployment(dep: dict[str, Any], topology: dict[str, Any], mh_rows: 
     elif vers:
         add("version", "Software Version Alignment", PASS, f"All hosts report version {next(iter(vers))}.")
 
-    # 9. HA
-    ha = topology["ha"]
-    if ha["pairs"]:
-        notready = [p for p in ha["pairs"] if p["failover_readiness"] == "not_ready"]
-        if notready:
-            add("ha", "HA Validation", CRIT, f"{len(notready)} HA pair(s) not synchronised / not failover-ready.", "Check DRBD state, heartbeat network and resolve split-brain before the next failure.")
-        elif ha["unprotected"]:
-            add("ha", "HA Validation", WARN, f"{len(ha['pairs'])} HA pair(s) healthy; unprotected critical hosts: " + ", ".join(u["hostname"] for u in ha["unprotected"]), "Extend HA to remaining Console/Event Processors.")
+    # 9. HA - customer wording only; the raw evidence stays in topology["ha"]["evidence"] for the "technical evidence" view
+    hc = ha_check(topology)
+    add(hc["id"], hc["name"], hc["status"], hc["detail"], hc["recommendation"])
+    # 10. role classification
+    unk = topology.get("unknown", [])
+    if unk:
+        add("roles", "Host Role Classification", WARN, f"{len(unk)} host(s) could not be classified from capabilities: " + ", ".join(f"{u['hostname']} ({u['reason']})" for u in unk),
+            "Provide deployment.xml, hostcapabilities.xml and the deployed_component table for these hosts.")
+    elif nodes:
+        add("roles", "Host Role Classification", PASS, f"All {len(nodes)} host(s) were classified from deployment evidence (no role is inferred from hostnames).")
+    # 11. topology integrity - relationships come only from deployment.xml
+    hier = topology.get("hierarchy") or {}
+    if hier:
+        integ = hier.get("integrity", {})
+        invalid = [c for c in hier.get("relationship_checks", []) if c["status"] == "invalid"]
+        unlinked = [c for c in hier.get("relationship_checks", []) if c["status"] == "unlinked"]
+        if integ.get("status") == "CRITICAL" or invalid:
+            add("topology", "Topology Integrity", CRIT,
+                "; ".join([f"{c['child']} ({c['child_role']}) is attached to {c['parent']} ({c['parent_role']}), which is outside the expected hierarchy" for c in invalid] +
+                          [x["detail"] for x in integ.get("checks", []) if x["status"] == "CRITICAL"]),
+                "Review the component connections in the Deployment Editor and correct the routing so events flow Event Collector > Event Processor > Console.")
+        elif unlinked and len(nodes) > 1:
+            add("topology", "Topology Integrity", WARN,
+                f"{len(unlinked)} host(s) have no relationship in deployment.xml and are shown as unlinked: " + ", ".join(str(c["child"]) for c in unlinked) +
+                ". No connection is assumed for them.",
+                "Confirm in the Deployment Editor that these hosts are attached to their Event Processor / Console and deploy the change.")
         else:
-            add("ha", "HA Validation", PASS, f"{len(ha['pairs'])} HA pair(s) synchronised and ready for failover.")
-    else:
-        add("ha", "HA Validation", WARN, "No High Availability configuration detected for any host.", "Deploy HA for the Console and critical processors.")
+            add("topology", "Topology Integrity", PASS, f"{len(hier.get('relationship_checks', []))} relationship(s) in the hierarchy; each is backed by deployment.xml evidence.")
     return checks

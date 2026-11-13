@@ -53,3 +53,9 @@ export function errMsg(e: unknown): string {
   if (e instanceof Error) return e.message;
   return typeof e === "string" ? e : "Unexpected error";
 }
+
+export const USAGE_NA = "Usage Data Not Available";
+export const NOT_IN_BUNDLE = "Not Available In Bundle";
+export const UNABLE = "Unable To Validate";
+/** Percentage text that never rounds a real, non-zero usage down to "0%". */
+export const fmtUsagePct = (v: number): string => (v > 0 && v < 0.01 ? "<0.01%" : `${v.toFixed(v < 10 ? 2 : 1)}%`);

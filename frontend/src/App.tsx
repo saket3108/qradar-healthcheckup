@@ -16,6 +16,8 @@ const LogSources = lazy(() => import("@/pages/LogSources"));
 const Applications = lazy(() => import("@/pages/Applications"));
 const Performance = lazy(() => import("@/pages/Performance"));
 const Licensing = lazy(() => import("@/pages/Licensing"));
+const Sizing = lazy(() => import("@/pages/Sizing"));
+const Hosts = lazy(() => import("@/pages/Hosts"));
 const HealthScore = lazy(() => import("@/pages/HealthScore"));
 const Assistant = lazy(() => import("@/pages/Assistant"));
 const ReportBuilder = lazy(() => import("@/pages/ReportBuilder"));
@@ -44,6 +46,8 @@ export default function App() {
           <Route path="logsources" element={<Suspense fallback={<LoadingGrid />}><LogSources /></Suspense>} />
           <Route path="applications" element={<Suspense fallback={<LoadingGrid />}><Applications /></Suspense>} />
           <Route path="performance" element={<Suspense fallback={<LoadingGrid />}><Performance /></Suspense>} />
+          <Route path="sizing" element={<Suspense fallback={<LoadingGrid />}><Sizing /></Suspense>} />
+          <Route path="hosts" element={<Suspense fallback={<LoadingGrid />}><Hosts /></Suspense>} />
           <Route path="licensing" element={<Suspense fallback={<LoadingGrid />}><Licensing /></Suspense>} />
           <Route path="health" element={<Suspense fallback={<LoadingGrid />}><HealthScore /></Suspense>} />
           <Route path="assistant" element={<Suspense fallback={<LoadingGrid />}><Assistant /></Suspense>} />

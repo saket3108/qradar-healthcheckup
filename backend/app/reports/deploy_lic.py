@@ -1,0 +1,314 @@
+"""Shared, format-neutral deployment and licensing rows for the PDF, DOCX and PPTX reports.
+
+Every export reads the same corrected analysis output (``a_topology`` / ``a_licensing``), so a
+report can never show a host or licence figure that the application itself does not show.
+"""
+from __future__ import annotations
+
+from typing import Any
+
+from app.analysis.ha_summary import NO_PROTECTED, assess_ha
+
+
+def _n(v: Any) -> str:
+    return f"{v:,.0f}" if isinstance(v, (int, float)) else "n/a"
+
+
+def role_rows(topo: dict[str, Any]) -> list[list[str]]:
+    """Deployment validation table: hostname, detected role, detection source, confidence."""
+    rows = []
+    for r in topo.get("role_validation") or []:
+        rows.append([r.get("hostname") or "-", r.get("role") or "Unknown", r.get("detection_source") or "-", f"{round((r.get('confidence') or 0) * 100)}%"])
+    return rows
+
+
+def unknown_rows(topo: dict[str, Any]) -> list[list[str]]:
+    return [[u.get("hostname") or "-", u.get("reason") or "-", ", ".join(u.get("searched") or []) or "-", ", ".join(u.get("missing") or []) or "-"] for u in topo.get("unknown") or []]
+
+
+def excluded_text(topo: dict[str, Any]) -> str:
+    ex = topo.get("excluded") or []
+    if not ex:
+        return ""
+    names = ", ".join(f"{x.get('hostname') or 'unnamed host ' + str(x.get('id'))}" for x in ex)
+    return f"Removed managed host record(s) not counted in the topology: {names}."
+
+
+def hierarchy_rows(topo: dict[str, Any]) -> list[list[str]]:
+    """Deployment diagnostics table: only evidenced relationships are listed; hosts without one read 'Unlinked'."""
+    rows = []
+    for d in sorted((topo.get("hierarchy") or {}).get("diagnostics", []), key=lambda x: (x.get("level") or 99, x.get("hostname") or "")):
+        rows.append([d.get("hostname") or "-", d.get("role") or "Unknown", d.get("parent") or ("Root" if d.get("state") == "root" else "Unlinked"),
+                     ", ".join(c for c in d.get("children") or [] if c) or "-", d.get("source") or "-", f"{d.get('confidence', 0)}%"])
+    return rows
+
+
+def relationship_rows(topo: dict[str, Any]) -> list[list[str]]:
+    return [[c.get("rule") or "-", {"valid": "Valid", "invalid": "Invalid", "unlinked": "Unlinked"}.get(c.get("status"), c.get("status") or "-"), c.get("detail") or "-"]
+            for c in (topo.get("hierarchy") or {}).get("relationship_checks", [])]
+
+
+def hierarchy_text(topo: dict[str, Any]) -> str:
+    """One-line statement of the proven topology - never states a connection the data does not prove."""
+    h = topo.get("hierarchy") or {}
+    by = {n["id"]: n for n in topo.get("nodes", [])}
+    edges = [e for e in topo.get("edges", []) if e.get("kind") == "hierarchy"]
+    if not edges:
+        return "Deployment hierarchy: deployment.xml declares no host-to-host relationship, so no connection is drawn between hosts."
+    parts = [f"{(by.get(e['source']) or {}).get('hostname', e['source'])} > {(by.get(e['target']) or {}).get('hostname', e['target'])}" for e in edges]
+    un = [by[i].get("hostname") for i in h.get("unlinked", []) if i in by]
+    return "Deployment hierarchy (from deployment.xml): " + "; ".join(parts) + "." + (f" Unlinked host(s): {', '.join(str(u) for u in un)}." if un else "")
+
+
+def ha_text(topo: dict[str, Any]) -> str:
+    """One customer-facing line - never lists the files or tables that were inspected."""
+    ha = topo.get("ha") or {}
+    if ha.get("pairs"):
+        return f"High availability: {len(ha['pairs'])} HA pair(s) configured."
+    if ha.get("conclusion") == "unknown":
+        return "High availability: status could not be determined from the bundle."
+    return "High availability: not configured."
+
+
+# --------------------------------------------------------------------------- customer-facing deployment section (all exports)
+ROLE_NAMES = {"Console": "Console", "EP": "Event Processor", "EC": "Event Collector", "FP": "Flow Processor", "DN": "Data Node",
+              "App Host": "App Host", "Extension": "Extension"}
+_HEALTH = {"healthy": "Healthy", "warning": "Warning", "error": "Critical"}
+NO_ISSUES = "No deployment-related issues identified."
+
+
+def role_name(role: Any) -> str:
+    return ROLE_NAMES.get(str(role), str(role or "Unknown"))
+
+
+def _ha_label(topo: dict[str, Any]) -> str:
+    ha = topo.get("ha") or {}
+    if ha.get("pairs"):
+        return f"Configured ({len(ha['pairs'])} pair{'s' if len(ha['pairs']) != 1 else ''})"
+    return {"not_configured": "Not Configured", "unknown": "Not Determined"}.get(ha.get("conclusion") or "unknown", "Not Determined")
+
+
+def deployment_summary_rows(topo: dict[str, Any]) -> list[list[str]]:
+    """Environment Summary: host counts per role plus the High Availability state."""
+    counts = topo.get("role_counts") or {}
+    rows = [[label, str(counts.get(code, 0))] for label, code in (("Console", "Console"), ("Event Processors", "EP"), ("Event Collectors", "EC"),
+                                                                  ("Flow Processors", "FP"), ("Data Nodes", "DN"), ("App Hosts", "App Host"))]
+    if counts.get("Extension"):
+        rows.append(["Extension Hosts", str(counts["Extension"])])
+    rows.append(["High Availability", _ha_label(topo)])
+    return rows
+
+
+def ha_assessment_rows(topo: dict[str, Any]) -> list[list[str]]:
+    """"High Availability Assessment" block shared by the PDF / DOCX / PPTX exports (status, protected hosts, risk, recommendation)."""
+    a = assess_ha(topo)
+    return [["Status", a["status_label"]], ["HA Pairs", str(a["pairs"])], ["Protected Hosts", a["protected_text"] if a["protected_hosts"] else "0 - " + NO_PROTECTED],
+            ["Risk", f"{a['risk']} - {a['risk_label']}"], ["Recommendation", a["recommendation"]]]
+
+
+def _node_ha(n: dict[str, Any], topo: dict[str, Any]) -> str:
+    ha = topo.get("ha") or {}
+    for p in ha.get("pairs") or []:
+        if n["id"] in (p.get("primary"), p.get("secondary")):
+            return ("Primary" if n["id"] == p.get("primary") else "Secondary") + (" (synchronised)" if p.get("synchronised") else "")
+    if ha.get("pairs"):
+        return "Not protected"
+    return {"not_configured": "Not Configured", "unknown": "Not Determined"}.get(ha.get("conclusion") or "unknown", "Not Determined")
+
+
+def host_table(topo: dict[str, Any]) -> tuple[list[str], list[list[str]]]:
+    """Customer host table: Hostname, IP Address, Role, Version, [Appliance Type], HA Status, Health Status.
+    The Appliance Type column only appears when the bundle actually provides it."""
+    nodes = sorted(topo.get("nodes") or [], key=lambda n: (n.get("level") or 99, n.get("hostname") or ""))
+    has_app = any(n.get("appliance_type") or n.get("appliance") for n in nodes)
+    header = ["Hostname", "IP Address", "Role", "Version"] + (["Appliance Type"] if has_app else []) + ["HA Status", "Health Status"]
+    rows = []
+    for n in nodes:
+        rows.append([n.get("hostname") or "-", n.get("ip") or "-", role_name(n.get("role")), str(n.get("version") or "-")]
+                    + ([str(n.get("appliance_type") or n.get("appliance") or "-")] if has_app else [])
+                    + [_node_ha(n, topo), _HEALTH.get(n.get("status"), "Not reported")])
+    return header, rows
+
+
+def topology_paths(topo: dict[str, Any]) -> list[list[dict[str, Any]]]:
+    """Root-to-leaf host chains from the evidenced hierarchy edges only."""
+    by = {n["id"]: n for n in topo.get("nodes") or []}
+    kids: dict[str, list[str]] = {}
+    for e in topo.get("edges") or []:
+        if e.get("kind") == "hierarchy" and e.get("source") in by and e.get("target") in by:
+            kids.setdefault(e["source"], []).append(e["target"])
+    targets = {c for cs in kids.values() for c in cs}
+    paths: list[list[dict[str, Any]]] = []
+
+    def walk(i: str, trail: list[str]) -> None:
+        if not kids.get(i) or i in trail:
+            paths.append([by[x] for x in trail + [i]])
+            return
+        for c in kids[i]:
+            walk(c, trail + [i])
+
+    for r in [i for i in kids if i not in targets]:
+        walk(r, [])
+    return paths
+
+
+def _issue_checks(checks: list[dict[str, Any]], topo: dict[str, Any]) -> list[dict[str, Any]]:
+    """Checks that are real deployment issues - not merely data missing from the bundle."""
+    out = []
+    for c in checks:
+        if c["status"] == "PASS":
+            continue
+        d, cid = c.get("detail") or "", c["id"]
+        if cid == "token" and not d.startswith("Managed hosts without"):
+            continue
+        if cid == "masterlist" and not d.startswith("Hosts missing"):
+            continue
+        if cid == "xml" and c["status"] != "CRITICAL":
+            continue
+        if cid == "connectivity" and not d.startswith("Hosts in error"):
+            continue
+        if cid == "ha" and not (c["status"] == "CRITICAL" or (topo.get("ha") or {}).get("unprotected") and (topo.get("ha") or {}).get("pairs")):
+            continue                                            # "no HA" is an architecture choice: it is covered by the High Availability Assessment block
+        out.append(c)
+    return out
+
+
+def deployment_observations(topo: dict[str, Any], checks: list[dict[str, Any]]) -> list[str]:
+    obs: list[str] = []
+    nodes = topo.get("nodes") or []
+    paths = topology_paths(topo)
+    if len(nodes) == 1:
+        obs.append("Single-host (all-in-one) deployment.")
+    elif paths:
+        roles = []
+        for p in paths:
+            chain = " > ".join(dict.fromkeys(role_name(n.get("role")) for n in p))
+            if chain not in roles:
+                roles.append(chain)
+        integ = ((topo.get("hierarchy") or {}).get("integrity") or {}).get("status")
+        obs.append(f"Deployment follows a {'standard ' if integ == 'PASS' else ''}{'; '.join(roles)} topology.")
+        obs.append("Host connections: " + "; ".join(" > ".join(str(n.get("hostname")) for n in p) for p in paths) + ".")
+    elif nodes:
+        obs.append("No host-to-host relationships are declared in the deployment data, so no connections are drawn between hosts.")
+    ha = topo.get("ha") or {}
+    if ha.get("pairs"):
+        obs.append(f"High Availability is configured for {len(ha['pairs'])} pair(s).")
+    else:
+        obs.append(assess_ha(topo)["headline"])
+    by = {c["id"]: c for c in checks}
+    ver = by.get("version")
+    if ver and ver["status"] == "PASS":
+        obs.append(ver["detail"])
+    sick = [n for n in nodes if n.get("status") in ("warning", "error")]
+    if sick:
+        obs.append("Hosts needing attention: " + ", ".join(f"{n.get('hostname')} ({_HEALTH[n['status']]})" for n in sick) + ".")
+    core = [by[k] for k in ("xml", "connectivity", "refs", "consistency", "tunnel", "topology") if k in by]
+    clean = bool(core) and all(c["status"] == "PASS" for c in core)
+    if clean:
+        obs.append("No deployment inconsistencies detected.")
+        if not sick:
+            obs.append("Environment appears healthy from a deployment perspective.")
+    unk = topo.get("unknown") or []
+    if unk:
+        obs.append("Role could not be determined for: " + ", ".join(str(u.get("hostname")) for u in unk) + ".")
+    if excluded_text(topo):
+        obs.append(excluded_text(topo))
+    return obs
+
+
+def deployment_recommendations(topo: dict[str, Any], checks: list[dict[str, Any]]) -> list[str]:
+    recs = [f"{c['detail']} {c['recommendation']}".strip() for c in _issue_checks(checks, topo)]
+    for u in topo.get("unknown") or []:
+        recs.append(f"Confirm the role of {u.get('hostname')} in the Deployment Editor ({u.get('reason') or 'role evidence missing'}).")
+    return recs or [NO_ISSUES]
+
+
+UNABLE = "Unable To Validate"
+USAGE_NA = "Usage Data Not Available"
+NOT_IN_BUNDLE = "Not Available In Bundle"
+
+
+def _fields(model: dict[str, Any]) -> dict[str, Any]:
+    return ((model.get("environment") or {}).get("validation") or {}).get("fields") or {}
+
+
+def vtext(model: dict[str, Any], key: str) -> str:
+    """Validated display text of one Overview field; anything not validated reads "Unable To Validate"."""
+    f = _fields(model).get(key)
+    return f["display"] if f and f.get("status") == "validated" else UNABLE
+
+
+def version_text(model: dict[str, Any]) -> str:
+    e = model.get("environment") or {}
+    v = vtext(model, "version")
+    return f"{v} ({e['version_source']})" if v != UNABLE and e.get("version_source") else v
+
+
+def env_rows(model: dict[str, Any]) -> list[list[str]]:
+    """Environment table rows for every export - validated values only."""
+    f = _fields(model)
+    hosts = f.get("detected_hosts")
+    rows = [["QRadar version", version_text(model)], ["Fix pack", vtext(model, "fix_pack")], ["Build", vtext(model, "build")],
+            ["Operating system", vtext(model, "os")], ["Deployment type", vtext(model, "deployment_type")],
+            ["Installation type", vtext(model, "install_type")], ["Platform", vtext(model, "platform")],
+            ["Console count", vtext(model, "console_count")], ["Managed hosts", vtext(model, "managed_hosts")],
+            ["Detected hosts", vtext(model, "detected_hosts")]]
+    return rows if f else [[k, UNABLE] for k, _ in rows]
+
+
+def audit_rows(model: dict[str, Any]) -> list[list[str]]:
+    v = (model.get("environment") or {}).get("validation") or {}
+    return [[a["label"], "Validated" if a["ok"] else "Unable To Validate", a["display"] if a["ok"] else (a.get("reason") or "")[:90],
+             f"{round((a.get('confidence') or 0) * 100)}%"] for a in v.get("audit") or []]
+
+
+def meter_text(m: dict[str, Any] | None, unit: str) -> str:
+    """"75% (7,500 / 10,000 EPS)" for a validated meter, otherwise the reason - never a dash or a zero."""
+    m = m or {}
+    u = m.get("usage") or {}
+    if u.get("status") == "validated":
+        pct = m["consumption_pct"]
+        return f"{'<0.01' if pct < 0.01 else f'{pct:.1f}'}% ({m['current']:,.2f} / {m['licensed']:,.0f} {unit})"
+    return u.get("text") or USAGE_NA
+
+
+def lic_summary_rows(lic: dict[str, Any]) -> list[list[str]]:
+    """Licence status / expiration / App Framework key-value rows."""
+    af = lic.get("app_framework") or {}
+    rows = [["License status", lic.get("license_status") or "n/a"], ["Expiration", lic.get("expiration_label") or lic.get("expiry") or "n/a"],
+            ["License type", lic.get("license_type") or "n/a"]]
+    if af.get("licensed") is not None:
+        mem = af.get("available_memory_mb")
+        rows.append(["App Framework", f"{af['licensed']} licensed app host(s), {af.get('installed_apps') or 0} installed app(s)"
+                     + (f", {mem:,.0f} MB available" if isinstance(mem, (int, float)) else "")])
+    return rows
+
+
+def lic_usage_rows(lic: dict[str, Any]) -> list[list[str]]:
+    rows = []
+    for m in (lic.get("eps"), lic.get("fpm")):
+        if m:
+            u = m.get("usage") or {}
+            ok = u.get("status") == "validated"
+            rows.append([m["name"], _n(m.get("licensed")) if m.get("licensed") else UNABLE,
+                         f"{m['current']:,.2f}" if m.get("current") is not None else NOT_IN_BUNDLE,
+                         f"{m['peak']:,.2f}" if m.get("peak") is not None else NOT_IN_BUNDLE,
+                         ("<0.01%" if m["consumption_pct"] < 0.01 else f"{m['consumption_pct']:.1f}%") if ok else (u.get("text") or USAGE_NA), m.get("risk", "unknown") if ok else "not assessed"])
+    return rows
+
+
+def lic_record_rows(lic: dict[str, Any]) -> list[list[str]]:
+    rows = []
+    for r in lic.get("licenses") or []:
+        events = (r.get("console_event_limit") or 0) + (r.get("non_console_event_limit") or 0)
+        rows.append([str(r.get("identity") or r.get("id")), r.get("hostname") or "-", r.get("kind") or "-", _n(events) if events else "n/a",
+                     _n(r.get("flow_limit")), r.get("status") or "-", "Perpetual" if r.get("perpetual") else str(r.get("expiration") or "-")[:10]])
+    return rows
+
+
+def lic_discovery_text(lic: dict[str, Any]) -> str:
+    d = lic.get("discovery") or {}
+    if not d:
+        return ""
+    return (f"Licensing discovery: {d.get('files_scanned', 0):,} file(s) scanned, {d.get('files_with_references', 0):,} contained licence references; "
+            f"extraction method '{d.get('selected_method') or 'none'}', parser confidence {round((d.get('parser_confidence') or 0) * 100)}%.")

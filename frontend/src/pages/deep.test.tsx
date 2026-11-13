@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CommentBox, EmptyState, ErrorState, FindingMini } from "@/components/common";
@@ -22,17 +22,39 @@ describe("pure helpers", () => {
     expect(riskNarrative(metric({ licensed: null }))).toContain("could not be determined");
     expect(riskNarrative(metric())).toMatch(/90\.0% of the licensed 1,000 EPS.*rising.*45 days/);
     expect(riskNarrative(metric({ days_to_limit: 0 }))).toContain("already been reached");
-    expect(riskNarrative(metric({ trend: null, days_to_limit: null, peak_pct: null }))).toContain("n/a");
+    expect(riskNarrative(metric({ trend: null, days_to_limit: null, peak_pct: null }))).toContain("Not Available In Bundle");
   });
 
-  it("lays out the deployment topology in tiers with HA edges highlighted", () => {
+  it("lays out the topology hierarchically from the evidenced edges only (Console > EP > EC)", () => {
     const topo = (fx.deployment as { topology: Topology }).topology;
     const { nodes, edges } = layoutTopology(topo, topo.nodes[0]!.id);
     expect(nodes).toHaveLength(topo.nodes.length);
     expect(nodes.filter((n) => n.data.selected)).toHaveLength(1);
-    const console_ = nodes.find((n) => n.data.node.role === "Console")!;
-    expect(Math.min(...nodes.map((n) => n.position.y))).toBe(console_.position.y);
+    const at = (host: string) => nodes.find((n) => n.data.node.hostname === host)!;
+    expect(at("qr-console01").position.y).toBeLessThan(at("qr-ep01").position.y);
+    expect(at("qr-ep01").position.y).toBeLessThan(at("qr-ec01").position.y);         // level 3 sits below level 2
+    expect(at("qr-fp01").position.y).toBeLessThan(at("qr-dn01").position.y);
+    expect(at("qr-ep01").position.y).toBe(at("qr-fp01").position.y);                // same level => same row
     expect(edges).toHaveLength(topo.edges.length);
+    expect(edges.some((e) => e.source === at("qr-console01").id && e.target === at("qr-ec01").id)).toBe(false);   // never Console -> EC
+    const ecEdge = edges.find((e) => e.target === at("qr-ec01").id)!;
+    expect(ecEdge.source).toBe(at("qr-ep01").id);
+    expect(ecEdge.data).toMatchObject({ evidence_source: "deployment.xml", confidence: 100 });
+    expect(nodes.some((n) => n.data.unlinked)).toBe(false);
+  });
+
+  it("marks a host without evidenced parent as unlinked and draws no edge for it", () => {
+    const topo = (fx.deployment as { topology: Topology }).topology;
+    const lonely = { ...topo, edges: topo.edges.filter((e) => e.target !== topo.nodes.find((n) => n.hostname === "qr-ec01")!.id) };
+    const { nodes, edges } = layoutTopology(lonely, null);
+    const ec = nodes.find((n) => n.data.node.hostname === "qr-ec01")!;
+    expect(ec.data.unlinked).toBe(true);
+    expect(edges.some((e) => e.source === ec.id || e.target === ec.id)).toBe(false);
+    expect(Math.max(...nodes.filter((n) => !n.data.unlinked).map((n) => n.position.y))).toBeLessThan(ec.position.y);
+  });
+
+  it("draws HA edges distinctly and handles an empty topology", () => {
+    const topo = (fx.deployment as { topology: Topology }).topology;
     const ha = layoutTopology({ ...topo, edges: [{ source: topo.nodes[0]!.id, target: topo.nodes[1]!.id, kind: "ha" }] } as Topology, null);
     expect(ha.edges[0]!.label).toBe("HA");
     expect(layoutTopology({ ...topo, nodes: [], edges: [] }, null).nodes).toEqual([]);
@@ -109,12 +131,56 @@ describe("deeper page behaviour", () => {
     await waitFor(() => expect(calls.some((c) => c.method === "PUT" && c.path.endsWith("/comments/licensing/licensing"))).toBe(true));
   });
 
-  it("licensing shows an empty message when the bundle has no licence data", async () => {
-    const l = { ...(fx.licensing as { licensing: Record<string, unknown> }).licensing, has_data: false, expiry_days: -3 };
+  it("licensing shows an empty message only with the discovery report when every source failed", async () => {
+    const base = (fx.licensing as { licensing: Record<string, unknown> }).licensing;
+    const l = { ...base, has_data: false, perpetual: false, license_status: "Unknown", expiration_label: null, expiry: null, expiry_days: null, licenses: [] };
     mockApi({ [`GET /api/assessments/${AID}/licensing`]: { licensing: l } });
     open("licensing");
-    expect(await screen.findByText("No licensing data found in the bundle.")).toBeInTheDocument();
-    expect(screen.getByText("Expired")).toBeInTheDocument();
+    expect(await screen.findByText(/No licensing data found in the bundle\./)).toBeInTheDocument();
+    expect(screen.getByText("Licensing discovery report")).toBeInTheDocument();
+  });
+
+  it("licensing shows EPS/FPM usage, status, perpetual expiration, records, app framework and discovery", async () => {
+    mockApi(); open("licensing");
+    const usage = await screen.findByRole("table", { name: "Licence usage" });
+    expect(usage).toHaveTextContent("EPS");
+    expect(usage).toHaveTextContent("FPM");
+    expect(screen.getByText("License status")).toBeInTheDocument();
+    expect(screen.getAllByText("Deployed").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Perpetual").length).toBeGreaterThan(0);
+    const recs = screen.getByRole("table", { name: "Licence records" });
+    expect(recs).toHaveTextContent("Disabled");
+    expect(recs).toHaveTextContent("200,000");
+    expect(screen.getByText("App Framework")).toBeInTheDocument();
+    expect(screen.getByText("Licensed app hosts")).toBeInTheDocument();
+    expect(screen.getByText("Licensing discovery report")).toBeInTheDocument();
+    expect(screen.getByText("1,127")).toBeInTheDocument();
+    expect(screen.getByText("98%")).toBeInTheDocument();
+  });
+
+  it("deployment shows role validation, unclassified hosts with reasons, removed hosts and HA evidence", async () => {
+    mockApi(); open("deployment");
+    expect(await screen.findByRole("table", { name: "Host role validation" })).toHaveTextContent("Detection source");
+    const unk = screen.getByRole("table", { name: "Unclassified hosts" });
+    expect(unk).toHaveTextContent("mystery");
+    expect(unk).toHaveTextContent("no role-defining evidence");
+    expect(unk).toHaveTextContent("Data Node capability");
+    expect(screen.getByText(/removed-dn/)).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "High Availability Assessment" })).toHaveTextContent("Not Configured");
+    expect(screen.queryByLabelText("HA evidence")).toBeNull();          // parser evidence is hidden until requested
+    expect(document.body).not.toHaveTextContent("ha=false on every host");
+    await userEvent.click(screen.getByRole("button", { name: /view technical evidence/i }));
+    expect(screen.getByLabelText("HA evidence")).toHaveTextContent("ha=false on every host");
+    expect(screen.getByText("QRadar version")).toBeInTheDocument();
+  });
+
+  it("deployment hides the unclassified and removed sections when there are none", async () => {
+    const base = (fx.deployment as { topology: Topology }).topology;
+    mockApi({ [`GET /api/assessments/${AID}/deployment`]: { ...(fx.deployment as object), topology: { ...base, unknown: [], excluded: [] } } });
+    open("deployment");
+    await screen.findByText("Deployment validation");
+    expect(screen.queryByRole("table", { name: "Unclassified hosts" })).toBeNull();
+    expect(screen.queryByText(/Removed hosts not shown/)).toBeNull();
   });
 
   it("health score shows breakdown and lets consultants change a finding's status", async () => {
@@ -146,6 +212,7 @@ describe("deeper page behaviour", () => {
     await screen.findByText("Deployment validation");
     const topo = (fx.deployment as { topology: Topology }).topology;
     const host = topo.nodes[0]!.hostname;
+    fireEvent.click(await screen.findByRole("tab", { name: "Technical Topology View" })); // the Architecture View is the default
     const node = (await screen.findAllByText(host))[0]!;
     fireEvent.click(node); // fireEvent: user-event's mousedown trips d3-drag in jsdom
     const detail = await screen.findByRole("region", { name: `Details for ${host}` });
@@ -172,19 +239,38 @@ describe("deeper page behaviour", () => {
     expect(calls.some((c) => c.path.endsWith("/applications"))).toBe(true);
   });
 
-  it("performance switches hosts and exposes the SAR and disk views", async () => {
+  it("performance switches hosts (incl. Global) and exposes disk, network, load and diagnostics views", async () => {
     mockApi(); open("performance");
     await screen.findByText("CPU utilisation trend");
-    const hosts = Object.keys((fx.performance as { hosts: Record<string, unknown> }).hosts);
-    if (hosts.length > 1) await userEvent.selectOptions(screen.getByRole("combobox"), hosts[1]!);
+    const perf = fx.performance as { hosts: Record<string, unknown>; fleet: unknown };
+    const hosts = Object.keys(perf.hosts);
+    const sel = screen.getByRole("combobox", { name: "Host" });
+    expect(within(sel).getByRole("option", { name: "Global (all hosts)" })).toBeInTheDocument();
+    await userEvent.selectOptions(sel, hosts[hosts.length - 1]!);
     await userEvent.click(screen.getByRole("tab", { name: "Disk" }));
-    expect(await screen.findByText("Disk usage by filesystem")).toBeInTheDocument();
+    expect(await screen.findByText("Top 10 disk utilisation")).toBeInTheDocument();
+    expect(screen.getByText("Advanced disk metrics")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("tab", { name: "Network" }));
-    expect(await screen.findByText("Throughput")).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("tab", { name: "SAR metrics" }));
-    expect(await screen.findByText("Load average")).toBeInTheDocument();
+    expect(await screen.findByText("RX / TX throughput")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("tab", { name: "Load & services" }));
+    expect(await screen.findByText("System load")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("tab", { name: "Memory" }));
     expect(await screen.findByText("Memory utilisation trend")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("tab", { name: "Diagnostics" }));
+    expect(await screen.findByText("Parser inventory")).toBeInTheDocument();
+    expect(screen.getByText("Performance files found")).toBeInTheDocument();
+    await userEvent.selectOptions(sel, "Global");
+    await userEvent.click(screen.getByRole("tab", { name: "CPU" }));
+    expect(await screen.findByText("Across all hosts")).toBeInTheDocument();
+  });
+
+  it("performance never claims health without data and shows the unavailable message", async () => {
+    mockApi({ [`GET /api/assessments/${AID}/performance`]: { hosts: {}, assessments: [], fleet: null, diagnostics: null } });
+    open("performance");
+    expect(await screen.findByText("Performance assessment unavailable")).toBeInTheDocument();
+    expect(screen.getByText("Performance assessment unavailable. Required source data not found.")).toBeInTheDocument();
+    expect(screen.queryByText(/Healthy/)).not.toBeInTheDocument();
+    expect(screen.queryByText("No performance issues detected")).not.toBeInTheDocument();
   });
 
   it("report builder uploads a logo with validation and lists previous exports", async () => {

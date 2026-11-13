@@ -8,7 +8,8 @@ const { model, images } = JSON.parse(fs.readFileSync(inPath, "utf8"));
 const img = (k) => (images[k] ? "image/png;base64," + images[k] : null);
 
 const NAVY = "0F2A4A", BLUE = "0F62FE", GREY = "6F7782", LIGHT = "F2F4F8", WHITE = "FFFFFF";
-const SEV = { critical: "DA1E28", high: "FF832B", medium: "D2A106", low: "24A148", info: "0F62FE" };
+const SEV = { critical: "DA1E28", high: "FF832B", medium: "D2A106", low: "24A148", info: "0F62FE", "compliant": "24A148", "below recommendation": "B88400", "below ibm minimum": "DA1E28",
+  healthy: "24A148", warning: "B88400", "not assessed": "6F7782" };
 const pptx = new PptxGenJS();
 pptx.layout = "LAYOUT_WIDE"; // 13.33 x 7.5
 pptx.title = model.title;
@@ -47,7 +48,7 @@ function table(s, header, rows, opts) {
     const sevColor = SEV[txt.toLowerCase()];
     return { text: txt, options: { fontSize: opts.fontSize || 10, fill: { color: i % 2 ? LIGHT : WHITE }, color: sevColor || "1F2328", bold: !!sevColor } };
   }));
-  s.addTable([hdr, ...body], { x: opts.x ?? 0.4, y: opts.y ?? 1.2, w: opts.w ?? 12.5, colW: opts.colW, border: { type: "solid", color: "DDE1E6", pt: 0.5 }, valign: "middle", margin: 0.05, autoPage: false });
+  s.addTable([hdr, ...body], { x: opts.x ?? 0.4, y: opts.y ?? 1.2, w: opts.w ?? 12.5, colW: opts.colW, rowH: opts.rowH, border: { type: "solid", color: "DDE1E6", pt: 0.5 }, valign: "middle", margin: 0.05, autoPage: false });
 }
 const sec = (k) => model.sections.includes(k);
 const cm = (k) => model.comments["section:" + k];
@@ -82,22 +83,50 @@ if (sec("executive_summary")) {
 if (sec("environment")) {
   const s = slide("Environment Overview");
   const e = model.environment;
-  kpi(s, 0.4, 1.2, 2.9, "QRadar version", e.version || "n/a");
-  kpi(s, 3.5, 1.2, 2.9, "Deployment type", e.deployment_type || "n/a");
-  kpi(s, 6.6, 1.2, 2.9, "Hosts", e.hosts ?? "n/a");
-  kpi(s, 9.7, 1.2, 3.2, "Install type", e.install_type || "n/a");
-  s.addImage({ data: img("category_bars"), x: 0.4, y: 2.55, w: 6.2, h: 3.0, sizing: { type: "contain", w: 6.2, h: 3.0 } });
+  kpi(s, 0.4, 1.2, 2.9, "QRadar version", e.version);
+  kpi(s, 3.5, 1.2, 2.9, "Deployment type", e.deployment_type);
+  kpi(s, 6.6, 1.2, 2.9, "Hosts", e.hosts);
+  kpi(s, 9.7, 1.2, 3.2, "Install type", e.install_type);
+  table(s, ["Field", "Validated value"], e.rows.filter((r) => ["Fix pack", "Build", "Operating system", "Platform", "Console count", "Managed hosts"].includes(r[0])), { x: 0.4, y: 2.55, w: 6.2, fontSize: 9, colW: [2.0, 4.2] });
   table(s, ["Hostname", "Role", "CPU", "RAM", "Disk"], model.nodes.slice(0, 8).map((n) => [n.hostname, n.role, n.cpu ?? "-", n.ram, n.disk]), { x: 6.8, y: 2.6, w: 6.1, fontSize: 9, colW: [2.2, 1.1, 0.7, 1.0, 1.1] });
+  s.addText("Only values validated against a bundle file are shown; anything else reads 'Unable To Validate'.", { x: 0.4, y: 5.6, w: 12.5, h: 0.4, fontSize: 9, color: GREY });
   commentBox(s, cm("environment"));
 }
 
-/* 4 Deployment */
+/* 4 Deployment - slide 1: the architecture alone (fits one slide, sized from the real image ratio); slide 2: facts and tables */
 if (sec("deployment")) {
+  const d = model.deployment;
   const s = slide("Deployment Architecture");
-  s.addImage({ data: img("deployment"), x: 0.4, y: 1.15, w: 7.6, h: 4.0, sizing: { type: "contain", w: 7.6, h: 4.0 } });
-  table(s, ["Check", "Result"], model.checks.slice(0, 9).map((c) => [c.name, c.status]), { x: 8.2, y: 1.2, w: 4.7, fontSize: 9, colW: [3.4, 1.3] });
-  s.addText(model.ha_text, { x: 0.4, y: 5.3, w: 12.5, h: 0.8, fontSize: 12, color: "1F2328", fit: "shrink" });
-  commentBox(s, cm("deployment"));
+  const boxW = 12.5, boxH = 5.25;                         // free area between the title bar and the footer
+  let w = boxW, h = w / d.image_ratio;
+  if (h > boxH) { h = boxH; w = h * d.image_ratio; }
+  s.addImage({ data: img("deployment"), x: 0.4 + (boxW - w) / 2, y: 1.1 + (boxH - h) / 2, w, h });
+  s.addText(d.arch_summary.join("   |   "), { x: 0.4, y: 6.45, w: 12.5, h: 0.5, fontSize: 10, color: GREY, valign: "middle", fit: "shrink" });
+
+  const s2 = slide("Deployment Summary");
+  table(s2, ["Environment Summary", "Count"], d.summary, { x: 0.4, y: 1.2, w: 5.2, fontSize: 9, colW: [3.5, 1.7], rowH: 0.25 });
+  s2.addText([{ text: "Architecture", options: { bold: true, color: BLUE, breakLine: true } }].concat(d.arch_summary.map((t) => ({ text: t, options: { bullet: true, breakLine: true } }))),
+    { x: 5.9, y: 1.15, w: 3.0, h: 1.8, fontSize: 10, color: "1F2328", fit: "shrink", valign: "top" });
+  const haRows = d.ha || [];
+  const haLine = (k) => (haRows.find((r) => r[0] === k) || [])[1] || "";
+  const notes = d.observations.filter((t) => !t.startsWith("Host connections") && !t.startsWith("Removed managed host") && !/High Availability/.test(t)).slice(0, 4)
+    .map((t) => ({ text: t, options: { bullet: true, breakLine: true } }))
+    .concat(d.recommendations.slice(0, 2).map((t) => ({ text: t, options: { bullet: true, breakLine: true, bold: true, color: BLUE } })));
+  s2.addText(notes, { x: 9.1, y: 1.15, w: 3.8, h: 3.2, fontSize: 9, color: "1F2328", fit: "shrink", valign: "top" });
+  if (haRows.length) {
+    s2.addText([{ text: "High Availability Assessment", options: { bold: true, color: BLUE, breakLine: true } },
+      { text: `Status: ${haLine("Status")}`, options: { bullet: true, breakLine: true } },
+      { text: `Protected Hosts: ${haLine("Protected Hosts")}`, options: { bullet: true, breakLine: true } },
+      { text: `Risk: ${haLine("Risk")}`, options: { bullet: true, breakLine: true } }],
+      { x: 5.9, y: 3.0, w: 3.0, h: 1.25, fontSize: 9, color: "1F2328", fit: "shrink", valign: "top" });
+  }
+  const shown = d.hosts.slice(0, 6);
+  const extra = d.hosts.length - shown.length;
+  const n = d.host_header.length;
+  const colW = n === 6 ? [2.4, 1.8, 2.0, 1.4, 2.4, 2.5] : [2.2, 1.6, 1.8, 1.2, 1.9, 1.9, 1.9];
+  table(s2, d.host_header, shown, { x: 0.4, y: 4.3, w: 12.5, fontSize: 9, colW, rowH: 0.25 });
+  if (extra > 0) s2.addText(`+ ${extra} more host(s) - see the full report`, { x: 0.4, y: 6.08, w: 12.5, h: 0.25, fontSize: 9, color: GREY });
+  commentBox(s2, cm("deployment"));
 }
 
 /* 5 Notifications */
@@ -116,10 +145,12 @@ if (sec("notifications")) {
 if (sec("logsources")) {
   const s = slide("Log Source Analysis");
   const l = model.logsources;
-  kpi(s, 0.4, 1.2, 2.0, "Total", l.total || 0); kpi(s, 2.5, 1.2, 2.0, "Enabled", l.enabled || 0, "24A148"); kpi(s, 4.6, 1.2, 2.0, "Error", l.error || 0, "DA1E28");
-  kpi(s, 6.7, 1.2, 2.0, "Disabled", l.disabled || 0); kpi(s, 8.8, 1.2, 2.0, "Silent", l.silent_count || 0, "FF832B"); kpi(s, 10.9, 1.2, 2.0, "Total EPS", Math.round(l.total_eps || 0));
-  if (img("protocols")) s.addImage({ data: img("protocols"), x: 0.4, y: 2.5, w: 6.2, h: 3.6, sizing: { type: "contain", w: 6.2, h: 3.6 } });
-  table(s, ["Top EPS source", "Type", "EPS"], (l.top_eps || []).slice(0, 8).map((t) => [t.name, t.type, t.eps.toFixed(1)]), { x: 6.8, y: 2.55, w: 6.1, fontSize: 9, colW: [2.6, 2.6, 0.9] });
+  kpi(s, 0.4, 1.2, 2.0, "Total", l.total || 0); kpi(s, 2.5, 1.2, 2.0, "Healthy", l.healthy || 0, "24A148"); kpi(s, 4.6, 1.2, 2.0, "Warning", l.warning || 0, "FF832B");
+  kpi(s, 6.7, 1.2, 2.0, "Critical", l.critical || 0, "DA1E28"); kpi(s, 8.8, 1.2, 2.0, "Not reporting", l.silent_count || 0, "FF832B");
+  kpi(s, 10.9, 1.2, 2.0, "Health score", l.health_score == null ? "n/a" : l.health_score);
+  if (img("protocols")) s.addImage({ data: img("protocols"), x: 0.4, y: 2.5, w: 4.8, h: 3.6, sizing: { type: "contain", w: 4.8, h: 3.6 } });
+  table(s, ["Top problematic source", "Protocol", "Issue", "Last event", "Recommendation"], (l.critical_rows || []).slice(0, 8),
+    { x: 5.4, y: 2.55, w: 7.5, fontSize: 8, colW: [1.7, 1.0, 1.9, 0.9, 2.0] });
   commentBox(s, cm("logsources"));
 }
 
@@ -147,13 +178,99 @@ if (sec("applications")) {
   commentBox(s, cm("applications"));
 }
 
-/* 9 Performance */
+/* 9 Performance: charts are only drawn when their samples exist - never an empty placeholder */
 if (sec("performance")) {
-  const s = slide("Performance");
-  if (img("perf_cpu")) s.addImage({ data: img("perf_cpu"), x: 0.4, y: 1.15, w: 6.2, h: 2.5, sizing: { type: "contain", w: 6.2, h: 2.5 } });
-  if (img("perf_mem")) s.addImage({ data: img("perf_mem"), x: 6.8, y: 1.15, w: 6.1, h: 2.5, sizing: { type: "contain", w: 6.1, h: 2.5 } });
-  table(s, ["Host", "Metric", "Severity", "Finding"], model.perf_rows.slice(0, 6), { y: 3.85, fontSize: 9, colW: [1.8, 2.4, 1.1, 7.2] });
-  commentBox(s, cm("performance"));
+  const P = model.perf || {};
+  const place = (s, keys, y) => {
+    const have = keys.filter((k) => img(k));
+    have.forEach((k, i) => {
+      const w = have.length === 1 ? 12.5 : 6.1;
+      s.addImage({ data: img(k), x: 0.4 + i * 6.4, y, w, h: 2.5, sizing: { type: "contain", w, h: 2.5 } });
+    });
+    return have.length;
+  };
+  const note = (s, text, y) => s.addText(text, { x: 0.5, y, w: 12.3, h: 0.5, fontSize: 12, color: GREY, fit: "shrink" });
+
+  const a = slide("Performance" + (P.host ? " - " + P.host : ""));
+  a.addText(P.verdict || "", { x: 0.4, y: 1.05, w: 12.5, h: 0.5, fontSize: 12, bold: true, color: NAVY, fit: "shrink" });
+  const n1 = place(a, ["perf_cpu", "perf_mem"], 1.6);
+  let y1 = n1 ? 4.2 : 1.7;
+  if ((P.stats || []).length) table(a, ["Metric", "Average", "p95", "Peak", "Samples", "Source"], P.stats.slice(0, 6), { y: y1, fontSize: 9, colW: [2.6, 2.4, 1.2, 2.6, 1.2, 2.5] });
+  else if (!P.host) note(a, "Required source data not found in the collected bundle.", y1);
+  commentBox(a, cm("performance"));
+
+  if (P.host && (img("perf_disk") || img("perf_net") || img("perf_load") || (P.disks || []).length)) {
+    const b = slide("Performance - Disk, Network and Load" + " - " + P.host);
+    const n2 = place(b, ["perf_disk", "perf_net"], 1.15);
+    const n3 = n2 ? 0 : place(b, ["perf_load"], 1.15);
+    const yb = n2 || n3 ? 3.8 : 1.3;
+    if ((P.disks || []).length) table(b, ["Mount", "Size", "Used", "Free", "Use %", "Level"], P.disks.slice(0, 7), { y: yb, fontSize: 9, colW: [4.0, 2.0, 2.0, 2.0, 1.2, 1.3] });
+    (P.notes || []).filter((t) => !t.startsWith("CPU") && !t.startsWith("Memory")).slice(0, 2).forEach((t, i) => note(b, t, 6.0 + i * 0.3));
+  }
+
+  const c = slide("Performance - Top Processes and Findings");
+  if ((P.procs || []).length) {
+    c.addText("Top 10 CPU processes", { x: 0.4, y: 1.05, w: 6, h: 0.3, fontSize: 12, bold: true, color: NAVY });
+    table(c, ["#", "Process", "PID", "CPU %", "MEM %"], P.procs.slice(0, 10), { y: 1.4, w: 5.6, fontSize: 9, colW: [0.4, 2.4, 0.9, 0.95, 0.95] });
+  } else note(c, "Process data (top / ps / pidstat) was not found in the collected bundle.", 1.2);
+  const rows = (model.perf_rows || []).slice(0, 6);
+  if (rows.length) table(c, ["Host", "Metric", "Severity", "Finding"], rows, { x: 6.2, y: 1.4, w: 6.7, fontSize: 9, colW: [1.1, 1.4, 0.9, 3.3] });
+  else c.addText(P.verdict || "", { x: 6.2, y: 1.4, w: 6.7, h: 1.2, fontSize: 12, color: "1F2328", valign: "top", fit: "shrink" });
+  if ((P.recos || []).length) c.addText(P.recos.map((t) => ({ text: t, options: { bullet: true, breakLine: true, paraSpaceAfter: 4 } })), { x: 6.2, y: 4.1, w: 6.7, h: 2.2, fontSize: 10, color: "1F2328", valign: "top", fit: "shrink" });
+}
+
+/* 9b Infrastructure assessment (IBM sizing) */
+if (sec("sizing")) {
+  const s = slide("Infrastructure Assessment");
+  const Z = model.sizing || {};
+  if (Z.has_data) {
+    s.addText(Z.intro, { x: 0.4, y: 1.05, w: 12.5, h: 0.5, fontSize: 10, color: GREY, valign: "top", fit: "shrink" });
+    table(s, ["Host", "Role", "CPU", "IBM CPU", "RAM (GB)", "IBM RAM", "Storage", "Status"], Z.matrix, { y: 1.6, fontSize: 9, colW: [1.3, 1.6, 0.7, 1.4, 1.0, 1.8, 1.9, 2.8] });
+    const y2 = 1.6 + 0.32 * (Z.matrix.length + 1) + 0.25;
+    s.addText(Z.summary.map((r) => ({ text: `${r[0]}: ${r[1]}`, options: { bullet: true, breakLine: true } })), { x: 0.4, y: y2, w: 12.5, h: Math.max(1.2, 6.3 - y2), fontSize: 10, color: "1F2328", valign: "top", fit: "shrink" });
+    commentBox(s, cm("sizing"));
+    const f = slide("Infrastructure Findings and Recommendations");
+    if (Z.non_compliant.length) {
+      table(f, ["Host", "Metric", "Severity", "Observation", "Impact", "Recommendation"], Z.findings, { y: 1.15, fontSize: 8, colW: [0.9, 0.9, 0.8, 3.7, 2.9, 3.3] });
+      if (Z.correlations.length) f.addText(Z.correlations.map((t) => ({ text: t, options: { bullet: true, breakLine: true } })), { x: 0.4, y: 5.5, w: 12.5, h: 0.8, fontSize: 9, bold: true, color: "DA1E28", valign: "top", fit: "shrink" });
+    } else f.addText("All assessed hosts meet the IBM recommended CPU, memory and storage allocations.", { x: 0.5, y: 1.4, w: 12, h: 0.6, fontSize: 16, color: GREY });
+    if (Z.notes.length) f.addText(Z.notes.join("  "), { x: 0.4, y: 6.4, w: 12.5, h: 0.55, fontSize: 8, color: GREY, valign: "top", fit: "shrink" });
+  } else s.addText("Infrastructure sizing could not be validated: the QRadar version or the host hardware inventory was not present in the collected bundle.", { x: 0.5, y: 1.4, w: 12, h: 0.8, fontSize: 16, color: GREY });
+}
+
+/* 9c Managed host health */
+if (sec("hosts")) {
+  const s = slide("Host Health Overview");
+  const H = model.hosts || {};
+  if (H.has_data) {
+    const C = H.counts;
+    kpi(s, 0.4, 1.1, 2.4, "Managed hosts", C.total);
+    kpi(s, 3.0, 1.1, 2.4, "Healthy", C.healthy, "24A148");
+    kpi(s, 5.6, 1.1, 2.4, "Warning", C.warning, "B88400");
+    kpi(s, 8.2, 1.1, 2.4, "Critical", C.critical, "DA1E28");
+    kpi(s, 10.8, 1.1, 2.1, "Not assessed", C.unknown, GREY);
+    const col = { healthy: "24A148", warning: "B88400", critical: "DA1E28", unknown: "6F7782" };
+    H.tiles.forEach((t, i) => {
+      const x = 0.4 + (i % 4) * 3.15, y = 2.4 + Math.floor(i / 4) * 0.62;
+      s.addShape(pptx.ShapeType.rect, { x, y, w: 3.0, h: 0.52, fill: { color: LIGHT }, line: { color: col[t.status], width: 1.5 } });
+      s.addText([{ text: `${t.symbol} `, options: { bold: true, color: col[t.status] } }, { text: `${t.host} `, options: { bold: true, color: "1F2328" } },
+        { text: `${t.role}${t.score === null ? "" : "  " + t.score}`, options: { color: GREY, fontSize: 9 } }], { x: x + 0.08, y, w: 2.85, h: 0.52, fontSize: 12, valign: "middle", fit: "shrink" });
+    });
+    const y0 = 2.4 + Math.ceil(Math.max(H.tiles.length, 1) / 4) * 0.62 + 0.15;
+    table(s, ["Host", "Role", "Score", "Status", "CPU", "Disk", "Notif."], H.matrix, { y: y0, fontSize: 8, colW: [1.4, 1.7, 0.7, 1.1, 4.0, 1.5, 0.9] });
+    if (H.notes.length) s.addText(H.notes.join("  "), { x: 0.4, y: 6.4, w: 12.5, h: 0.55, fontSize: 8, color: GREY, valign: "top", fit: "shrink" });
+    commentBox(s, cm("hosts"), 6.3);
+    const f = slide("Critical Hosts and Host Recommendations");
+    if (H.critical.length) {
+      f.addText("Critical host summary", { x: 0.4, y: 1.05, w: 6, h: 0.3, fontSize: 12, bold: true, color: NAVY });
+      table(f, ["Host", "Role", "Score", "Why it is critical"], H.critical, { y: 1.4, fontSize: 9, colW: [1.2, 1.6, 0.8, 8.9] });
+    } else f.addText("No managed host is in a critical state.", { x: 0.4, y: 1.1, w: 12, h: 0.4, fontSize: 14, color: GREY });
+    if (H.recommendations.length) {
+      f.addText("Host-specific recommendations", { x: 0.4, y: 3.5, w: 6, h: 0.3, fontSize: 12, bold: true, color: NAVY });
+      table(f, ["Host", "Recommendation", "Reason"], H.recommendations, { y: 3.85, fontSize: 9, colW: [1.2, 6.5, 4.8] });
+    }
+    if (H.correlations.length) f.addText(H.correlations.map((t) => ({ text: t, options: { bullet: true, breakLine: true } })), { x: 0.4, y: 6.0, w: 12.5, h: 0.9, fontSize: 9, bold: true, color: "DA1E28", valign: "top", fit: "shrink" });
+  } else s.addText("No managed host could be identified in the collected bundle.", { x: 0.5, y: 1.4, w: 12, h: 0.8, fontSize: 16, color: GREY });
 }
 
 /* 10 Licensing */
@@ -162,10 +279,14 @@ if (sec("licensing")) {
   const L = model.licensing;
   if (L.has_data) {
     if (img("lic_eps")) s.addImage({ data: img("lic_eps"), x: 0.4, y: 1.15, w: 2.8, h: 1.8 });
+    else s.addText("EPS: " + L.eps_meter, { x: 0.4, y: 1.4, w: 2.9, h: 1.2, fontSize: 12, bold: true, color: GREY, valign: "top", fit: "shrink" });
     if (img("lic_fpm")) s.addImage({ data: img("lic_fpm"), x: 0.4, y: 3.2, w: 2.8, h: 1.8 });
-    table(s, ["Metric", "Licensed", "Current", "Peak", "Consumption", "Risk"], L.rows, { x: 3.5, y: 1.2, w: 9.4, fontSize: 11 });
-    if (img("lic_chart")) s.addImage({ data: img("lic_chart"), x: 3.5, y: 2.9, w: 9.4, h: 3.2, sizing: { type: "contain", w: 9.4, h: 3.2 } });
-  } else s.addText("No licence information was present in the collected bundle.", { x: 0.5, y: 1.4, w: 12, h: 0.6, fontSize: 16, color: GREY });
+    else s.addText("FPM: " + L.fpm_meter, { x: 0.4, y: 3.45, w: 2.9, h: 1.2, fontSize: 12, bold: true, color: GREY, valign: "top", fit: "shrink" });
+    table(s, ["Metric", "Licensed", "Current", "Peak", "Usage", "Risk"], L.rows, { x: 3.5, y: 1.2, w: 9.4, fontSize: 11 });
+    table(s, ["Attribute", "Value"], L.summary, { x: 3.5, y: 2.5, w: 9.4, fontSize: 10, colW: [2.2, 7.2] });
+    if (L.records.length) table(s, ["Licence", "Host", "Kind", "Events", "Flows", "Status", "Expiration"], L.records.slice(0, 5), { x: 3.5, y: 4.3, w: 9.4, fontSize: 8 });
+    if (L.discovery) s.addText(L.discovery, { x: 3.5, y: 6.0, w: 9.4, h: 0.5, fontSize: 8, color: GREY, fit: "shrink" });
+  } else s.addText("No licence information was present in the collected bundle. " + (L.discovery || ""), { x: 0.5, y: 1.4, w: 12, h: 0.6, fontSize: 16, color: GREY });
   commentBox(s, cm("licensing"));
 }
 

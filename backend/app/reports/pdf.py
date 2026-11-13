@@ -14,7 +14,7 @@ from reportlab.platypus import (BaseDocTemplate, Frame, Image, KeepTogether, Pag
 from reportlab.platypus.tableofcontents import TableOfContents
 from xml.sax.saxutils import escape
 
-from app.reports import charts
+from app.reports import arch_diagram, charts, deploy_lic, hosts_report, perf_report, sizing_report
 from app.reports.model import SECTION_LABELS
 
 NAVY, BLUE = colors.HexColor("#0f2a4a"), colors.HexColor("#0f62fe")
@@ -36,7 +36,9 @@ class Doc(BaseDocTemplate):
         self._toc_n = 0
         body = Frame(M, 20 * mm, W - 2 * M, H - 44 * mm, id="body")
         cover = Frame(0, 0, W, H, id="cover", leftPadding=0, rightPadding=0, topPadding=0, bottomPadding=0)
-        self.addPageTemplates([PageTemplate(id="cover", frames=[cover], onPage=self._cover_bg), PageTemplate(id="body", frames=[body], onPage=self._decor)])
+        land = Frame(M, 20 * mm, H - 2 * M, W - 44 * mm, id="arch")                      # A4 landscape body frame (width/height swapped)
+        self.addPageTemplates([PageTemplate(id="cover", frames=[cover], onPage=self._cover_bg), PageTemplate(id="body", frames=[body], onPage=self._decor),
+                               PageTemplate(id="arch", frames=[land], onPage=self._decor_land, pagesize=(H, W))])
 
     def _cover_bg(self, c, doc):
         c.saveState()
@@ -57,6 +59,19 @@ class Doc(BaseDocTemplate):
         c.line(M, 16 * mm, W - M, 16 * mm)
         c.drawString(M, 11 * mm, f"Prepared by {self.meta.get('consultant') or 'IBM Security'}  -  {self.meta['generated']}")
         c.drawRightString(W - M, 11 * mm, f"Page {doc.page}")
+        c.restoreState()
+
+    def _decor_land(self, c, doc):
+        c.saveState()
+        c.setStrokeColor(colors.HexColor("#dde1e6"))
+        c.line(M, W - 18 * mm, H - M, W - 18 * mm)
+        c.setFont("Helvetica", 8)
+        c.setFillColor(GREYC)
+        c.drawString(M, W - 14 * mm, f"{self.meta['title']}  |  {self.meta['customer']}")
+        c.drawRightString(H - M, W - 14 * mm, self.meta["classification"])
+        c.line(M, 16 * mm, H - M, 16 * mm)
+        c.drawString(M, 11 * mm, f"Prepared by {self.meta.get('consultant') or 'IBM Security'}  -  {self.meta['generated']}")
+        c.drawRightString(H - M, 11 * mm, f"Page {doc.page}")
         c.restoreState()
 
     def beforeDocument(self):
@@ -158,7 +173,7 @@ def build_pdf(model: dict[str, Any]) -> bytes:
         story += [Paragraph(esc(cfg["title"]), cov), Spacer(1, 6 * mm), Paragraph(esc(a["customer"]), sub), Spacer(1, 40 * mm)]
         score = (model["scores"].get("overall") or {})
         story += [Paragraph(f"Overall health score: <b>{score.get('score', 'n/a')}/100</b> &nbsp; Risk: <b>{esc(score.get('risk_level', 'n/a'))}</b>", sub), Spacer(1, 12 * mm),
-                  Paragraph(f"QRadar version: {esc(a.get('version') or model['environment'].get('version') or 'n/a')}", small),
+                  Paragraph(f"QRadar version: {esc(deploy_lic.vtext(model, 'version'))}", small),
                   Paragraph(f"Prepared by: {esc(a['consultant'] or 'IBM Security')}", small), Paragraph(f"Date: {esc(a['generated'])}", small),
                   Paragraph(esc(cfg["classification"]).upper(), small)]
     story.append(NextPageTemplate("body"))
@@ -180,6 +195,14 @@ def build_pdf(model: dict[str, Any]) -> bytes:
         if model["summary"].get("highlights"):
             story.append(Paragraph("Key facts", st["H3"]))
             story += [Paragraph(esc(h), st["Bullet"], bulletText="\u2022") for h in model["summary"]["highlights"]]
+        hs = model.get("hosts") or {}
+        if hosts_report.has_data(hs):
+            story.append(Paragraph("Managed host environment", st["H3"]))
+            story.append(tbl([["Attribute", "Value"]] + hosts_report.summary_rows(hs), [90 * mm, 80 * mm], st))
+            crit = hosts_report.critical_host_rows(hs)
+            if crit:
+                story.append(Paragraph("Critical host summary", st["H3"]))
+                story.append(tbl([["Host", "Role", "Score", "Why it is critical"]] + crit, [22 * mm, 30 * mm, 14 * mm, 104 * mm], st))
         if cfg.get("notes"):
             story += [Paragraph("Consultant notes", st["H3"]), Paragraph(esc(cfg["notes"]).replace("\n", "<br/>"), st["Comment"])]
         section_comment("executive_summary")
@@ -204,9 +227,7 @@ def build_pdf(model: dict[str, Any]) -> bytes:
     if "environment" in secs:
         e = model["environment"]
         story.append(Paragraph("Environment Overview", st["H1"]))
-        rows = [["Attribute", "Value"], ["QRadar version", e.get("version") or "Not determined"], ["Fix pack", e.get("fix_pack") or "Not determined"], ["Build", e.get("build") or "Not determined"],
-                ["Deployment type", e.get("deployment_type") or "Not determined"], ["Installation type", e.get("install_type") or "Not determined"],
-                ["Software / hardware", e.get("software_hardware") or "Not determined"], ["Hosts", e.get("hosts")], ["Console", e.get("console") or "n/a"]]
+        rows = [["Attribute", "Value"]] + deploy_lic.env_rows(model)
         story.append(tbl(rows, [55 * mm, 115 * mm], st))
         nodes = model["topology"].get("nodes", [])
         if nodes:
@@ -224,16 +245,31 @@ def build_pdf(model: dict[str, Any]) -> bytes:
         story.append(PageBreak())
 
     if "deployment" in secs:
-        story.append(Paragraph("Deployment", st["H1"]))
-        story += [img(charts.deployment_diagram(model["topology"]), 168), Spacer(1, 6)]
-        ha = model["topology"].get("ha", {})
-        story.append(Paragraph("High availability: " + (f"{len(ha.get('pairs', []))} pair(s) configured." if ha.get("pairs") else "<b>not configured</b>."), st["B"]))
-        story.append(Paragraph("Deployment validation", st["H2"]))
-        rows = [["Check", "Result", "Detail"]]
-        for c in model["deployment_checks"]:
-            rows.append([c["name"], c["status"], c["detail"]])
-        t = tbl(rows, [45 * mm, 24 * mm, 101 * mm], st)
-        story.append(t)
+        topo = model["topology"]
+        from reportlab.platypus import NextPageTemplate
+        if story and isinstance(story[-1], PageBreak):                  # switch to the landscape template before the break that opens the page
+            story.insert(len(story) - 1, NextPageTemplate("arch"))
+        else:
+            story += [NextPageTemplate("arch"), PageBreak()]
+        story += [Paragraph("Deployment", st["H1"]), Paragraph("Deployment Architecture", st["H2"]),
+                  arch_diagram.fit_image(arch_diagram.architecture_png(topo, "pdf"), 720, 365, Image), NextPageTemplate("body"), PageBreak()]
+        story += [Paragraph("Deployment Architecture Summary", st["H2"])]
+        for line in arch_diagram.architecture_summary(topo):
+            story.append(Paragraph("&bull; " + esc(line), st["B"]))
+        summ = deploy_lic.deployment_summary_rows(topo)
+        sw = [(170 - 34) / (len(summ) - 1) * mm] * (len(summ) - 1) + [34 * mm]
+        story += [Paragraph("Environment Summary", st["H2"]), tbl([[r[0] for r in summ], [r[1] for r in summ]], sw, st)]
+        story += [Paragraph("High Availability Assessment", st["H2"]), tbl([["Item", "Assessment"]] + deploy_lic.ha_assessment_rows(topo), [38 * mm, 132 * mm], st)]
+        hdr, host_rows = deploy_lic.host_table(topo)
+        if host_rows:
+            w = [34, 26, 28, 22, 30, 30] if len(hdr) == 6 else [30, 24, 26, 18, 24, 24, 24]
+            story += [Paragraph("Hosts", st["H2"]), tbl([hdr] + host_rows, [x * mm * 170 / sum(w) for x in w], st)]
+        story.append(Paragraph("Key Observations", st["H2"]))
+        for o in deploy_lic.deployment_observations(topo, model["deployment_checks"]):
+            story.append(Paragraph("&bull; " + esc(o), st["B"]))
+        story.append(Paragraph("Recommendations", st["H2"]))
+        for r in deploy_lic.deployment_recommendations(topo, model["deployment_checks"]):
+            story.append(Paragraph("&bull; " + esc(r), st["B"]))
         section_comment("deployment")
         story.append(PageBreak())
 
@@ -252,9 +288,13 @@ def build_pdf(model: dict[str, Any]) -> bytes:
             block = [Paragraph(f"{esc(i['title'])} <font color='#6f7782' size=8>- {esc(i['effective_severity'].upper())} / {esc(i['priority'])}</font>", st["H3"]),
                      Paragraph(f"<b>Occurrences:</b> {r.get('occurrences', 1)} &nbsp; <b>First seen:</b> {esc(r.get('first_seen', '-'))} &nbsp; <b>Last seen:</b> {esc(r.get('last_seen', '-'))} "
                                f"&nbsp; <b>Affected:</b> {esc(r.get('affected_object', '-'))} &nbsp; <b>Status:</b> {esc(r.get('status', '-'))}", st["Small"]),
-                     Paragraph(f"<i>{esc(i['message'][:300])}</i>", st["Small"]),
-                     Paragraph(f"<b>Root cause:</b> {esc(i['root_cause'])}", st["B"]), Paragraph(f"<b>Business impact:</b> {esc(i['business_impact'])}", st["B"]),
-                     Paragraph("<b>Recommendation:</b>", st["B"])] + [Paragraph(esc(r), st["Bullet"], bulletText="\u2022") for r in i["recommendation"][:4]] + \
+                     Paragraph(f"<i>{esc(i['message'][:300])}</i>", st["Small"])] + \
+                    ([Paragraph(f"<b>Observed:</b> {esc(i['observation'])}", st["B"])] if i.get("observation") else []) + \
+                    [Paragraph(f"<b>Root cause:</b> {esc(i['root_cause'])}", st["B"])] + \
+                    ([Paragraph(f"<b>Impact ({esc(i['impact_level'])}):</b> {esc(i['impact'])}", st["B"])] if i.get("impact_level") else []) + \
+                    [Paragraph(f"<b>Business impact:</b> {esc(i['business_impact'])}", st["B"]),
+                     Paragraph("<b>Recommendation:</b>" + (f" &nbsp; <font size=8 color='#6f7782'>confidence {i['confidence']}%</font>" if i.get("confidence") else ""), st["B"])] + \
+                    [Paragraph(esc(r), st["Bullet"], bulletText="\u2022") for r in i["recommendation"][:4]] + \
                     [Paragraph(f"<b>IBM best practice:</b> {esc(i['best_practice'])}", st["Small"])]
             if i.get("comment"):
                 block.append(Paragraph("<b>Consultant comment:</b> " + esc(i["comment"]), st["Comment"]))
@@ -266,22 +306,48 @@ def build_pdf(model: dict[str, Any]) -> bytes:
 
     if "logsources" in secs:
         l = model["logsources"]
+        rv = model.get("logsource_report") or {}
         story.append(Paragraph("Log Source Analysis", st["H1"]))
         if l.get("total"):
-            story.append(tbl([["Total", "Enabled", "Disabled", "Error", "Unknown", "Total EPS", "Avg EPS"], [l["total"], l["enabled"], l["disabled"], l["error"], l["unknown"], f"{l['total_eps']:.0f}", f"{l['average_eps']:.1f}"]], [24 * mm] * 7, st))
+            sm = rv["summary"]
+            story.append(Paragraph("Log Source Executive Summary", st["H2"]))
+            story.append(tbl([["Total", "Healthy", "Warning", "Critical", "Disabled", "Not reporting", "Health score"],
+                              [sm["total"], sm["healthy"], sm["warning"], sm["critical"], sm["disabled"], sm["no_events"],
+                               f"{sm['health_score']}/100 ({sm['health_label']})" if sm.get("health_score") is not None else "n/a"]],
+                             [20 * mm, 20 * mm, 20 * mm, 20 * mm, 20 * mm, 24 * mm, 46 * mm], st))
             pr = l.get("protocols", [])
             row = [[img(charts.bar([p["name"] for p in pr], [p["count"] for p in pr], "Log sources by protocol"), 85), img(charts.pie([p["name"] for p in pr], [p["eps"] for p in pr], "EPS by protocol"), 80)]]
             story += [Spacer(1, 6), Table(row, colWidths=[88 * mm, 82 * mm])]
-            story += [Paragraph("Top EPS sources", st["H2"]), tbl([["Name", "Type", "Protocol", "EPS"]] + [[s["name"], s["type"], s["protocol"], f"{s['eps']:.1f}"] for s in l["top_eps"][:10]], [55 * mm, 55 * mm, 40 * mm, 20 * mm], st)]
-            if l.get("problematic"):
-                story += [Paragraph("Problematic log sources", st["H2"]),
-                          tbl([["Name", "Type", "Status", "EPS", "Last event", "Reason"]] + [[p["name"], p["type"], p["status"], f"{p['eps']:.1f}", (p.get("last_event") or "-")[:10], "; ".join(p["reasons"])] for p in l["problematic"][:30]],
-                              [34 * mm, 30 * mm, 16 * mm, 14 * mm, 20 * mm, 56 * mm], st)]
+            if l.get("unknown_protocols", {}).get("count"):
+                story.append(Paragraph(f"{l['unknown_protocols']['count']} log source(s) have a protocol that could not be determined from the collected data.", st["Small"]))
+
+            def findings_table(title: str, items: list[dict], total: int):
+                if not items:
+                    return
+                shown = f"Top {len(items)} of {total}" if total > len(items) else f"{total}"
+                story.append(Paragraph(f"{title} ({shown})", st["H2"]))
+                story.append(tbl([["Log source", "Protocol", "Issue", "Last event", "Impact", "Recommendation"]] +
+                                 [[i["name"], i["protocol"], i["issue"], i["last_event"], i["impact"], i["recommendation"]] for i in items],
+                                 [28 * mm, 20 * mm, 30 * mm, 18 * mm, 36 * mm, 38 * mm], st))
+            findings_table("Critical findings", rv.get("critical_findings", []), rv.get("critical_total", 0))
+            findings_table("High findings", rv.get("high_findings", []), rv.get("high_total", 0))
+            if rv.get("recommendations"):
+                story.append(Paragraph("Recommendations", st["H2"]))
+                for r in rv["recommendations"]:
+                    story.append(Paragraph(esc(r), st["Bullet"], bulletText="\u2022"))
+            top = rv.get("top_problematic", [])
+            if top:
+                story += [Paragraph(f"Top {len(top)} problematic log sources" + (f" (of {rv['problematic_total']})" if rv.get("problematic_total", 0) > len(top) else ""), st["H2"]),
+                          tbl([["Name", "Type", "Protocol", "Severity", "Status", "EPS", "Issue"]] + [[p["name"], p["type"], p["protocol"], p["severity"], p["status"], f"{p['eps']:.1f}", p["issue"]] for p in top],
+                              [30 * mm, 28 * mm, 22 * mm, 16 * mm, 16 * mm, 12 * mm, 46 * mm], st)]
+            if rv.get("full_inventory"):
+                story += [Paragraph(f"Full log source inventory ({len(rv['inventory'])})", st["H2"]),
+                          tbl([["Name", "Type", "Protocol", "Status", "Severity", "EPS"]] + [[p["name"], p["type"], p["protocol"], p["status"], p["severity"], f"{p['eps']:.1f}"] for p in rv["inventory"]],
+                              [46 * mm, 44 * mm, 30 * mm, 16 * mm, 18 * mm, 16 * mm], st)]
+            else:
+                story.append(Paragraph("Only critical, problematic, no-event, error, disabled, parsing and high-EPS sources are listed. Enable \u201cInclude Full Log Source Inventory\u201d in the report settings to append the complete inventory.", st["Small"]))
         else:
             story.append(Paragraph("No log source data was present in the collected bundle.", st["B"]))
-        story.append(Paragraph("Log source recommendations", st["H2"]))
-        for f in [f for f in model["findings"] if f["category"] == "logsources"][:8]:
-            story += _finding_block(f, st)
         section_comment("logsources")
         story.append(PageBreak())
 
@@ -325,44 +391,152 @@ def build_pdf(model: dict[str, Any]) -> bytes:
     if "performance" in secs:
         story.append(Paragraph("Performance Analysis", st["H1"]))
         hosts = model["performance_hosts"]
+        if not hosts or all((h.get("verdict") or {}).get("state") == "unavailable" for h in hosts.values()):
+            story.append(Paragraph(esc(perf_report.UNAVAILABLE_MESSAGE), st["B"]))
         for name, h in list(hosts.items())[:6]:
-            story.append(Paragraph(esc(name), st["H2"]))
-            ser = h.get("series", {})
-            if ser.get("cpu"):
-                story.append(img(charts.line(ser["cpu"], [("used", "CPU used %", charts.BLUE), ("iowait", "I/O wait %", "#ff832b")], "CPU utilisation", "%", (0, 100), hline=90), 165))
-            if ser.get("memory"):
-                story.append(img(charts.line(ser["memory"], [("used_pct", "Memory used %", charts.PURPLE)], "Memory utilisation (excl. cache)", "%", (0, 100), hline=90), 165))
-            if ser.get("disk"):
-                story.append(img(charts.line(ser["disk"], [("await", "await (ms)", "#da1e28"), ("util", "%util", charts.TEAL)], "Disk latency & utilisation"), 165))
-            if h.get("df"):
-                story.append(tbl([["Mount", "Size", "Used", "Use %"]] + [[f["mount"], _gb(f["size_bytes"]), _gb(f["used_bytes"]), f"{f['use_pct']:.0f}%"] for f in h["df"] if f.get("size_bytes")][:14], [60 * mm, 36 * mm, 36 * mm, 30 * mm], st))
-        story.append(Paragraph("Performance findings", st["H2"]))
-        rows = [["Host", "Metric", "Severity", "Finding", "Priority"]]
-        for p in [x for x in model["performance_assessments"] if x["severity"] not in ("ok", "info")][:40]:
-            rows.append([p["host"], p["label"], p["severity"].upper(), p["finding"], p["priority"]])
-        if len(rows) > 1:
-            story.append(tbl(rows, [26 * mm, 32 * mm, 18 * mm, 80 * mm, 14 * mm], st))
+            story.append(Paragraph(esc(f"{name}" + (f" - {h['role']}" if h.get("role") else "")), st["H2"]))
+            story.append(Paragraph(esc(perf_report.verdict_text(h)), st["B"]))
+            span = h.get("span")
+            if span:
+                story.append(Paragraph(esc(f"Capture window {span['start'][:16].replace('T', ' ')} to {span['end'][:16].replace('T', ' ')} UTC ({span['days']} days)."), st["B"]))
+            srows = perf_report.summary_rows(h)
+            if srows:
+                story.append(tbl([["Metric", "Average", "p95", "Peak", "Samples", "Source"]] + srows, [38 * mm, 36 * mm, 20 * mm, 36 * mm, 16 * mm, 28 * mm], st))
+            rendered = perf_report.host_charts(h)
+            for key in ("cpu", "memory", "swap", "disk_io", "disk_lat", "network", "errors", "load", "httpd"):
+                if key in rendered:
+                    story.append(img(rendered[key], 165))
+            for note in perf_report.missing_notes(h, rendered):
+                story.append(Paragraph(esc(note), st["B"]))
+            if h.get("top_cpu"):
+                story.append(Paragraph("Top 10 CPU processes", st["H3"]))
+                story.append(tbl([["#", "Process", "PID", "CPU %", "MEM %"]] + perf_report.proc_rows(h["top_cpu"]), [10 * mm, 80 * mm, 26 * mm, 24 * mm, 24 * mm], st))
+            if h.get("top_mem"):
+                story.append(Paragraph("Top 10 memory processes", st["H3"]))
+                story.append(tbl([["#", "Process", "PID", "CPU %", "MEM %"]] + perf_report.proc_rows(h["top_mem"]), [10 * mm, 80 * mm, 26 * mm, 24 * mm, 24 * mm], st))
+            if h.get("top_disks"):
+                story.append(Paragraph("Top 10 disk utilisation", st["H3"]))
+                story.append(tbl([["Mount", "Size", "Used", "Free", "Use %", "Level"]] + perf_report.disk_rows(h), [44 * mm, 24 * mm, 24 * mm, 24 * mm, 20 * mm, 24 * mm], st))
+        story.append(Paragraph("Performance findings and recommendations", st["H2"]))
+        issues = perf_report.findings(model)
+        if issues:
+            story.append(tbl([["Host", "Metric", "Severity", "Finding", "Priority"]] + [[p["host"], p["label"], p["severity"].upper(), p["finding"], p["priority"]] for p in issues],
+                             [26 * mm, 32 * mm, 18 * mm, 80 * mm, 14 * mm], st))
+            for p in issues[:10]:
+                if p.get("recommendation"):
+                    block = [Paragraph(esc(f"{p['label']} ({p['host']}) - {p.get('impact') or p['risk']}"), st["H3"])] + \
+                            [Paragraph(esc(r), st["Bullet"], bulletText="\u2022") for r in p["recommendation"][:4]]
+                    story.append(KeepTogether(block))
         else:
-            story.append(Paragraph("No performance risks were identified.", st["B"]))
+            story.append(Paragraph(esc(perf_report.no_findings_text(model)), st["B"]))
         section_comment("performance")
+        story.append(PageBreak())
+
+    if "sizing" in secs:
+        sz = model.get("sizing") or {}
+        story.append(Paragraph("Infrastructure Assessment", st["H1"]))
+        if sizing_report.has_data(sz):
+            def status_cell(txt: str):
+                col = sizing_report.STATUS_HEX.get(txt.lower(), "1F2328")
+                return Paragraph(f'<font color="#{col}"><b>{esc(txt)}</b></font>', st["Cell"])
+            story.append(Paragraph(esc(sizing_report.intro_text(sz)), st["B"]))
+            story.append(tbl([["Attribute", "Value"]] + sizing_report.summary_rows(sz), [90 * mm, 80 * mm], st))
+            story.append(Paragraph("Host Compliance Matrix", st["H2"]))
+            mrows = sizing_report.matrix_rows(sz)
+            story.append(tbl([sizing_report.MATRIX_HEADER] + [r[:-1] + [status_cell(r[-1])] for r in mrows],
+                             [17 * mm, 22 * mm, 10 * mm, 20 * mm, 14 * mm, 25 * mm, 22 * mm, 40 * mm], st))
+            nc = sizing_report.non_compliant_rows(sz)
+            story.append(Paragraph("Non-Compliant Systems", st["H2"]))
+            if nc:
+                story.append(tbl([["Host", "Role", "Shortfall", "IBM tier", "Status"]] + [r[:-1] + [status_cell(r[-1])] for r in nc],
+                                 [20 * mm, 26 * mm, 50 * mm, 34 * mm, 40 * mm], st))
+                story.append(Paragraph("Findings, Impact and Recommendations", st["H2"]))
+                for b in sizing_report.finding_blocks(sz):
+                    blk = [Paragraph(f"{esc(b['host'])} - {esc(b['metric'])} <font color='#6f7782' size=8>({esc(b['severity'].upper())})</font>", st["H3"]),
+                           Paragraph(f"<b>Observation:</b> {esc(b['observation'])}", st["B"]),
+                           Paragraph(f"<b>Impact:</b> {esc(b['impact'])}", st["B"])]
+                    if b["correlation"]:
+                        blk.append(Paragraph(f"<b>Performance correlation:</b> {esc(b['correlation'])}", st["B"]))
+                    blk += [Paragraph(esc(r), st["Bullet"], bulletText="\u2022") for r in b["recommendation"]]
+                    story.append(KeepTogether(blk))
+            else:
+                story.append(Paragraph("All assessed hosts meet the IBM recommended CPU, memory and storage allocations.", st["B"]))
+            for n in sizing_report.notes(sz):
+                story.append(Paragraph(esc(n), st["Small"]))
+        else:
+            story.append(Paragraph("Infrastructure sizing could not be validated: the QRadar version or the host hardware inventory was not present in the collected bundle.", st["B"]))
+        section_comment("sizing")
+        story.append(PageBreak())
+
+    if "hosts" in secs:
+        hs = model.get("hosts") or {}
+        story.append(Paragraph("Managed Host Health Assessment", st["H1"]))
+        if hosts_report.has_data(hs):
+            def hstatus(txt: str):
+                return Paragraph(f'<font color="#{hosts_report.STATUS_HEX.get(txt.lower(), "1F2328")}"><b>{esc(txt)}</b></font>', st["Cell"])
+            story.append(Paragraph(esc(hosts_report.intro_text(hs)), st["B"]))
+            story.append(tbl([["Attribute", "Value"]] + hosts_report.summary_rows(hs), [90 * mm, 80 * mm], st))
+            story.append(Paragraph("Host Health Overview", st["H2"]))
+            orows = hosts_report.overview_rows(hs)
+            story.append(tbl([hosts_report.OVERVIEW_HEADER] + [r[:3] + [hstatus(r[3])] + r[4:] for r in orows],
+                             [17 * mm, 25 * mm, 11 * mm, 22 * mm, 40 * mm, 23 * mm, 11 * mm, 10 * mm, 11 * mm], st))
+            for b in hosts_report.host_blocks(hs):
+                blk = [Paragraph(f"{esc(b['title'])} <font color='#{hosts_report.STATUS_HEX.get(b['status'].lower(), '6F7782')}' size=9>"
+                                 f"({esc(b['status'])}{'' if b['score'] is None else ', score ' + str(b['score'])})</font>", st["H2"]),
+                       Paragraph(esc(b["identity"]), st["Small"])]
+                story.append(KeepTogether(blk))
+                story.append(tbl([["Dimension", "Score", "Status", "Evidence"]] + [r[:2] + [hstatus(r[2])] + r[3:] for r in b["dimensions"]], [26 * mm, 12 * mm, 24 * mm, 108 * mm], st))
+                if b["storage"]:
+                    story.append(Spacer(1, 4))
+                    story.append(tbl([["Filesystem", "Used", "Free", "Status"]] + [r[:3] + [hstatus(r[3])] for r in b["storage"]], [50 * mm, 25 * mm, 30 * mm, 30 * mm], st))
+                if b["services"]:
+                    story.append(Spacer(1, 4))
+                    story.append(tbl([["Service", "State", "Restarts", "Errors", "Status", "Note"]] + [r[:4] + [hstatus(r[4])] + r[5:] for r in b["services"]],
+                                     [30 * mm, 20 * mm, 16 * mm, 14 * mm, 20 * mm, 70 * mm], st))
+                if b["logs"]:
+                    story.append(Spacer(1, 4))
+                    story.append(tbl([["qradar.log / qradar.error category", "Count", "First", "Last", "Severity"]] + b["logs"], [62 * mm, 16 * mm, 34 * mm, 34 * mm, 24 * mm], st))
+                if b["eps"]:
+                    story.append(Paragraph(esc(b["eps"]), st["Small"]))
+                if b["applications"]:
+                    story.append(Paragraph("<b>Applications:</b> " + esc("; ".join(b["applications"])), st["Small"]))
+                for c in b["critical"]:
+                    story.append(Paragraph(f"<b>Critical:</b> {esc(c)}", st["B"]))
+                for w in b["warnings"][:6]:
+                    story.append(Paragraph(f"<b>Warning:</b> {esc(w)}", st["B"]))
+                for c in b["correlations"]:
+                    story.append(Paragraph(f"<b>Host correlation:</b> {esc(c)}", st["B"]))
+                if b["recommendations"]:
+                    story.append(Paragraph("Host-specific recommendations", st["H3"]))
+                    story.append(tbl([["Host", "Recommendation", "Reason"]] + b["recommendations"], [18 * mm, 90 * mm, 62 * mm], st))
+                if b["timeline"]:
+                    story.append(Paragraph("Host timeline", st["H3"]))
+                    story.append(tbl([["Time", "Event"]] + b["timeline"][:12], [34 * mm, 136 * mm], st))
+            for n in hosts_report.notes(hs):
+                story.append(Paragraph(esc(n), st["Small"]))
+        else:
+            story.append(Paragraph("No managed host could be identified in the collected bundle.", st["B"]))
+        section_comment("hosts")
         story.append(PageBreak())
 
     if "licensing" in secs:
         lic = model["licensing"]
         story.append(Paragraph("Licensing", st["H1"]))
         if lic.get("has_data"):
-            rows = [["Metric", "Licensed", "Current", "Peak", "Consumption", "Risk"]]
-            for m in (lic.get("eps"), lic.get("fpm")):
-                if m:
-                    rows.append([m["name"], _n(m.get("licensed")), _n(m.get("current")), _n(m.get("peak")), f"{m['consumption_pct']:.0f}%" if m.get("consumption_pct") is not None else "n/a", m["risk"]])
-            story.append(tbl(rows, [26 * mm, 28 * mm, 28 * mm, 28 * mm, 30 * mm, 30 * mm], st))
+            story.append(tbl([["Attribute", "Value"]] + deploy_lic.lic_summary_rows(lic), [45 * mm, 125 * mm], st))
+            story.append(Spacer(1, 6))
+            story.append(tbl([["Metric", "Licensed", "Current", "Peak", "Usage", "Risk"]] + deploy_lic.lic_usage_rows(lic), [26 * mm, 28 * mm, 28 * mm, 28 * mm, 30 * mm, 30 * mm], st))
+            if deploy_lic.lic_record_rows(lic):
+                story += [Paragraph("Licence records", st["H2"]), tbl([["Licence", "Host", "Kind", "Events", "Flows", "Status", "Expiration"]] + deploy_lic.lic_record_rows(lic), [30 * mm, 28 * mm, 24 * mm, 20 * mm, 22 * mm, 22 * mm, 24 * mm], st)]
             for m in (lic.get("eps"), lic.get("fpm")):
                 if m and m.get("series"):
                     story.append(img(charts.licence_chart(m), 160))
                 if m and m.get("forecast"):
                     story.append(Paragraph(f"{m['name']} forecast: " + ", ".join(f"{f['months']} months: {f['pct']:.0f}%" for f in m["forecast"] if f.get("pct") is not None), st["B"]))
+            if deploy_lic.lic_discovery_text(lic):
+                story.append(Paragraph(deploy_lic.lic_discovery_text(lic), st["B"]))
         else:
-            story.append(Paragraph("No licence information was present in the collected bundle.", st["B"]))
+            story.append(Paragraph("No licence information was present in the collected bundle. " + deploy_lic.lic_discovery_text(lic), st["B"]))
         section_comment("licensing")
         story.append(PageBreak())
 

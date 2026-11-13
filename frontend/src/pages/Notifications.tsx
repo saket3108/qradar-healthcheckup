@@ -41,13 +41,21 @@ function NotificationCard({ n, id, canEdit, open, onToggle }: { n: Notification;
             <KV label="Severity">{n.effective_severity}{n.severity_raw && n.severity_raw.toLowerCase() !== n.effective_severity ? ` (QRadar reported: ${n.severity_raw})` : ""}</KV>
             <KV label="Category">{n.domain}</KV>
           </div>
+          {n.observation && <KV label="Observed">{n.observation}</KV>}
+          {n.classification && n.classification.length > 0 && (
+            <KV label="Filesystem classification">
+              {n.classification.map((c) => `${c.tier_label} - ${c.role}${c.expected_when_full ? "; expected to report 100%" : ""}${c.read_only ? "; read-only" : ""}${c.ibm_ignores ? "; ignored by IBM disk sentry" : ""}`).join(" | ")}
+            </KV>
+          )}
           <KV label="Root cause">{n.root_cause}</KV>
+          {n.impact_level && <KV label={`Impact (${n.impact_level})`}>{n.impact}</KV>}
           <KV label="Technical explanation">{n.technical_explanation}</KV>
           <KV label="Business impact">{n.business_impact}</KV>
           <KV label="Risk">{n.risk}</KV>
+          {n.evidence && n.evidence.length > 0 && <KV label="Evidence"><RecoList items={n.evidence} /></KV>}
         </div>
         <div className="space-y-3.5">
-          <KV label="Recommendation"><RecoList items={n.recommendation} /></KV>
+          <KV label={n.confidence ? `Recommendation (confidence ${n.confidence}%)` : "Recommendation"}><RecoList items={n.recommendation} /></KV>
           <KV label="IBM best practice">{n.best_practice}</KV>
           <CommentBox value={n.comment} readOnly={!canEdit} onSave={(text) => save.mutateAsync({ type: "notification", key: String(n.group_id ?? n.id), text })} />
         </div>

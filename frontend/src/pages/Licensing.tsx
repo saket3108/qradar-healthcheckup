@@ -2,19 +2,20 @@ import { Area, ComposedChart, CartesianGrid, Legend as RLegend, Line, ReferenceL
 import { TrendingUp } from "lucide-react";
 import { Async, Kpi, PageHeader, Section, CommentBox } from "@/components/common";
 import { ChartTooltip, axisProps, gridProps } from "@/components/charts/ChartKit";
-import { SemiGauge } from "@/components/charts/gauges";
+import { LicenseGauge, fmtRate, meterOk, usagePct } from "@/components/license";
 import { Badge } from "@/components/ui/badges";
 import { useAssessmentCtx } from "@/pages/AssessmentLayout";
 import { useComments, useLicensing, useSaveComment } from "@/lib/queries";
-import { fmtDate, fmtNum, sevColor } from "@/lib/utils";
-import type { LicMetric } from "@/types";
+import { fmtDate, fmtNum, fmtUsagePct, NOT_IN_BUNDLE, sevColor, USAGE_NA } from "@/lib/utils";
+import type { LicDiscovery, LicMetric, LicenseRecord, Licensing as LicensingData } from "@/types";
 
 const riskTone = (r: string) => (r === "critical" ? "critical" : r === "high" ? "high" : r === "medium" ? "medium" : r === "low" ? "ok" : "neutral");
 
 export function riskNarrative(m: LicMetric): string {
   if (m.licensed == null) return `${m.name} licence capacity could not be determined from the bundle. Confirm entitlements in the License Pool Management page.`;
+  if (!meterOk(m)) return `${m.name} usage could not be validated (${m.usage?.reason ?? "Usage Data Not Available"}); no consumption figure is shown. Licensed: ${fmtNum(m.licensed)} ${m.unit}.`;
   const pct = m.consumption_pct ?? 0;
-  const parts = [`${m.name} consumption is ${pct.toFixed(1)}% of the licensed ${fmtNum(m.licensed)} ${m.unit} (peak ${m.peak_pct?.toFixed(1) ?? "n/a"}%).`];
+  const parts = [`${m.name} consumption is ${fmtUsagePct(pct)} of the licensed ${fmtNum(m.licensed)} ${m.unit} (peak ${m.peak_pct != null ? fmtUsagePct(m.peak_pct) : NOT_IN_BUNDLE}).`];
   if (m.trend) parts.push(`Usage is ${m.trend.direction} at about ${m.trend.growth_pct_per_month.toFixed(1)}% per month.`);
   if (m.days_to_limit != null) parts.push(m.days_to_limit <= 0 ? "The licensed limit has already been reached." : `At the current trend the limit is reached in roughly ${m.days_to_limit} days.`);
   return parts.join(" ");
@@ -26,16 +27,16 @@ function MetricBlock({ m }: { m: LicMetric }) {
   return (
     <div className="space-y-4">
       <div className="grid gap-4 lg:grid-cols-[260px_1fr]">
-        <div className="card-surface flex flex-col items-center p-4"><SemiGauge value={m.consumption_pct} label={`${m.name} consumption`} sublabel={`${fmtNum(m.current)} of ${fmtNum(m.licensed)} ${m.unit}`} /><div className="mt-3"><Badge tone={riskTone(m.risk)} dot>{m.risk} risk</Badge></div></div>
+        <div className="card-surface flex flex-col items-center p-4"><LicenseGauge m={m} size={220} /><div className="mt-3">{meterOk(m) ? <Badge tone={riskTone(m.risk)} dot>{m.risk} risk</Badge> : <Badge tone="neutral">{USAGE_NA}</Badge>}</div>{m.usage?.basis && meterOk(m) && <div className="mt-2 max-w-[240px] text-center text-[11px] text-muted-foreground" title={m.usage.source ?? ""}>{m.usage.basis}{m.usage.scope ? ` · ${m.usage.scope}` : ""}</div>}</div>
         <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
-          <Kpi label={`Licensed ${m.name}`} value={fmtNum(m.licensed)} sub={m.unit} /><Kpi label={`Current ${m.name}`} value={fmtNum(m.current)} sub={`avg ${fmtNum(m.average)}`} /><Kpi label={`Peak ${m.name}`} value={fmtNum(m.peak)} sub={m.peak_pct != null ? `${m.peak_pct.toFixed(1)}% of licence` : undefined} tone={m.peak_pct != null && m.peak_pct > 100 ? "critical" : undefined} />
-          <Kpi label="Consumption" value={m.consumption_pct != null ? `${m.consumption_pct.toFixed(1)}%` : "—"} tone={m.consumption_pct != null && m.consumption_pct >= 100 ? "critical" : m.consumption_pct != null && m.consumption_pct >= 80 ? "high" : "ok"} />
+          <Kpi label={`Licensed ${m.name}`} value={fmtNum(m.licensed)} sub={m.unit} /><Kpi label={`Current ${m.name}`} value={fmtRate(m.current)} sub={m.average != null ? `avg ${fmtRate(m.average)}` : undefined} /><Kpi label={`Peak ${m.name}`} value={fmtRate(m.peak)} sub={m.peak_pct != null && meterOk(m) ? `${fmtUsagePct(m.peak_pct)} of licence` : undefined} tone={m.peak_pct != null && m.peak_pct > 100 ? "critical" : undefined} />
+          <Kpi label="Consumption" value={usagePct(m)} tone={!meterOk(m) ? undefined : m.consumption_pct != null && m.consumption_pct >= 100 ? "critical" : m.consumption_pct != null && m.consumption_pct >= 80 ? "high" : "ok"} />
           <Kpi label="Growth trend" value={m.trend ? `${m.trend.growth_pct_per_month > 0 ? "+" : ""}${m.trend.growth_pct_per_month.toFixed(1)}%/mo` : "—"} sub={m.trend?.direction} icon={<TrendingUp />} />
           <Kpi label="Days to limit" value={m.days_to_limit == null ? "n/a" : m.days_to_limit <= 0 ? "Reached" : fmtNum(m.days_to_limit)} tone={m.days_to_limit != null && m.days_to_limit < 90 ? "critical" : undefined} />
         </div>
       </div>
-      <div className="grid gap-4 xl:grid-cols-[2fr_1fr]">
-        <Section title={`${m.name} history`} description="Daily average and peak against the licensed capacity">
+      <div className={m.series.length > 0 ? "grid gap-4 xl:grid-cols-[2fr_1fr]" : "grid gap-4"}>
+        {m.series.length > 0 && <Section title={`${m.name} history`} description="Daily average and peak against the licensed capacity">
           <div className="h-[290px]" role="img" aria-label={`${m.name} history`}><ResponsiveContainer><ComposedChart data={data} margin={{ left: -4, right: 8 }}>
             <defs><linearGradient id={`lg-${m.name}`} x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#4589ff" stopOpacity={0.4} /><stop offset="100%" stopColor="#4589ff" stopOpacity={0.02} /></linearGradient></defs>
             <CartesianGrid {...gridProps} /><XAxis dataKey="ts" {...axisProps} tickFormatter={(t) => fmtDate(String(t), false)} minTickGap={40} /><YAxis {...axisProps} tickFormatter={(v) => fmtNum(v)} />
@@ -43,9 +44,9 @@ function MetricBlock({ m }: { m: LicMetric }) {
             {m.licensed != null && <ReferenceLine y={m.licensed} stroke={sevColor("critical")} strokeDasharray="5 4" label={{ value: "Licensed", fill: sevColor("critical"), fontSize: 11, position: "insideTopRight" }} />}
             <Area type="monotone" dataKey="value" name="Average" stroke="#4589ff" fill={`url(#lg-${m.name})`} strokeWidth={2} /><Line type="monotone" dataKey="peak" name="Peak" stroke="#ff832b" strokeWidth={1.5} dot={false} />
           </ComposedChart></ResponsiveContainer></div>
-        </Section>
+        </Section>}
         <Section title="Forecast" description="Linear projection from the observed trend">
-          {forecast.length === 0 ? <p className="text-sm text-muted-foreground">Not enough history to forecast.</p> : (
+          {forecast.length === 0 ? <p className="text-sm text-muted-foreground">Not enough history to forecast. Current, average and peak come from the licence pool allocation snapshot.</p> : (
             <table className="w-full text-sm"><thead><tr className="border-b text-left [&>th]:py-2"><th className="label-caps">Horizon</th><th className="label-caps text-right">Projected</th><th className="label-caps text-right">vs licence</th></tr></thead>
               <tbody>{m.forecast.map((f) => <tr key={f.months} className="border-b last:border-0 [&>td]:py-2.5"><td>{f.months} months</td><td className="text-right tabular-nums">{fmtNum(f.value)}</td><td className="text-right font-semibold tabular-nums" style={{ color: f.pct != null ? (f.pct >= 100 ? sevColor("critical") : f.pct >= 80 ? sevColor("high") : sevColor("ok")) : undefined }}>{f.pct != null ? `${f.pct.toFixed(0)}%` : "—"}</td></tr>)}</tbody></table>
           )}
@@ -53,6 +54,63 @@ function MetricBlock({ m }: { m: LicMetric }) {
         </Section>
       </div>
     </div>
+  );
+}
+
+const statusTone = (s: string | null | undefined) => (s === "Deployed" ? "ok" : s === "Pending" ? "medium" : s === "Expired" ? "critical" : s === "Disabled" ? "neutral" : "neutral");
+
+function UsageTable({ l }: { l: LicensingData }) {
+  const rows: [string, LicMetric][] = [["EPS", l.eps], ["FPM", l.fpm]];
+  return (
+    <table className="w-full text-sm" aria-label="Licence usage">
+      <thead><tr className="border-b text-left [&>th]:py-2"><th className="label-caps">Metric</th><th className="label-caps text-right">Licensed</th><th className="label-caps text-right">Current</th><th className="label-caps text-right">Peak</th><th className="label-caps text-right">Usage %</th></tr></thead>
+      <tbody>{rows.map(([n, m]) => <tr key={n} className="border-b last:border-0 [&>td]:py-2.5"><td className="font-medium">{n}</td><td className="text-right tabular-nums">{fmtNum(m.licensed)}</td><td className="text-right tabular-nums">{fmtRate(m.current)}</td><td className="text-right tabular-nums">{fmtRate(m.peak)}</td><td className="text-right tabular-nums">{usagePct(m)}</td></tr>)}</tbody>
+    </table>
+  );
+}
+
+function RecordsTable({ rows }: { rows: LicenseRecord[] }) {
+  return (
+    <div className="overflow-x-auto"><table className="w-full text-sm" aria-label="Licence records">
+      <thead><tr className="border-b text-left [&>th]:py-2 [&>th]:pr-3"><th className="label-caps">Licence</th><th className="label-caps">Host</th><th className="label-caps">Kind</th><th className="label-caps text-right">Event limit</th><th className="label-caps text-right">Flow limit</th><th className="label-caps">Status</th><th className="label-caps">Expiration</th></tr></thead>
+      <tbody>{rows.map((r) => (
+        <tr key={r.id} className="border-b last:border-0 [&>td]:py-2 [&>td]:pr-3">
+          <td className="font-mono text-xs">{r.identity ?? r.id}</td><td>{r.hostname ?? "—"}</td><td>{r.kind}</td>
+          <td className="text-right tabular-nums">{fmtNum((r.console_event_limit ?? 0) + (r.non_console_event_limit ?? 0) || null)}</td>
+          <td className="text-right tabular-nums">{fmtNum(r.flow_limit)}</td>
+          <td><Badge tone={statusTone(r.status)} dot>{r.status}</Badge></td>
+          <td>{r.perpetual ? "Perpetual" : r.expiration ? fmtDate(r.expiration, false) : "—"}</td>
+        </tr>))}</tbody>
+    </table></div>
+  );
+}
+
+function AppFrameworkSection({ af }: { af: LicensingData["app_framework"] }) {
+  const mb = (v: number | null | undefined) => (v == null ? "—" : `${fmtNum(v)} MB`);
+  return (
+    <Section title="App Framework" description="Licensed app hosts, installed applications and remaining capacity.">
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+        <Kpi label="Licensed app hosts" value={af.licensed ?? "—"} /><Kpi label="Installed apps" value={af.installed_apps ?? "—"} sub={af.running_apps != null ? `${af.running_apps} running` : undefined} />
+        <Kpi label="Available capacity" value={mb(af.available_memory_mb)} sub={af.total_memory_mb != null ? `of ${fmtNum(af.total_memory_mb)} MB` : undefined} /><Kpi label="Allocated" value={mb(af.allocated_memory_mb)} sub={af.default_app_memory_mb != null ? `default ${af.default_app_memory_mb} MB/app` : undefined} />
+      </div>
+      {af.hosts && af.hosts.length > 0 && <ul className="mt-3 divide-y text-sm">{af.hosts.map((h) => <li key={h.id} className="flex justify-between py-1.5"><span>{h.hostname}</span><Badge tone={h.licensed ? "ok" : "neutral"}>{h.licensed ? `licensed${h.licence ? ` · ${h.licence}` : ""}` : "not licensed"}</Badge></li>)}</ul>}
+    </Section>
+  );
+}
+
+export function DiscoveryReport({ d }: { d: LicDiscovery }) {
+  return (
+    <Section title="Licensing discovery report" description="Every extraction source that was searched, and what each produced.">
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+        <Kpi label="Files scanned" value={fmtNum(d.files_scanned)} /><Kpi label="Files with licence references" value={fmtNum(d.files_with_references)} />
+        <Kpi label="Selected method" value={d.selected_method ?? "none"} /><Kpi label="Parser confidence" value={`${Math.round(d.parser_confidence * 100)}%`} />
+      </div>
+      {d.methods.length > 0 && <table className="mt-4 w-full text-sm" aria-label="Extraction methods"><thead><tr className="border-b text-left [&>th]:py-2"><th className="label-caps">Method</th><th className="label-caps text-right">Records</th><th className="label-caps text-right">Confidence</th><th className="label-caps">Detail</th></tr></thead>
+        <tbody>{d.methods.map((m) => <tr key={m.method} className="border-b last:border-0 [&>td]:py-2"><td className="font-medium">{m.method}</td><td className="text-right tabular-nums">{m.usable}/{m.records}</td><td className="text-right tabular-nums">{Math.round(m.confidence * 100)}%</td><td className="text-muted-foreground">{m.detail}</td></tr>)}</tbody></table>}
+      {d.values_found.length > 0 && <div className="mt-4"><div className="label-caps mb-1.5">Licence values found</div><ul className="space-y-1 text-sm">{d.values_found.map((v, i) => <li key={i} className="flex justify-between gap-3"><span>{v.name}{v.licence ? ` · ${v.licence}` : ""}{v.host ? ` · ${v.host}` : ""}</span><span className="tabular-nums font-medium">{fmtNum(v.value)} <span className="text-xs text-muted-foreground">({v.source})</span></span></li>)}</ul></div>}
+      {d.references.length > 0 && <details className="mt-4"><summary className="cursor-pointer text-sm font-medium">Files containing licence references ({d.references.length})</summary>
+        <ul className="mt-2 max-h-64 space-y-1 overflow-auto font-mono text-xs">{d.references.map((r) => <li key={r.file} className="flex justify-between gap-3"><span className="truncate" title={r.file}>{r.file}</span><span className="text-muted-foreground">{r.hits} hit(s)</span></li>)}</ul></details>}
+    </Section>
   );
 }
 
@@ -68,14 +126,20 @@ export default function Licensing() {
         {({ licensing: l }) => (
           <div className="space-y-8">
             <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+              <Kpi label="License status" value={l.license_status ? <Badge tone={statusTone(l.license_status)} dot className="!text-sm">{l.license_status}</Badge> : "—"} />
+              <Kpi label="Expiration" value={l.expiration_label ?? (l.expiry ? fmtDate(l.expiry, false) : "—")} sub={l.expiry_days != null && !l.perpetual ? (l.expiry_days < 0 ? "Expired" : `${l.expiry_days} days`) : undefined} tone={l.expiry_days != null && !l.perpetual && l.expiry_days < 60 ? "high" : undefined} />
               <Kpi label="Utilisation risk" value={<Badge tone={riskTone(l.utilisation_risk)} dot className="!text-sm">{l.utilisation_risk}</Badge>} />
-              <Kpi label="License expiry" value={l.expiry_days == null ? "—" : l.expiry_days < 0 ? "Expired" : `${l.expiry_days} days`} sub={fmtDate(l.expiry, false)} tone={l.expiry_days != null && l.expiry_days < 60 ? "high" : undefined} />
-              <Kpi label="App framework" value={l.app_framework.licensed ?? "—"} sub="licensed applications" /><Kpi label="License type" value={l.license_type ?? "—"} />
+              <Kpi label="License type" value={l.license_type ?? "—"} />
             </div>
-            {!l.has_data ? <div className="rounded-lg border border-dashed py-10 text-center text-sm text-muted-foreground">No licensing data found in the bundle.</div> : <>
+            {!l.has_data ? <div className="rounded-lg border border-dashed py-10 text-center text-sm text-muted-foreground">No licensing data found in the bundle. All extraction sources listed in the discovery report below were searched.</div> : <>
+              <Section title="Licensed capacity and usage" description={l.capacity_basis ?? undefined}><UsageTable l={l} /></Section>
               <section aria-label="EPS licensing"><h2 className="mb-3 text-sm font-semibold">Events per second (EPS)</h2><MetricBlock m={l.eps} /></section>
               <section aria-label="FPM licensing"><h2 className="mb-3 text-sm font-semibold">Flows per minute (FPM)</h2><MetricBlock m={l.fpm} /></section>
+              {l.licenses && l.licenses.length > 0 && <Section title="Licence records" description="Every licence record found, including expired and disabled entries."><RecordsTable rows={l.licenses} /></Section>}
             </>}
+            <AppFrameworkSection af={l.app_framework} />
+            {l.assumptions && l.assumptions.length > 0 && <Section title="Assumptions"><ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">{l.assumptions.map((a, i) => <li key={i}>{a}</li>)}</ul></Section>}
+            {l.discovery && <DiscoveryReport d={l.discovery} />}
             <Section title="Consultant notes" description="Included in the licensing section of the report.">
               <CommentBox label="Licensing comment" value={comments.data?.find((c) => c.target_key === "licensing")?.text ?? ""} readOnly={!canEdit} onSave={(text) => save.mutateAsync({ type: "licensing", key: "licensing", text })} />
             </Section>

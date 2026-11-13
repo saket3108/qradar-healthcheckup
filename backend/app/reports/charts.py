@@ -194,38 +194,50 @@ def licence_chart(m: dict[str, Any]) -> bytes:
     return _png(fig)
 
 
-def deployment_diagram(topo: dict[str, Any]) -> bytes:
-    nodes, edges = topo.get("nodes", []), topo.get("edges", [])
-    fig, ax = plt.subplots(figsize=(9, 4.6))
-    ax.axis("off")
-    if not nodes:
-        ax.text(0.5, 0.5, "No deployment information", ha="center", va="center", color=GREY)
-        return _png(fig)
-    order = ["Console", "EP", "EC", "FP", "DN", "App Host", "Extension", "Unknown"]
-    tiers: dict[str, list[dict]] = {}
-    for n in nodes:
-        tiers.setdefault(n["role"], []).append(n)
-    rows = [r for r in order if r in tiers]
+def hierarchy_positions(nodes: list[dict[str, Any]], edges: list[dict[str, Any]]) -> tuple[dict[str, tuple[float, float]], int]:
+    """Level-based layout from the evidenced parent/child edges: level 1 on top (Console), children centred under their parent,
+    unlinked hosts on a separate bottom row.  Positions are derived from the relationships only - never from roles."""
+    by_id = {n["id"]: n for n in nodes}
+    hier = [e for e in edges if e.get("kind") == "hierarchy" and e["source"] in by_id and e["target"] in by_id]
+    kids: dict[str, list[str]] = {}
+    has_parent = {e["target"] for e in hier}
+    for e in hier:
+        kids.setdefault(e["source"], []).append(e["target"])
+    roots = [n["id"] for n in nodes if n["id"] not in has_parent and (n["id"] in kids or n.get("role") == "Console")]
+    leaf_x: dict[str, float] = {}
+    depth: dict[str, int] = {}
+    counter = [0]
+
+    def place(i: str, d: int, seen: set[str]) -> float:
+        depth[i] = d
+        ch = [c for c in kids.get(i, []) if c not in seen]
+        if not ch:
+            leaf_x[i] = counter[0]
+            counter[0] += 1
+            return leaf_x[i]
+        xs = [place(c, d + 1, seen | {i}) for c in ch]
+        leaf_x[i] = (min(xs) + max(xs)) / 2
+        return leaf_x[i]
+
+    for r in roots:
+        place(r, 0, {r})
+    linked = set(depth)
+    unlinked = [n["id"] for n in nodes if n["id"] not in linked]
+    levels = (max(depth.values()) + 1) if depth else 0
+    width = max(counter[0], len(unlinked), 1)
     pos: dict[str, tuple[float, float]] = {}
-    ymax = len(rows)
-    for ri, role in enumerate(rows):
-        lst = tiers[role]
-        for i, n in enumerate(lst):
-            pos[n["id"]] = ((i + 1) / (len(lst) + 1) * 10, (ymax - ri) * 2.0)
-    for e in edges:
-        if e["source"] in pos and e["target"] in pos:
-            (x1, y1), (x2, y2) = pos[e["source"]], pos[e["target"]]
-            ax.plot([x1, x2], [y1, y2], color=("#24a148" if e.get("ok", True) else "#da1e28") if e["kind"] == "ha" else "#b0b7c3",
-                    linewidth=2 if e["kind"] == "ha" else 1, linestyle="--" if e["kind"] == "ha" else "-", zorder=1)
-    role_colors = {"Console": NAVY, "EP": BLUE, "EC": TEAL, "FP": PURPLE, "DN": "#9f1853", "App Host": "#ff832b", "Extension": "#6f7782", "Unknown": "#a8a8a8"}
-    for n in nodes:
-        x, y = pos[n["id"]]
-        st = n.get("status")
-        edge = "#da1e28" if st == "error" else "#f1c21b" if st == "warning" else "white"
-        ax.add_patch(plt.Rectangle((x - 0.95, y - 0.6), 1.9, 1.2, facecolor=role_colors.get(n["role"], "#a8a8a8"), edgecolor=edge, linewidth=2.2, zorder=2))
-        ax.text(x, y + 0.28, f"{n['role']}", ha="center", color="white", fontsize=8, fontweight="bold", zorder=3)
-        ax.text(x, y, (n.get("hostname") or "")[:20], ha="center", color="white", fontsize=7, zorder=3)
-        ax.text(x, y - 0.28, n.get("ip") or "", ha="center", color="#dbe6ff", fontsize=6.5, zorder=3)
-    ax.set_xlim(0, 10)
-    ax.set_ylim(0.3, ymax * 2 + 1)
-    return _png(fig)
+    for i, x in leaf_x.items():
+        pos[i] = ((x + 0.5) / width * 10, (levels + (1 if unlinked else 0) - depth[i]) * 2.0)
+    for k, i in enumerate(unlinked):
+        pos[i] = ((k + 0.5) / max(len(unlinked), 1) * 10, 2.0)
+    return pos, levels + (1 if unlinked else 0)
+
+
+_ROLE_TITLES = {"Console": "Console", "EP": "Event Processor", "EC": "Event Collector", "FP": "Flow Processor", "DN": "Data Node", "App Host": "App Host",
+                "Extension": "Extension", "Unknown": "Unknown"}
+
+
+def deployment_diagram(topo: dict[str, Any]) -> bytes:
+    """Customer deployment architecture (layered, grouped, orthogonal connectors) - see ``arch_diagram``."""
+    from app.reports import arch_diagram
+    return arch_diagram.architecture_png(topo, "pdf")

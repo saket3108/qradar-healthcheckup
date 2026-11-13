@@ -1,0 +1,1211 @@
+{
+ "hosts": {
+  "available": true,
+  "hosts": [
+   {
+    "hostname": "console",
+    "ip": "10.0.0.1",
+    "role": "Console",
+    "role_name": "Console",
+    "host_id": 101,
+    "managed_host_id": 1,
+    "version": "7.5.0",
+    "appliance_type": null,
+    "components": [],
+    "console": true,
+    "ha_role": null,
+    "ha_peer": null,
+    "ha_status": null,
+    "platform": null,
+    "bundle": "collected",
+    "hardware": {
+     "cpu": 16,
+     "ram_gb": 64.0,
+     "disk_gb": null
+    },
+    "dimensions": {
+     "cpu": {
+      "score": 98,
+      "status": "healthy",
+      "summary": "Average 10.0%, 95th percentile 20%, peak 30.0%; at or above 90% in 0.0% of samples.",
+      "details": []
+     },
+     "memory": {
+      "score": 92,
+      "status": "healthy",
+      "summary": "40.0% in use on average (peak 43.0%), 40.3 GB available; swap n/a% used.",
+      "details": []
+     },
+     "storage": {
+      "score": 96,
+      "status": "healthy",
+      "summary": "Fullest key filesystem /store at 30%; all within thresholds.",
+      "details": []
+     },
+     "deployment": {
+      "score": 100,
+      "status": "healthy",
+      "summary": "Managed host is active; no tunnel, routing or deployment errors found.",
+      "details": []
+     },
+     "notifications": {
+      "score": 100,
+      "status": "healthy",
+      "summary": "No open notifications reference this host.",
+      "details": []
+     },
+     "applications": {
+      "score": null,
+      "status": "n/a",
+      "summary": "No applications are assigned to this host.",
+      "details": []
+     },
+     "ha": {
+      "score": null,
+      "status": "n/a",
+      "summary": "High Availability is not configured for this host.",
+      "details": []
+     },
+     "license": {
+      "score": null,
+      "status": "unknown",
+      "summary": "No licence record is attributed to this host.",
+      "details": []
+     },
+     "services": {
+      "score": 100,
+      "status": "healthy",
+      "summary": "All expected services show activity and no failures.",
+      "details": []
+     }
+    },
+    "score": 97,
+    "status": "healthy",
+    "weakest": "memory",
+    "cpu_data": {
+     "measured": true,
+     "avg": 10,
+     "peak": 30,
+     "p95": 20,
+     "saturation_pct": 0.0,
+     "iowait_avg": null,
+     "steal_avg": null,
+     "cores": 16,
+     "samples": 500,
+     "source": "sar"
+    },
+    "memory_data": {
+     "measured": true,
+     "avg": 40,
+     "peak": 43,
+     "used_gb": 26.8,
+     "available_gb": 40.3,
+     "total_gb": 67.1,
+     "cache_pct": null,
+     "swap_pct": null,
+     "swap_out_peak": 0.0,
+     "pressure": false,
+     "samples": 500,
+     "source": "sar"
+    },
+    "storage_rows": [
+     {
+      "mount": "/store",
+      "size_gb": 1000.0,
+      "used_gb": 300.0,
+      "free_gb": 700.0,
+      "use_pct": 30,
+      "inode_pct": null,
+      "status": "healthy",
+      "level": 0,
+      "key": true,
+      "trend": null,
+      "read_only_media": false
+     },
+     {
+      "mount": "/",
+      "size_gb": 50.0,
+      "used_gb": 10.0,
+      "free_gb": 40.0,
+      "use_pct": 20,
+      "inode_pct": null,
+      "status": "healthy",
+      "level": 0,
+      "key": true,
+      "trend": null,
+      "read_only_media": false
+     }
+    ],
+    "service_rows": [
+     {
+      "service": "hostcontext",
+      "expected": true,
+      "state": "running",
+      "status": "healthy",
+      "last_seen": "2026-10-27T10:00:00+00:00",
+      "restarts": 0,
+      "restart_times": [],
+      "errors": 0,
+      "failures": 0,
+      "reason": null
+     },
+     {
+      "service": "ecs-ec",
+      "expected": true,
+      "state": "running",
+      "status": "healthy",
+      "last_seen": "2026-10-27T10:00:00+00:00",
+      "restarts": 0,
+      "restart_times": [],
+      "errors": 0,
+      "failures": 0,
+      "reason": null
+     },
+     {
+      "service": "ecs-ep",
+      "expected": true,
+      "state": "running",
+      "status": "healthy",
+      "last_seen": "2026-10-27T10:00:00+00:00",
+      "restarts": 0,
+      "restart_times": [],
+      "errors": 0,
+      "failures": 0,
+      "reason": null
+     },
+     {
+      "service": "tomcat",
+      "expected": true,
+      "state": "running",
+      "status": "healthy",
+      "last_seen": "2026-10-27T10:00:00+00:00",
+      "restarts": 0,
+      "restart_times": [],
+      "errors": 0,
+      "failures": 0,
+      "reason": null
+     },
+     {
+      "service": "postgres",
+      "expected": true,
+      "state": "running",
+      "status": "healthy",
+      "last_seen": "2026-10-27T10:00:00+00:00",
+      "restarts": 0,
+      "restart_times": [],
+      "errors": 0,
+      "failures": 0,
+      "reason": null
+     },
+     {
+      "service": "hostservices",
+      "expected": true,
+      "state": "running",
+      "status": "healthy",
+      "last_seen": "2026-10-27T10:00:00+00:00",
+      "restarts": 0,
+      "restart_times": [],
+      "errors": 0,
+      "failures": 0,
+      "reason": null
+     },
+     {
+      "service": "accumulator",
+      "expected": true,
+      "state": "running",
+      "status": "healthy",
+      "last_seen": "2026-10-27T10:00:00+00:00",
+      "restarts": 0,
+      "restart_times": [],
+      "errors": 0,
+      "failures": 0,
+      "reason": null
+     },
+     {
+      "service": "ariel_proxy_server",
+      "expected": true,
+      "state": "running",
+      "status": "healthy",
+      "last_seen": "2026-10-27T10:00:00+00:00",
+      "restarts": 0,
+      "restart_times": [],
+      "errors": 0,
+      "failures": 0,
+      "reason": null
+     }
+    ],
+    "deployment_data": {
+     "units": 0,
+     "failing": 0,
+     "failures": 0
+    },
+    "license_data": {
+     "score": null,
+     "status": "unknown",
+     "summary": "No licence record is attributed to this host.",
+     "details": []
+    },
+    "log_findings": [],
+    "log_categories": {},
+    "log_window": {
+     "start": "2026-10-24T00:00:00+00:00",
+     "end": "2026-10-28T00:00:00+00:00"
+    },
+    "log_levels": {
+     "ERROR": 0
+    },
+    "eps": null,
+    "notifications": [],
+    "applications": [],
+    "sizing": null,
+    "ibm_version": "7.5",
+    "os_events": {},
+    "cpu_peak_ts": null,
+    "data_sources": {
+     "performance": true,
+     "logs": true,
+     "log_files": [
+      "qradar.log"
+     ]
+    },
+    "correlations": [],
+    "recommendations": [],
+    "timeline": [],
+    "critical_findings": [],
+    "warnings": [],
+    "reasons": []
+   },
+   {
+    "hostname": "EP1",
+    "ip": "10.0.0.2",
+    "role": "EP",
+    "role_name": "Event Processor",
+    "host_id": 102,
+    "managed_host_id": 2,
+    "version": "7.5.0",
+    "appliance_type": null,
+    "components": [],
+    "console": false,
+    "ha_role": null,
+    "ha_peer": null,
+    "ha_status": null,
+    "platform": "KVM",
+    "bundle": "collected",
+    "hardware": {
+     "cpu": 8,
+     "ram_gb": 16.0,
+     "disk_gb": null
+    },
+    "dimensions": {
+     "cpu": {
+      "score": 15,
+      "status": "critical",
+      "summary": "Average 95.0%, 95th percentile 97%, peak 100.0%; at or above 90% in 40.0% of samples.",
+      "details": []
+     },
+     "memory": {
+      "score": 45,
+      "status": "critical",
+      "summary": "90.0% in use on average (peak 93.0%), 6.7 GB available; swap n/a% used.",
+      "details": []
+     },
+     "storage": {
+      "score": 45,
+      "status": "critical",
+      "summary": "Fullest key filesystem /store at 93%; at or above threshold: /store 93%.",
+      "details": []
+     },
+     "deployment": {
+      "score": 52,
+      "status": "critical",
+      "summary": "2 of 4 managed tunnels are failing to start (900 failures, last 2026-10-27T05:00).",
+      "details": []
+     },
+     "notifications": {
+      "score": 86,
+      "status": "healthy",
+      "summary": "1 open notification(s): 1 high.",
+      "details": []
+     },
+     "applications": {
+      "score": null,
+      "status": "n/a",
+      "summary": "No applications are assigned to this host.",
+      "details": []
+     },
+     "ha": {
+      "score": null,
+      "status": "n/a",
+      "summary": "High Availability is not configured for this host.",
+      "details": []
+     },
+     "license": {
+      "score": null,
+      "status": "unknown",
+      "summary": "No licence record is attributed to this host.",
+      "details": []
+     },
+     "services": {
+      "score": 30,
+      "status": "critical",
+      "summary": "Service issues: hostcontext (2 restart(s) observed); ecs-ec (no log activity found although the service is expected on this role).",
+      "details": []
+     }
+    },
+    "score": 42,
+    "status": "critical",
+    "weakest": "cpu",
+    "cpu_data": {
+     "measured": true,
+     "avg": 95,
+     "peak": 100,
+     "p95": 97,
+     "saturation_pct": 40.0,
+     "iowait_avg": null,
+     "steal_avg": null,
+     "cores": 8,
+     "samples": 500,
+     "source": "sar"
+    },
+    "memory_data": {
+     "measured": true,
+     "avg": 90,
+     "peak": 93,
+     "used_gb": 60.4,
+     "available_gb": 6.7,
+     "total_gb": 67.1,
+     "cache_pct": null,
+     "swap_pct": null,
+     "swap_out_peak": 0.0,
+     "pressure": false,
+     "samples": 500,
+     "source": "sar"
+    },
+    "storage_rows": [
+     {
+      "mount": "/store",
+      "size_gb": 1000.0,
+      "used_gb": 930.0,
+      "free_gb": 70.0,
+      "use_pct": 93,
+      "inode_pct": null,
+      "status": "critical",
+      "level": 2,
+      "key": true,
+      "trend": null,
+      "read_only_media": false
+     },
+     {
+      "mount": "/",
+      "size_gb": 50.0,
+      "used_gb": 10.0,
+      "free_gb": 40.0,
+      "use_pct": 20,
+      "inode_pct": null,
+      "status": "healthy",
+      "level": 0,
+      "key": true,
+      "trend": null,
+      "read_only_media": false
+     }
+    ],
+    "service_rows": [
+     {
+      "service": "hostcontext",
+      "expected": true,
+      "state": "running",
+      "status": "warning",
+      "last_seen": "2026-10-27T10:00:00+00:00",
+      "restarts": 2,
+      "restart_times": [
+       "2026-10-25T09:00:00+00:00",
+       "2026-10-25T10:00:00+00:00"
+      ],
+      "errors": 0,
+      "failures": 0,
+      "reason": "2 restart(s) observed"
+     },
+     {
+      "service": "ecs-ec",
+      "expected": true,
+      "state": "not_observed",
+      "status": "warning",
+      "last_seen": null,
+      "restarts": 0,
+      "restart_times": [],
+      "errors": 0,
+      "failures": 0,
+      "reason": "no log activity found although the service is expected on this role"
+     },
+     {
+      "service": "ecs-ep",
+      "expected": true,
+      "state": "running",
+      "status": "healthy",
+      "last_seen": "2026-10-27T10:00:00+00:00",
+      "restarts": 0,
+      "restart_times": [],
+      "errors": 0,
+      "failures": 0,
+      "reason": null
+     },
+     {
+      "service": "tomcat",
+      "expected": false,
+      "state": "not_observed",
+      "status": "n/a",
+      "last_seen": null,
+      "restarts": 0,
+      "restart_times": [],
+      "errors": 0,
+      "failures": 0,
+      "reason": null
+     },
+     {
+      "service": "postgres",
+      "expected": true,
+      "state": "not_observed",
+      "status": "healthy",
+      "last_seen": null,
+      "restarts": 0,
+      "restart_times": [],
+      "errors": 0,
+      "failures": 0,
+      "reason": null
+     },
+     {
+      "service": "hostservices",
+      "expected": true,
+      "state": "not_observed",
+      "status": "healthy",
+      "last_seen": null,
+      "restarts": 0,
+      "restart_times": [],
+      "errors": 0,
+      "failures": 0,
+      "reason": null
+     },
+     {
+      "service": "accumulator",
+      "expected": true,
+      "state": "not_observed",
+      "status": "healthy",
+      "last_seen": null,
+      "restarts": 0,
+      "restart_times": [],
+      "errors": 0,
+      "failures": 0,
+      "reason": null
+     },
+     {
+      "service": "ariel_proxy_server",
+      "expected": true,
+      "state": "not_observed",
+      "status": "healthy",
+      "last_seen": null,
+      "restarts": 0,
+      "restart_times": [],
+      "errors": 0,
+      "failures": 0,
+      "reason": null
+     }
+    ],
+    "deployment_data": {
+     "units": 4,
+     "failing": 2,
+     "failures": 900,
+     "first": "2026-10-27T01:00:00+00:00",
+     "last": "2026-10-27T05:00:00+00:00",
+     "restart_counter_max": 10,
+     "reasons": [
+      {
+       "reason": "Failed with result 'resources'",
+       "count": 900
+      }
+     ]
+    },
+    "license_data": {
+     "score": null,
+     "status": "unknown",
+     "summary": "No licence record is attributed to this host.",
+     "details": []
+    },
+    "log_findings": [
+     {
+      "category": "token",
+      "label": "Token Errors",
+      "count": 40,
+      "severity": "critical",
+      "dimension": "services",
+      "first": "2026-10-26T08:00:00+00:00",
+      "last": "2026-10-27T10:00:00+00:00",
+      "peak_day": {
+       "date": "2026-10-26",
+       "count": 40
+      },
+      "sample": "sample token message",
+      "samples": [
+       {
+        "message": "sample token message",
+        "count": 40
+       }
+      ],
+      "observation": "40 token errors on EP1 between 2026-10-26 and 2026-10-27; most frequent: \"sample token message\"."
+     },
+     {
+      "category": "hostcontext",
+      "label": "Hostcontext Errors",
+      "count": 30,
+      "severity": "medium",
+      "dimension": "services",
+      "first": "2026-10-25T09:00:00+00:00",
+      "last": "2026-10-27T10:00:00+00:00",
+      "peak_day": {
+       "date": "2026-10-25",
+       "count": 30
+      },
+      "sample": "sample hostcontext message",
+      "samples": [
+       {
+        "message": "sample hostcontext message",
+        "count": 30
+       }
+      ],
+      "observation": "30 hostcontext errors on EP1 between 2026-10-25 and 2026-10-27; most frequent: \"sample hostcontext message\"."
+     },
+     {
+      "category": "backlog",
+      "label": "EPS Backlog / Dropped Events",
+      "count": 12,
+      "severity": "medium",
+      "dimension": "services",
+      "first": "2026-10-26T12:00:00+00:00",
+      "last": "2026-10-27T10:00:00+00:00",
+      "peak_day": {
+       "date": "2026-10-26",
+       "count": 12
+      },
+      "sample": "sample backlog message",
+      "samples": [
+       {
+        "message": "sample backlog message",
+        "count": 12
+       }
+      ],
+      "observation": "12 eps backlog / dropped events on EP1 between 2026-10-26 and 2026-10-27; most frequent: \"sample backlog message\"."
+     }
+    ],
+    "log_categories": {
+     "token": {
+      "category": "token",
+      "label": "Token Errors",
+      "count": 40,
+      "severity": "critical",
+      "dimension": "services",
+      "first": "2026-10-26T08:00:00+00:00",
+      "last": "2026-10-27T10:00:00+00:00",
+      "peak_day": {
+       "date": "2026-10-26",
+       "count": 40
+      },
+      "sample": "sample token message",
+      "samples": [
+       {
+        "message": "sample token message",
+        "count": 40
+       }
+      ],
+      "observation": "40 token errors on EP1 between 2026-10-26 and 2026-10-27; most frequent: \"sample token message\"."
+     },
+     "hostcontext": {
+      "category": "hostcontext",
+      "label": "Hostcontext Errors",
+      "count": 30,
+      "severity": "medium",
+      "dimension": "services",
+      "first": "2026-10-25T09:00:00+00:00",
+      "last": "2026-10-27T10:00:00+00:00",
+      "peak_day": {
+       "date": "2026-10-25",
+       "count": 30
+      },
+      "sample": "sample hostcontext message",
+      "samples": [
+       {
+        "message": "sample hostcontext message",
+        "count": 30
+       }
+      ],
+      "observation": "30 hostcontext errors on EP1 between 2026-10-25 and 2026-10-27; most frequent: \"sample hostcontext message\"."
+     },
+     "backlog": {
+      "category": "backlog",
+      "label": "EPS Backlog / Dropped Events",
+      "count": 12,
+      "severity": "medium",
+      "dimension": "services",
+      "first": "2026-10-26T12:00:00+00:00",
+      "last": "2026-10-27T10:00:00+00:00",
+      "peak_day": {
+       "date": "2026-10-26",
+       "count": 12
+      },
+      "sample": "sample backlog message",
+      "samples": [
+       {
+        "message": "sample backlog message",
+        "count": 12
+       }
+      ],
+      "observation": "12 eps backlog / dropped events on EP1 between 2026-10-26 and 2026-10-27; most frequent: \"sample backlog message\"."
+     }
+    },
+    "log_window": {
+     "start": "2026-10-24T00:00:00+00:00",
+     "end": "2026-10-28T00:00:00+00:00"
+    },
+    "log_levels": {
+     "ERROR": 82
+    },
+    "eps": {
+     "average": 30000.0,
+     "peak": 45000.0,
+     "current": 41000.0,
+     "window": null,
+     "hours": null,
+     "source": "qradar.log EPMonitor (60s rate)"
+    },
+    "notifications": [
+     {
+      "id": 1,
+      "severity": "high",
+      "message": "Disk usage",
+      "count": 2,
+      "last_seen": null
+     }
+    ],
+    "applications": [],
+    "sizing": {
+     "cpu": {
+      "status": "below_recommendation",
+      "actual": 8,
+      "min": 8,
+      "rec": 24,
+      "detail": "x"
+     },
+     "ram": {
+      "status": "below_minimum",
+      "actual": 16,
+      "min": 24,
+      "rec": 128,
+      "detail": "x"
+     },
+     "storage": {
+      "status": "unknown"
+     },
+     "status": "below_minimum",
+     "tier": "x"
+    },
+    "ibm_version": "7.5",
+    "os_events": {},
+    "cpu_peak_ts": null,
+    "data_sources": {
+     "performance": true,
+     "logs": true,
+     "log_files": [
+      "qradar.log"
+     ]
+    },
+    "correlations": [
+     {
+      "severity": "high",
+      "conclusion": "Likely undersized Event Processor causing sustained resource contention.",
+      "evidence": "CPU 95% average / 97% p95; memory 90%; peak EPS 45,000; IBM sizing below recommendation (CPU 8 vs IBM 24; RAM 16 GB vs IBM 128 GB)."
+     },
+     {
+      "severity": "high",
+      "conclusion": "Event backlog is consistent with resource exhaustion on this host.",
+      "evidence": "12 backlog/dropped-event entries alongside CPU 95% average / 97% p95, memory 90%, peak EPS 45,000."
+     },
+     {
+      "severity": "high",
+      "conclusion": "Token authentication failures are the likely cause of the hostcontext errors on this host.",
+      "evidence": "40 token errors and 30 hostcontext errors."
+     }
+    ],
+    "recommendations": [
+     {
+      "host": "EP1",
+      "issue": "Token Errors",
+      "recommendation": "Investigate the token errors on EP1; start with: \"sample token message\".",
+      "reason": "40 token errors on EP1 between 2026-10-26 and 2026-10-27; most frequent: \"sample token message\".",
+      "severity": "critical",
+      "dimension": "services"
+     },
+     {
+      "host": "EP1",
+      "issue": "High CPU utilisation",
+      "recommendation": "Increase CPU allocation from 8 to at least 24 cores (IBM QRadar 7.5 suggested size).",
+      "reason": "95th percentile CPU = 97% and the allocation is below the IBM recommendation.",
+      "severity": "high",
+      "dimension": "cpu"
+     },
+     {
+      "host": "EP1",
+      "issue": "Memory pressure",
+      "recommendation": "Increase memory from 16 GB to at least 128 GB and reserve it in the hypervisor.",
+      "reason": "Memory averages 90%; allocation is below the IBM recommendation.",
+      "severity": "high",
+      "dimension": "memory"
+     },
+     {
+      "host": "EP1",
+      "issue": "Disk usage high on /store",
+      "recommendation": "Free or extend /store (currently 93% used, 70 GB free of 1000 GB); review retention and cleanup jobs.",
+      "reason": "/store is 93% full.",
+      "severity": "high",
+      "dimension": "storage"
+     },
+     {
+      "host": "EP1",
+      "issue": "Managed tunnels failing",
+      "recommendation": "Restore the managed tunnels on EP1: check the tunnel_manager/managed-tunnel units, SSH reachability and the 'resources' failure cause.",
+      "reason": "2 of 4 tunnels failing (900 failures).",
+      "severity": "high",
+      "dimension": "deployment"
+     },
+     {
+      "host": "EP1",
+      "issue": "Service hostcontext restarted",
+      "recommendation": "Review why hostcontext restarted on EP1 (log around 2026-10-25T10:00).",
+      "reason": "2 restart(s) observed",
+      "severity": "medium",
+      "dimension": "services"
+     }
+    ],
+    "timeline": [
+     {
+      "ts": "2026-10-25T09:00:00+00:00",
+      "event": "hostcontext restarted",
+      "severity": "medium",
+      "kind": "service"
+     },
+     {
+      "ts": "2026-10-25T09:00:00+00:00",
+      "event": "First hostcontext errors (30 in total)",
+      "severity": "medium",
+      "kind": "log"
+     },
+     {
+      "ts": "2026-10-25T10:00:00+00:00",
+      "event": "hostcontext restarted",
+      "severity": "medium",
+      "kind": "service"
+     },
+     {
+      "ts": "2026-10-26T08:00:00+00:00",
+      "event": "First token errors (40 in total)",
+      "severity": "critical",
+      "kind": "log"
+     },
+     {
+      "ts": "2026-10-26T12:00:00+00:00",
+      "event": "First eps backlog / dropped events (12 in total)",
+      "severity": "medium",
+      "kind": "log"
+     },
+     {
+      "ts": "2026-10-27T01:00:00+00:00",
+      "event": "Managed tunnels began failing (2 of 4)",
+      "severity": "high",
+      "kind": "deployment"
+     }
+    ],
+    "critical_findings": [
+     {
+      "title": "Token Errors",
+      "detail": "40 token errors on EP1 between 2026-10-26 and 2026-10-27; most frequent: \"sample token message\".",
+      "dimension": "services"
+     },
+     {
+      "title": "CPU critical",
+      "detail": "Average 95.0%, 95th percentile 97%, peak 100.0%; at or above 90% in 40.0% of samples.",
+      "dimension": "cpu"
+     },
+     {
+      "title": "Memory critical",
+      "detail": "90.0% in use on average (peak 93.0%), 6.7 GB available; swap n/a% used.",
+      "dimension": "memory"
+     },
+     {
+      "title": "Storage critical",
+      "detail": "Fullest key filesystem /store at 93%; at or above threshold: /store 93%.",
+      "dimension": "storage"
+     }
+    ],
+    "warnings": [
+     {
+      "title": "Hostcontext Errors",
+      "detail": "30 hostcontext errors on EP1 between 2026-10-25 and 2026-10-27; most frequent: \"sample hostcontext message\".",
+      "dimension": "services"
+     },
+     {
+      "title": "EPS Backlog / Dropped Events",
+      "detail": "12 eps backlog / dropped events on EP1 between 2026-10-26 and 2026-10-27; most frequent: \"sample backlog message\".",
+      "dimension": "services"
+     },
+     {
+      "title": "Deployment needs attention",
+      "detail": "2 of 4 managed tunnels are failing to start (900 failures, last 2026-10-27T05:00).",
+      "dimension": "deployment"
+     }
+    ],
+    "reasons": [
+     "Token Errors: 40 token errors on EP1 between 2026-10-26 and 2026-10-27; most frequent: \"sample token message\".",
+     "CPU critical: Average 95.0%, 95th percentile 97%, peak 100.0%; at or above 90% in 40.0% of samples.",
+     "Memory critical: 90.0% in use on average (peak 93.0%), 6.7 GB available; swap n/a% used."
+    ]
+   },
+   {
+    "hostname": "EC1",
+    "ip": "10.0.0.3",
+    "role": "EC",
+    "role_name": "Event Collector",
+    "host_id": 103,
+    "managed_host_id": 3,
+    "version": "7.5.0",
+    "appliance_type": null,
+    "components": [],
+    "console": false,
+    "ha_role": null,
+    "ha_peer": null,
+    "ha_status": null,
+    "platform": null,
+    "bundle": "not_collected",
+    "hardware": {
+     "cpu": 16,
+     "ram_gb": 64.0,
+     "disk_gb": null
+    },
+    "dimensions": {
+     "cpu": {
+      "score": null,
+      "status": "unknown",
+      "summary": "CPU was not measured for this host (no sar/dstat data in the bundle).",
+      "details": []
+     },
+     "memory": {
+      "score": null,
+      "status": "unknown",
+      "summary": "Memory was not measured for this host (no sar/dstat/free data in the bundle).",
+      "details": []
+     },
+     "storage": {
+      "score": null,
+      "status": "unknown",
+      "summary": "No filesystem data (df / diskUsage) was collected for this host.",
+      "details": []
+     },
+     "deployment": {
+      "score": 100,
+      "status": "healthy",
+      "summary": "Managed host is active; no tunnel, routing or deployment errors found.",
+      "details": []
+     },
+     "notifications": {
+      "score": 100,
+      "status": "healthy",
+      "summary": "No open notifications reference this host.",
+      "details": []
+     },
+     "applications": {
+      "score": null,
+      "status": "n/a",
+      "summary": "No applications are assigned to this host.",
+      "details": []
+     },
+     "ha": {
+      "score": null,
+      "status": "n/a",
+      "summary": "High Availability is not configured for this host.",
+      "details": []
+     },
+     "license": {
+      "score": null,
+      "status": "unknown",
+      "summary": "No licence record is attributed to this host.",
+      "details": []
+     },
+     "services": {
+      "score": null,
+      "status": "unknown",
+      "summary": "No service logs were collected for this host.",
+      "details": []
+     }
+    },
+    "score": null,
+    "status": "unknown",
+    "weakest": "deployment",
+    "cpu_data": {
+     "measured": false,
+     "cores": 16
+    },
+    "memory_data": {
+     "measured": false
+    },
+    "storage_rows": [],
+    "service_rows": [],
+    "deployment_data": {
+     "units": 0,
+     "failing": 0,
+     "failures": 0
+    },
+    "license_data": {
+     "score": null,
+     "status": "unknown",
+     "summary": "No licence record is attributed to this host.",
+     "details": []
+    },
+    "log_findings": [],
+    "log_categories": {},
+    "log_window": null,
+    "log_levels": null,
+    "eps": null,
+    "notifications": [],
+    "applications": [],
+    "sizing": null,
+    "ibm_version": "7.5",
+    "os_events": {},
+    "cpu_peak_ts": null,
+    "data_sources": {
+     "performance": false,
+     "logs": false,
+     "log_files": []
+    },
+    "correlations": [],
+    "recommendations": [],
+    "timeline": [],
+    "critical_findings": [],
+    "warnings": [],
+    "reasons": []
+   },
+   {
+    "hostname": "APPHOST1",
+    "ip": "10.0.0.4",
+    "role": "App Host",
+    "role_name": "App Host",
+    "host_id": 104,
+    "managed_host_id": 4,
+    "version": "7.5.0",
+    "appliance_type": null,
+    "components": [],
+    "console": false,
+    "ha_role": null,
+    "ha_peer": null,
+    "ha_status": null,
+    "platform": null,
+    "bundle": "not_collected",
+    "hardware": {
+     "cpu": 16,
+     "ram_gb": 64.0,
+     "disk_gb": null
+    },
+    "dimensions": {
+     "cpu": {
+      "score": null,
+      "status": "unknown",
+      "summary": "CPU was not measured for this host (no sar/dstat data in the bundle).",
+      "details": []
+     },
+     "memory": {
+      "score": null,
+      "status": "unknown",
+      "summary": "Memory was not measured for this host (no sar/dstat/free data in the bundle).",
+      "details": []
+     },
+     "storage": {
+      "score": null,
+      "status": "unknown",
+      "summary": "No filesystem data (df / diskUsage) was collected for this host.",
+      "details": []
+     },
+     "deployment": {
+      "score": 100,
+      "status": "healthy",
+      "summary": "Managed host is active; no tunnel, routing or deployment errors found.",
+      "details": []
+     },
+     "notifications": {
+      "score": 100,
+      "status": "healthy",
+      "summary": "No open notifications reference this host.",
+      "details": []
+     },
+     "applications": {
+      "score": null,
+      "status": "unknown",
+      "summary": "This is an App Host but the bundle does not attribute any application instance to it.",
+      "details": []
+     },
+     "ha": {
+      "score": null,
+      "status": "n/a",
+      "summary": "High Availability is not configured for this host.",
+      "details": []
+     },
+     "license": {
+      "score": null,
+      "status": "unknown",
+      "summary": "No licence record is attributed to this host.",
+      "details": []
+     },
+     "services": {
+      "score": null,
+      "status": "unknown",
+      "summary": "No service logs were collected for this host.",
+      "details": []
+     }
+    },
+    "score": null,
+    "status": "unknown",
+    "weakest": "deployment",
+    "cpu_data": {
+     "measured": false,
+     "cores": 16
+    },
+    "memory_data": {
+     "measured": false
+    },
+    "storage_rows": [],
+    "service_rows": [],
+    "deployment_data": {
+     "units": 0,
+     "failing": 0,
+     "failures": 0
+    },
+    "license_data": {
+     "score": null,
+     "status": "unknown",
+     "summary": "No licence record is attributed to this host.",
+     "details": []
+    },
+    "log_findings": [],
+    "log_categories": {},
+    "log_window": null,
+    "log_levels": null,
+    "eps": null,
+    "notifications": [],
+    "applications": [],
+    "sizing": null,
+    "ibm_version": "7.5",
+    "os_events": {},
+    "cpu_peak_ts": null,
+    "data_sources": {
+     "performance": false,
+     "logs": false,
+     "log_files": []
+    },
+    "correlations": [],
+    "recommendations": [],
+    "timeline": [],
+    "critical_findings": [],
+    "warnings": [],
+    "reasons": []
+   }
+  ],
+  "summary": {
+   "total": 4,
+   "healthy": 1,
+   "warning": 0,
+   "critical": 1,
+   "unknown": 2,
+   "collected": 2,
+   "average_score": 70,
+   "lowest_score": 42,
+   "top_problematic": [
+    {
+     "hostname": "EP1",
+     "role": "Event Processor",
+     "score": 42,
+     "status": "critical",
+     "critical_findings": 4,
+     "warnings": 3,
+     "reasons": [
+      "Token Errors: 40 token errors on EP1 between 2026-10-26 and 2026-10-27; most frequent: \"sample token message\".",
+      "CPU critical: Average 95.0%, 95th percentile 97%, peak 100.0%; at or above 90% in 40.0% of samples."
+     ]
+    }
+   ]
+  },
+  "correlations": [
+   {
+    "host": "EP1",
+    "severity": "high",
+    "conclusion": "Likely undersized Event Processor causing sustained resource contention.",
+    "evidence": "CPU 95% average / 97% p95; memory 90%; peak EPS 45,000; IBM sizing below recommendation (CPU 8 vs IBM 24; RAM 16 GB vs IBM 128 GB)."
+   },
+   {
+    "host": "EP1",
+    "severity": "high",
+    "conclusion": "Event backlog is consistent with resource exhaustion on this host.",
+    "evidence": "12 backlog/dropped-event entries alongside CPU 95% average / 97% p95, memory 90%, peak EPS 45,000."
+   },
+   {
+    "host": "EP1",
+    "severity": "high",
+    "conclusion": "Token authentication failures are the likely cause of the hostcontext errors on this host.",
+    "evidence": "40 token errors and 30 hostcontext errors."
+   }
+  ],
+  "dimensions": [
+   {
+    "key": "cpu",
+    "label": "CPU",
+    "weight": 0.16
+   },
+   {
+    "key": "memory",
+    "label": "Memory",
+    "weight": 0.14
+   },
+   {
+    "key": "storage",
+    "label": "Storage",
+    "weight": 0.16
+   },
+   {
+    "key": "deployment",
+    "label": "Deployment",
+    "weight": 0.14
+   },
+   {
+    "key": "notifications",
+    "label": "Notifications",
+    "weight": 0.08
+   },
+   {
+    "key": "applications",
+    "label": "Applications",
+    "weight": 0.06
+   },
+   {
+    "key": "ha",
+    "label": "High Availability",
+    "weight": 0.08
+   },
+   {
+    "key": "license",
+    "label": "License",
+    "weight": 0.06
+   },
+   {
+    "key": "services",
+    "label": "Services",
+    "weight": 0.12
+   }
+  ],
+  "notes": [
+   "No logs or performance data were collected from EC1, APPHOST1; those hosts are assessed on deployment, notification, licence and sizing evidence only. Include each managed host's get_logs archive to assess it fully."
+  ]
+ }
+}

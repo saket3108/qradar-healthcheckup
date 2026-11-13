@@ -119,6 +119,7 @@ class ReportConfigIn(BaseModel):
     next_steps: list[str] | None = None
     classification: str | None = Field(default=None, max_length=64)
     comments: dict[str, str] | None = None
+    full_log_source_inventory: bool | None = None
 
     @field_validator("sections")
     @classmethod
@@ -134,3 +135,12 @@ class ReportConfigIn(BaseModel):
 
 class AssistantIn(BaseModel):
     message: str = Field(min_length=1, max_length=4000)
+
+
+class OffenseCountsIn(BaseModel):
+    """Offense counts read from the QRadar console / REST API (they are not part of a get_logs bundle)."""
+    total: int = Field(ge=0, le=100_000_000)
+    active: int = Field(ge=0, le=100_000_000)
+    inactive: int = Field(ge=0, le=100_000_000)
+    dormant: int | None = Field(default=None, ge=0, le=100_000_000)
+    note: str | None = Field(default=None, max_length=500)

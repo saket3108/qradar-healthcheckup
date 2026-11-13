@@ -11,16 +11,25 @@ SEV_ORDER = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
 
 def make_finding(code: str, *, source: str, observation: str, severity: str | None = None, source_ref: str | None = None,
                  evidence: Any = None, hosts: list[str] | None = None, title: str | None = None, category: str | None = None,
-                 root_cause: str = "") -> dict[str, Any]:
+                 root_cause: str = "", overrides: dict[str, Any] | None = None) -> dict[str, Any]:
+    """``overrides`` carries object-specific impact / recommendation text (e.g. from :mod:`app.analysis.storage_reco`) that replaces the KB template."""
     e = kb.BY_CODE[code]
     sev = severity or e.severity
     prio = {"critical": "P1", "high": "P2", "medium": "P3", "low": "P4", "info": "P4"}[sev]
     if SEV_ORDER[sev] <= SEV_ORDER.get(e.severity, 2):
         prio = min(prio, e.priority) if e.priority and prio else prio
-    return {"code": code, "category": category or e.category, "source": source, "source_ref": source_ref, "severity": sev, "priority": prio,
-            "title": title or e.title, "observation": observation, "description": e.description, "root_cause": root_cause or "",
-            "impact": e.impact, "business_impact": e.business_impact, "risk": e.risk, "recommendation": list(e.recommendation),
-            "best_practice": e.best_practice, "evidence": evidence, "hosts": hosts or [], "status": "open"}
+    f = {"code": code, "category": category or e.category, "source": source, "source_ref": source_ref, "severity": sev, "priority": prio,
+         "title": title or e.title, "observation": observation, "description": e.description, "root_cause": root_cause or "",
+         "impact": e.impact, "business_impact": e.business_impact, "risk": e.risk, "recommendation": list(e.recommendation),
+         "best_practice": e.best_practice, "evidence": evidence, "hosts": hosts or [], "status": "open"}
+    if overrides:
+        f.update({k: v for k, v in overrides.items() if k in ("impact", "business_impact", "risk", "recommendation", "best_practice", "root_cause", "description") and v})
+    return f
+
+
+def _mount_of(f: dict[str, Any]) -> str | None:
+    """Filesystem a DISK_CAPACITY finding is about (None when it names none)."""
+    return f.get("_mount")
 
 
 def build_findings(a: dict[str, Any]) -> list[dict[str, Any]]:
@@ -32,11 +41,13 @@ def build_findings(a: dict[str, Any]) -> list[dict[str, Any]]:
     for n in notif.get("items", []):
         if n["status"] in ("closed", "resolved", "dismissed"):
             continue
-        key = (n.get("kb_code") or "GENERIC_CRITICAL", n["effective_severity"])
+        key = (n.get("kb_code") or "GENERIC_CRITICAL", n["effective_severity"], n.get("affected_object") if n.get("reco_details") is not None else "")
         grouped.setdefault(key, []).append(n)
-    for (code, sev), items in grouped.items():
-        if sev == "info":
-            continue        # informational / cleared notifications are analysed and reported, but are not findings
+    for (code, sev, _obj), items in grouped.items():
+        # informational / cleared notifications are analysed and reported, but are not findings - except mounted media, which is
+        # reported as an explicit Informational finding so the report shows it was evaluated and why no action is needed
+        if sev == "info" and not any(i.get("reco_details") is not None for i in items):
+            continue
         if code == "GENERIC_CRITICAL" and sev == "low":
             continue
         first = items[0]
@@ -48,17 +59,34 @@ def build_findings(a: dict[str, Any]) -> list[dict[str, Any]]:
             obs = first["message"][:300] + (f" (raised {occ} times)" if occ > 1 else "")
         else:
             obs = f"{len(items)} distinct notifications ({occ} occurrences), e.g. \"{first['message'][:200]}\""
-        out.append(make_finding(code, source="notification", severity=sev if sev in SEV_ORDER else None, source_ref=first["id"], observation=obs,
-                                evidence=[{"id": i["id"], "message": i["message"][:300], "timestamp": i.get("timestamp"), "host": i.get("host")} for i in items[:10]],
-                                hosts=hosts, category=cat if cat in ("deployment", "performance", "licensing", "logsources", "applications", "wincollect", "notifications") else "notifications",
-                                root_cause=first.get("root_cause", "")))
+        evidence: Any = [{"id": i["id"], "message": i["message"][:300], "timestamp": i.get("timestamp"), "host": i.get("host")} for i in items[:10]]
+        title, overrides = None, None
+        if first.get("reco_details") is not None:
+            # evidence-driven storage notification: this finding is about ONE affected object and carries that object's own text
+            if len(items) == 1:
+                obs = first.get("observation") or obs
+                obs = f"{obs} QRadar notification: \"{first['message'][:160]}\"" + (f" (raised {occ} times)" if occ > 1 else "")
+            title = f"{kb.BY_CODE[code].title}: {first.get('affected_object') or 'filesystem not identified'}"
+            overrides = {k: first.get(k) for k in ("impact", "business_impact", "risk", "recommendation", "best_practice")}
+            overrides["description"] = first.get("finding_description")
+            evidence.insert(0, {"assessment": {"observed": first.get("observed"), "evidence": first.get("evidence"), "confidence": first.get("confidence"),
+                                                "impact_level": first.get("impact_level"), "recommendations": first.get("reco_details"),
+                                                "rejected": first.get("rejected_recommendations")}})
+        f = make_finding(code, source="notification", severity=sev if sev in SEV_ORDER else None, source_ref=first["id"], observation=obs,
+                         evidence=evidence, hosts=hosts, title=title, overrides=overrides,
+                         category=cat if cat in ("deployment", "performance", "licensing", "logsources", "applications", "wincollect", "notifications") else "notifications",
+                         root_cause=first.get("root_cause", ""))
+        if first.get("reco_details") is not None:
+            f["_mount"] = ",".join(sorted((first.get("affected") or {}).get("filesystem", "").split(", "))) or None
+            if first.get("priority") == "P4":
+                f["priority"] = "P4"
+        out.append(f)
 
     # ---- deployment ---------------------------------------------------------
     for c in a.get("deployment_checks", []):
         if c["status"] == "PASS":
             continue
-        code = {"connectivity": "DEPLOY_CONNECTIVITY", "ha": "HA_NOT_CONFIGURED" if "No High Availability" in c["detail"] else "HA_FAILOVER",
-                "version": "VERSION_MISMATCH"}.get(c["id"], "DEPLOY_CONFIG")
+        code = {"connectivity": "DEPLOY_CONNECTIVITY", "ha": _ha_code(c), "version": "VERSION_MISMATCH"}.get(c["id"], "DEPLOY_CONFIG")
         if c["id"] == "xml" and c["status"] == "WARNING":
             code = "DEPLOY_CONFIG"
         sev = "critical" if c["status"] == "CRITICAL" else "medium"
@@ -73,11 +101,22 @@ def build_findings(a: dict[str, Any]) -> list[dict[str, Any]]:
 
     # ---- performance ---------------------------------------------------------
     for p in a.get("performance_assessments", []):
-        if p["severity"] in ("ok", "info") or not p.get("code"):
+        evaluated_media = p["severity"] == "info" and p.get("reco_details") is not None and p.get("mount")
+        if (p["severity"] in ("ok", "info") and not evaluated_media) or not (p.get("code") or evaluated_media):
             continue
-        out.append(make_finding(p["code"], source="performance", source_ref=p["key"], severity=p["severity"],
-                                observation=f"[{p['host']}] {p['finding']}", hosts=[p["host"]], title=f"{p['label']} on {p['host']}",
-                                root_cause=p["root_cause"], category="performance", evidence={"value": p["value"], "unit": p["unit"], "threshold": p["threshold"]}))
+        p = {**p, "code": p.get("code") or "DISK_CAPACITY"}
+        ev: dict[str, Any] = {"value": p["value"], "unit": p["unit"], "threshold": p["threshold"]}
+        overrides = None
+        if p.get("reco_details") is not None:
+            ev.update({k: v for k, v in (p.get("evidence") or {}).items() if k in ("observed", "evidence", "rejected")})
+            ev.update(confidence=p.get("confidence"), impact_level=p.get("impact_level"), recommendations=p["reco_details"])
+            overrides = {k: p.get(k) for k in ("impact", "business_impact", "risk", "recommendation", "best_practice", "description")}
+        f = make_finding(p["code"], source="performance", source_ref=p["key"], severity=p["severity"],
+                         observation=f"[{p['host']}] {p['finding']}", hosts=[p["host"]], title=f"{p['label']} on {p['host']}",
+                         root_cause=p["root_cause"], category="performance", evidence=ev, overrides=overrides)
+        if p.get("mount"):
+            f["_mount"] = p["mount"]
+        out.append(f)
 
     # ---- licensing -----------------------------------------------------------
     lic = a.get("licensing") or {}
@@ -88,35 +127,37 @@ def build_findings(a: dict[str, Any]) -> list[dict[str, Any]]:
         code = "LIC_EPS_EXCEEDED" if m["name"] == "EPS" and pct >= 100 else "LIC_FPM_EXCEEDED" if m["name"] == "FPM" and pct >= 100 else "LIC_NEAR_LIMIT"
         sev = {"critical": "critical", "high": "high", "medium": "medium"}[m["risk"]]
         fc = (m.get("forecast") or [{}])[-1]
-        obs = f"{m['name']}: licensed {m['licensed']:.0f}, current {m['current'] or 0:.0f}, peak {m['peak'] or 0:.0f} ({pct:.0f}% of licence)."
+        if not m.get("licensed") or m.get("current") is None:
+            continue                           # a usage finding needs a validated licensed value and a measured current value
+        obs = f"{m['name']}: licensed {m['licensed']:.0f}, current {m['current']:.0f}" + (f", peak {m['peak']:.0f}" if m.get("peak") is not None else "") + f" ({pct:.0f}% of licence)."
         if fc.get("pct"):
             obs += f" 12-month forecast {fc['pct']:.0f}%."
         out.append(make_finding(code, source="licensing", source_ref=m["name"], severity=sev, observation=obs, category="licensing",
                                 title=f"{m['name']} licence utilisation {pct:.0f}%"))
-    if lic.get("expiry_days") is not None and lic["expiry_days"] < 90:
+    if not lic.get("perpetual") and lic.get("expiry_days") is not None and lic["expiry_days"] < 90:
         out.append(make_finding("LIC_EXPIRING", source="licensing", source_ref="expiry", severity="critical" if lic["expiry_days"] < 0 else "high" if lic["expiry_days"] < 30 else "medium",
                                 observation=f"Licence expiry in {lic['expiry_days']} days ({lic['expiry']})." if lic["expiry_days"] >= 0 else f"Licence expired {-lic['expiry_days']} days ago.", category="licensing"))
 
     # ---- log sources ---------------------------------------------------------
     ls = a.get("logsources") or {}
     if ls.get("total"):
-        err = ls.get("error", 0)
-        if err:
-            pct = 100.0 * err / ls["total"]
-            out.append(make_finding("DSM_ERRORS", source="logsource", severity="high" if pct >= 5 or err >= 10 else "medium", category="logsources",
-                                    observation=f"{err} of {ls['total']} log sources ({pct:.1f}%) are in ERROR state.",
-                                    evidence=[p["name"] for p in ls["problematic"] if p["status"] == "error"][:15]))
-        if ls.get("silent_count"):
-            n = ls["silent_count"]
-            out.append(make_finding("LOGSOURCE_NO_EVENTS", source="logsource", severity="high" if n >= 20 else "medium", category="logsources",
-                                    observation=f"{n} enabled log source(s) have not sent events within 24 hours.",
-                                    evidence=[p["name"] for p in ls["problematic"] if any('No events' in r or 'never' in r for r in p['reasons'])][:15]))
-        if ls.get("unparsed_types"):
-            n = ls["unparsed_types"]
-            out.append(make_finding("PARSING_ERRORS", source="logsource", severity="medium" if n < 10 else "high", category="logsources",
-                                    observation=f"{n} log source(s) are typed as Unknown/Generic, indicating missing or incorrect DSM mapping."))
-        if ls.get("unknown", 0) / ls["total"] > 0.2:
-            out.append(make_finding("DSM_ERRORS", source="logsource", severity="low", category="logsources", title="Log source status not available",
+        total = ls["total"]
+        kind_code = {"no_events": "LOGSOURCE_NO_EVENTS", "disabled": "LOGSOURCE_DISABLED", "error": "DSM_ERRORS", "auth": "DSM_ERRORS",
+                     "parsing": "PARSING_ERRORS", "generic_dsm": "PARSING_ERRORS", "intermittent": "LOGSOURCE_NO_EVENTS", "high_eps": "LOGSOURCE_HIGH_EPS"}
+        for g in ls.get("groups", []):
+            code = kind_code.get(g["kind"])
+            if not code:
+                continue
+            out.append(make_finding(code, source="logsource", source_ref=g["key"], severity=g["severity"], category="logsources", title=g["title"],
+                                    observation=f"{g['title']} ({g['pct']:.1f}% of {total} log sources). Recommended action: {g['action']}.",
+                                    evidence=g["sources"][:15], root_cause=""))
+        up = (ls.get("unknown_protocols") or {}).get("count", 0)
+        if up:
+            out.append(make_finding("LOGSOURCE_PROTOCOL_UNKNOWN", source="logsource", source_ref="protocol", severity="low", category="logsources",
+                                    observation=f"{up} log source(s) have no protocol that could be resolved from the bundle metadata.",
+                                    evidence=[r["reason"] for r in ls["unknown_protocols"]["reasons"]]))
+        if ls.get("unknown", 0) / total > 0.2:
+            out.append(make_finding("DSM_ERRORS", source="logsource", source_ref="status-unavailable", severity="low", category="logsources", title="Log source status not available",
                                     observation=f"{ls['unknown']} log sources have no status information in the export."))
 
     # ---- wincollect ------------------------------------------------------------
@@ -158,7 +199,55 @@ def build_findings(a: dict[str, Any]) -> list[dict[str, Any]]:
         out.append(make_finding("AUTOUPDATE_PENDING", source="autoupdate", severity="low", category="deployment",
                                 observation=f"{au['pending_updates']} update(s) pending installation."))
 
+    # ---- IBM infrastructure sizing -----------------------------------------------------
+    sizing = a.get("sizing") or {}
+    code_of = {"cpu": "SIZING_CPU", "ram": "SIZING_MEMORY", "storage": "SIZING_STORAGE"}
+    for h in sizing.get("hosts", []):
+        for sf in h.get("findings", []):
+            row = h[sf["metric"]]
+            actual = f"{row['actual']} (IBM minimum {row['min']}, IBM suggested {row['rec']})" if row.get("actual") is not None else "not determined"
+            risk = {"critical": "Critical", "high": "High", "medium": "Medium", "low": "Low"}[sf["severity"]]
+            text = [sf["observation"]]
+            if sf.get("correlation"):
+                text.append(f"{sf['correlation']} {sf['evidence']}")
+            out.append(make_finding(
+                code_of[sf["metric"]], source="sizing", severity=sf["severity"], category="infrastructure", hosts=[str(h["hostname"])],
+                source_ref=f"{h['hostname']}:{sf['metric']}", observation=" ".join(text),
+                title=f"{kb.BY_CODE[code_of[sf['metric']]].title}: {h['hostname']}",
+                evidence={"current": actual, "ibm_version": sizing.get("version", {}).get("ibm_table"), "tier": h["tier"]["label"],
+                          "status": sf["status"], "measured": sf.get("measured")},
+                root_cause=sf.get("correlation") or "",
+                overrides={"impact": sf["impact"], "recommendation": sf["recommendation"], "risk": f"{risk} - {'confirmed by measured utilisation' if sf.get('correlation') else 'allocation is below IBM guidance'}.",
+                           "description": f"IBM QRadar {sizing.get('version', {}).get('ibm_table')} sizing guidance for a {h['role_name']} "
+                                          f"({h['tier']['label']}); see {sizing.get('source')}."}))
+
+    # ---- managed-host evidence (qradar.log / qradar.error categories, tunnels, services, backlog) -----------------------
+    for h in (a.get("hosts") or {}).get("hosts", []):
+        name = str(h["hostname"])
+        for lf in h.get("log_findings", []):
+            code = "HOST_EPS_BACKLOG" if lf["category"] == "backlog" else "HOST_LOG_ERRORS"
+            out.append(make_finding(code, source="host_logs", severity=lf["severity"], category=kb.BY_CODE[code].category, hosts=[name],
+                                    source_ref=f"{name}:log:{lf['category']}", observation=f"[{name}] {lf['observation']}",
+                                    title=f"{lf['label']} on {name}", evidence={"host": name, "category": lf["category"], "count": lf["count"], "first": lf.get("first"),
+                                                                              "last": lf.get("last"), "peak_day": lf.get("peak_day"), "samples": lf.get("samples")},
+                                    overrides={"recommendation": [f"Investigate the {lf['label'].lower()} on {name}; the most frequent message is: \"{lf['sample'][:160]}\"."]
+                                               + list(kb.BY_CODE[code].recommendation)}))
+        dep = h.get("deployment_data") or {}
+        if dep.get("failing"):
+            out.append(make_finding("HOST_TUNNEL_FAILURE", source="host_logs", severity="high", hosts=[name], source_ref=f"{name}:tunnels",
+                                    observation=f"[{name}] {dep['failing']} of {dep['units']} managed tunnels are failing to start ({dep['failures']:,} failures"
+                                                + (f" between {dep['first'][:16]} and {dep['last'][:16]}" if dep.get("first") and dep.get("last") else "") + ")."
+                                                + (f" Cause reported: {dep['reasons'][0]['reason']}." if dep.get("reasons") else ""),
+                                    title=f"Managed tunnels failing on {name}", evidence={"host": name, **{k: dep.get(k) for k in ("units", "failing", "failures", "first", "last", "reasons")}}))
+        for s in h.get("service_rows", []):
+            if s["status"] in ("critical", "warning") and s["expected"] and (s["failures"] or s["restarts"]):
+                out.append(make_finding("HOST_SERVICE_FAILURE", source="host_logs", severity="high" if s["status"] == "critical" else "medium", hosts=[name],
+                                        source_ref=f"{name}:service:{s['service']}", observation=f"[{name}] Service {s['service']}: {s['reason']}.",
+                                        title=f"Service {s['service']} unstable on {name}", evidence={"host": name, **{k: s[k] for k in ("service", "state", "restarts", "failures", "restart_times")}}))
+
     out = _merge_corroborated(out)
+    for f in out:
+        f.pop("_mount", None)
 
     # drop exact duplicates (same code + source_ref + observation)
     seen, uniq = set(), []
@@ -174,15 +263,17 @@ def build_findings(a: dict[str, Any]) -> list[dict[str, Any]]:
 def _merge_corroborated(findings: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """A QRadar notification that merely restates a finding discovered by direct analysis is folded into that
     finding as corroborating evidence instead of being listed (and scored) twice."""
-    direct: dict[str, dict[str, Any]] = {}
+    direct: dict[tuple[str, str | None], dict[str, Any]] = {}
     for f in findings:
         if f["source"] != "notification":
-            cur = direct.get(f["code"])
+            k = (f["code"], _mount_of(f))
+            cur = direct.get(k)
             if cur is None or SEV_ORDER[f["severity"]] < SEV_ORDER[cur["severity"]]:
-                direct[f["code"]] = f
+                direct[k] = f
     kept: list[dict[str, Any]] = []
     for f in findings:
-        target = direct.get(f["code"]) if f["source"] == "notification" else None
+        # a storage notification only corroborates a direct finding about the SAME filesystem
+        target = direct.get((f["code"], _mount_of(f))) if f["source"] == "notification" else None
         if target is None:
             kept.append(f)
             continue
@@ -209,9 +300,11 @@ def top_recommendations(findings: list[dict[str, Any]], n: int = 10) -> list[dic
     """Group findings by KB code, rank by severity then volume, return the top *n* actionable items."""
     groups: dict[str, dict[str, Any]] = {}
     for f in findings:
-        if f.get("status") in ("dismissed", "resolved"):
-            continue
-        g = groups.setdefault(f["code"], {"code": f["code"], "title": kb.BY_CODE[f["code"]].title, "category": f["category"], "severity": f["severity"],
+        if f.get("status") in ("dismissed", "resolved") or f["severity"] == "info":
+            continue            # informational findings need no action, so they never rank as a recommendation
+        # filesystem findings are per object: /store and /media/cdrom must never share one recommendation list
+        gkey = f"{f['code']}|{f['title']}" if f["code"] == "DISK_CAPACITY" else f["code"]
+        g = groups.setdefault(gkey, {"code": f["code"], "title": f["title"] if f["code"] == "DISK_CAPACITY" else kb.BY_CODE[f["code"]].title, "category": f["category"], "severity": f["severity"],
                                           "priority": f["priority"], "count": 0, "recommendation": f["recommendation"], "best_practice": f["best_practice"],
                                           "impact": f["impact"], "business_impact": f["business_impact"], "finding_ids": [], "observations": []})
         g["count"] += 1
@@ -225,6 +318,16 @@ def top_recommendations(findings: list[dict[str, Any]], n: int = 10) -> list[dic
         g["rank"] = i
         g["observations"] = g["observations"][:3]
     return ranked[:n]
+
+
+def _ha_code(c: dict[str, Any]) -> str:
+    """Knowledge-base entry for the HA deployment check (the check text itself is customer wording, see ha_summary)."""
+    d = c.get("detail") or ""
+    if c["status"] == "CRITICAL":
+        return "HA_FAILOVER"
+    if d.startswith("No High Availability") or "unprotected critical hosts" in d:
+        return "HA_NOT_CONFIGURED"
+    return "DEPLOY_CONFIG"
 
 
 def executive_summary(a: dict[str, Any], score: dict[str, Any], cats: dict[str, Any], findings: list[dict[str, Any]]) -> dict[str, Any]:
@@ -245,9 +348,43 @@ def executive_summary(a: dict[str, Any], score: dict[str, Any], cats: dict[str, 
           f"strongest areas are {', '.join(f'{c['label']} ({c['score']})' for c in strongest)}.")
     p3 = "Priority actions: " + "; ".join(f"{i + 1}) {t['title']}" for i, t in enumerate(top)) + "." if top else "No priority actions identified."
     bullets = []
+    topo = a.get("topology") or {}
+    rc = topo.get("role_counts") or {}
+    if rc:
+        names = (("Console", "Console", "Consoles"), ("EP", "Event Processor", "Event Processors"), ("EC", "Event Collector", "Event Collectors"),
+                 ("FP", "Flow Processor", "Flow Processors"), ("DN", "Data Node", "Data Nodes"), ("App Host", "App Host", "App Hosts"))
+        mix = ", ".join(f"{rc[k]} {one if rc[k] == 1 else many}" for k, one, many in names if rc.get(k))
+        ha = topo.get("ha") or {}
+        ha_txt = (f"High Availability configured ({len(ha['pairs'])} pair(s))" if ha.get("pairs") else
+                  "no High Availability configured" if ha.get("conclusion") == "not_configured" else "High Availability status not determined")
+        bullets.append(f"Deployment: {mix}; {ha_txt}.")
+    sz = (a.get("sizing") or {}).get("summary") or {}
+    if sz.get("hosts_assessed"):
+        bad = sz["below_recommendation"] + sz["below_minimum"]
+        if bad:
+            tail = (f", {sz['below_minimum']} of them below the IBM minimum" if sz["below_minimum"] else "")
+            link = " These sizing deficiencies may contribute to observed performance issues." if sz.get("correlations") or any(
+                f["category"] == "performance" and f["severity"] in ("critical", "high") for f in findings) else ""
+            bullets.append(f"Infrastructure Sizing Findings: {bad} host{' was' if bad == 1 else 's were'} identified as operating below IBM recommended resource allocations{tail}.{link}")
+        else:
+            bullets.append(f"Infrastructure Sizing Findings: all {sz['hosts_assessed']} assessed host(s) meet the IBM recommended CPU, memory and storage allocations "
+                           f"for QRadar {(a.get('sizing') or {}).get('version', {}).get('ibm_table')}.")
+    hs_sum = (a.get("hosts") or {}).get("summary") or {}
+    if hs_sum.get("total"):
+        parts = f"{hs_sum['total']} managed host(s): {hs_sum['healthy']} healthy, {hs_sum['warning']} warning, {hs_sum['critical']} critical"
+        if hs_sum.get("unknown"):
+            parts += f", {hs_sum['unknown']} not determined"
+        top = hs_sum.get("top_problematic") or []
+        tail = ""
+        if top:
+            t = top[0]
+            tail = f" Most affected: {t['hostname']} ({t['role']}, score {t['score']}) - " + "; ".join(r.split(":")[0] for r in t["reasons"]) + "."
+        bullets.append(f"Managed Host Health: {parts}.{tail}")
     ls = a.get("logsources") or {}
     if ls.get("total"):
-        bullets.append(f"{ls['total']} log sources analysed ({ls['error']} in error, {ls['silent_count']} silent) generating {ls['total_eps']:.0f} EPS in aggregate.")
+        hs = (ls.get("health_score") or {}).get("score")
+        bullets.append(f"{ls['total']} log sources analysed ({ls.get('critical', 0)} critical, {ls['silent_count']} not reporting, {ls['disabled']} disabled; "
+                       f"log source health {hs if hs is not None else 'n/a'}/100) generating {ls['total_eps']:.0f} EPS in aggregate.")
     wc = a.get("wincollect") or {}
     if wc.get("total"):
         bullets.append(f"{wc['total']} WinCollect agents ({wc['managed']} managed, {wc['standalone']} standalone, {wc['outdated']} outdated).")
@@ -255,6 +392,9 @@ def executive_summary(a: dict[str, Any], score: dict[str, Any], cats: dict[str, 
     if ap.get("total"):
         bullets.append(f"{ap['total']} applications ({ap['running']} running, {ap['error'] + ap['degraded'] + ap['stopped']} not healthy).")
     lic = a.get("licensing") or {}
-    if lic.get("eps", {}).get("consumption_pct") is not None:
-        bullets.append(f"EPS licence consumption at {lic['eps']['consumption_pct']:.0f}% of {lic['eps']['licensed']:.0f} EPS.")
+    eu = (lic.get("eps") or {}).get("usage") or {}
+    if eu.get("status") == "validated":
+        bullets.append(f"EPS licence consumption at {lic['eps']['consumption_pct']:.2f}% of {lic['eps']['licensed']:.0f} EPS ({eu.get('source') or 'measured rate'}).")
+    elif (lic.get("eps") or {}).get("licensed"):
+        bullets.append(f"EPS licensed: {lic['eps']['licensed']:.0f}; usage could not be validated ({eu.get('reason') or 'Usage Data Not Available'}).")
     return {"headline": f"Overall health {score['score']}/100 - {score['risk_level']} risk", "paragraphs": [p1, p2, p3], "highlights": bullets}

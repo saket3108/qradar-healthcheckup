@@ -57,6 +57,9 @@ class Settings(BaseSettings):
     llm_api_key: str | None = None
     llm_model: str = "gpt-4o-mini"
 
+    # --- exports ------------------------------------------------------------
+    export_retention_days: int = 0   # delete generated exports older than this many days at start-up; 0 = keep forever
+
     # --- node (pptxgenjs) ------------------------------------------------
     node_bin: str = "node"
 

@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AID, fx, json, mockApi, renderApp, signIn, signOut } from "@/test/harness";
@@ -148,7 +148,7 @@ describe("assessment layout", () => {
   it("shows live stage progress while processing", async () => {
     mockApi({ [`GET /api/assessments/${AID}`]: { ...fx.assessment, status: "processing", progress: 42, current_stage: "parse", stages: [{ name: "extract", label: "Extract archive", order: 1, status: "done", progress: 1, attempts: 1, message: null, warnings: [] }, { name: "parse", label: "Parse deployment", order: 2, status: "running", progress: 0.5, attempts: 1, message: null, warnings: [] }] } });
     open();
-    expect(await screen.findByText("Analysing your get_logs package")).toBeInTheDocument();
+    expect(await screen.findByText("AI-Powered QRadar Assessment")).toBeInTheDocument();
     expect(screen.getByText("Parse deployment")).toBeInTheDocument();
     expect(screen.getByText("42% complete")).toBeInTheDocument();
   });
@@ -212,7 +212,7 @@ describe("analysis tabs render real assessment data", () => {
     expect(await screen.findByText("Category health")).toBeInTheDocument();
     for (const c of ["Deployment", "Applications", "Performance", "Notifications", "Log Sources", "WinCollect", "Licensing"]) expect(screen.getAllByText(c).length).toBeGreaterThan(0);
     expect(screen.getByText("Top 10 recommendations")).toBeInTheDocument();
-    expect(screen.getByText(/critical findings/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/critical findings/i).length).toBeGreaterThan(0);
     await userEvent.click(screen.getByRole("button", { name: /Disk capacity threshold exceeded/ }));
     expect(await screen.findAllByText(/Recommendation/i)).not.toHaveLength(0);
   });
@@ -230,9 +230,28 @@ describe("analysis tabs render real assessment data", () => {
   it("deployment renders the topology, HA analysis and validation checks", async () => {
     mockApi(); open("deployment");
     expect(await screen.findByText("Deployment validation")).toBeInTheDocument();
-    expect(screen.getByText("High availability analysis")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "High Availability Assessment" })).toBeInTheDocument();
+    expect(screen.getByTestId("ha-status")).toHaveTextContent("Not Configured");
+    expect(screen.getByText("No protected hosts detected.")).toBeInTheDocument();
+    expect(screen.getByText("High risk")).toBeInTheDocument();
+    expect(screen.getByText(/Consider implementing High Availability/)).toBeInTheDocument();
     expect(await screen.findByText("Managed Host Connectivity")).toBeInTheDocument();
     expect(screen.getAllByText(/critical/i).length).toBeGreaterThan(0);
+  });
+
+  it("deployment shows the diagnostics panel and topology validation from deployment.xml evidence", async () => {
+    mockApi(); open("deployment");
+    const diag = await screen.findByRole("table", { name: "Deployment diagnostics" });
+    const row = (host: string) => within(diag).getAllByRole("row").find((r) => r.querySelector("td")?.firstChild?.textContent === host)!;
+    expect(within(row("qr-ec01")).getByText("qr-ep01")).toBeInTheDocument();            // EC parent is the EP, not the Console
+    expect(within(row("qr-ep01")).getByText("qr-console01")).toBeInTheDocument();
+    expect(within(row("qr-console01")).getByText("Root")).toBeInTheDocument();
+    expect(within(row("qr-ec01")).getByText("100%")).toBeInTheDocument();
+    const val = screen.getByRole("list", { name: "Topology validation" });
+    expect(within(val).getByText("EC child of EP")).toBeInTheDocument();
+    expect(within(val).getByText("EP child of Console")).toBeInTheDocument();
+    expect(within(val).queryByText("EC child of Console")).toBeNull();
+    expect(within(screen.getByRole("list", { name: "Topology integrity" })).getByText(/No circular references/)).toBeInTheDocument();
   });
 
   it("notifications support filtering and editable comments", async () => {
@@ -283,11 +302,12 @@ describe("analysis tabs render real assessment data", () => {
     expect(screen.getAllByText(first).length).toBeGreaterThan(0);
   });
 
-  it("performance renders CPU, memory, disk, network and SAR views with AI assessment", async () => {
+  it("performance renders CPU, memory, disk, network, load and diagnostics views with AI assessment", async () => {
     mockApi(); open("performance");
     expect(await screen.findByText("CPU utilisation trend")).toBeInTheDocument();
     expect(screen.getByText("Performance AI assessment")).toBeInTheDocument();
-    for (const t of ["Memory", "Disk", "Network", "SAR metrics", "CPU"]) await userEvent.click(screen.getByRole("tab", { name: t }));
+    expect(screen.getByText("Top 10 CPU processes")).toBeInTheDocument();
+    for (const t of ["Memory", "Disk", "Network", "Load & services", "Diagnostics", "CPU"]) await userEvent.click(screen.getByRole("tab", { name: t }));
     await userEvent.click(screen.getByRole("tab", { name: "All metrics" }));
     await userEvent.click(screen.getByRole("tab", { name: "Issues" }));
   });

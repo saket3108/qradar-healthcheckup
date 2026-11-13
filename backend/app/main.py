@@ -37,6 +37,13 @@ async def lifespan(app: FastAPI):
     if s.database_url.startswith("sqlite"):
         init_db()
     bootstrap_admin()
+    if s.export_retention_days > 0:
+        from app.reports.export import purge_expired_exports
+
+        with session_scope() as db:
+            n = purge_expired_exports(db)
+        if n:
+            log.info("Removed %d export(s) older than %d days", n, s.export_retention_days)
     from app.pipeline import dispatch
     from app.pipeline.runner import recover_stale_jobs
 

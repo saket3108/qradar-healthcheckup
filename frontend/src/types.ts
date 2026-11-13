@@ -23,26 +23,107 @@ export interface ArchiveDiagnostics {
   nested_archives?: string[]; indicators?: Record<string, string[]>; largest_files?: { path: string; size: number }[]; sample_files?: string[]; guidance?: string[]
 }
 
-export interface Environment { version: string | null; fix_pack: string | null; build: string | null; deployment_type: string | null; install_type: string | null; platform: string | null; manufacturer: string | null; software_hardware: string | null; hosts: number; console: string | null; source_files?: number; supported_line?: boolean }
+export type ValidationStatus = "validated" | "unvalidated" | "unavailable"
+export interface ValidatedField {
+  key: string; label: string; value: string | number | null; display: string; source: string | null; record: string | null; confidence: number
+  status: ValidationStatus; reason: string | null; detail: Record<string, unknown>
+}
+export interface HostValidation {
+  detected: number; console: number; app_hosts: number; managed: number | null; result: "PASS" | "WARN" | "FAIL"; reasons: string[]; corrections: string[]
+  sources: { source: string; hosts: number; consoles: string[]; partial?: boolean }[]; confidence: number
+  console_hostname: string | null; console_ip: string | null; console_id: string | null; excluded: string[]
+}
+export interface AuditRow { key: string; label: string; ok: boolean; display: string; confidence: number; source: string | null; reason: string | null }
+export interface OverviewValidation { fields: Record<string, ValidatedField>; hosts: HostValidation; audit: AuditRow[]; all_validated: boolean; rule: string }
+export interface Environment {
+  version: string | null; fix_pack: string | null; build: string | null; os?: string | null; deployment_type: string | null; install_type: string | null; platform: string | null
+  hosts: number | null; console: string | null; console_count?: number | null; managed_hosts?: number | null; app_hosts?: number | null; detected_hosts?: number | null
+  source_files?: number; supported_line?: boolean
+  version_source?: string | null; version_consistent?: boolean | null; version_candidates?: { version: string; source: string; host: string | null }[]
+  validation?: OverviewValidation
+}
 
 export interface TopoNode {
   id: string; hostname: string; ip: string | null; role: string; status_raw: string | null; version: string | null; components: string[]
   ha_role: string | null; ha_peer: string | null; ha_status: string | null; eps: number | null; fpm: number | null; token: boolean | null
   cpu_cores: number | null; memory_bytes: number | null; disk_bytes: number | null; last_seen: string | null; perf_key?: string | null; os: string | null
   notifications: number; status: "healthy" | "warning" | "critical" | "unknown" | string; health: number
+  role_confidence?: number; role_sources?: string[]; conflicts?: string[]; capabilities?: string[]
+  evidence?: { source: string; role: string | null; weight: number; detail: string }[]
+  parent?: string | null; parents?: string[]; children?: string[]; upstream?: string[]; downstream?: string[]; level?: number | null; linked?: boolean
 }
+export interface TopoEdge {
+  source: string; target: string; kind: "hierarchy" | "ha" | string; label?: string | null; count?: number; id?: string
+  relationship?: string; relationships?: string[]; evidence_source?: string; evidence?: string[]; confidence?: number; confidence_pct?: number; ok?: boolean
+}
+export interface HierarchyDiagnostic {
+  id: string; host_id?: string | null; managed_host_id: string; hostname: string | null; ip: string | null; role: string; level: number | null; state: "root" | "linked" | "unlinked"
+  parent: string | null; parent_id: string | null; children: (string | null)[]; children_ids: string[]; upstream: (string | null)[]; downstream: (string | null)[]
+  source: string; confidence: number; deployment_references: string[]; internal_routing: string[]
+}
+export interface RelationshipCheck {
+  id: string; parent: string | null; child: string | null; parent_role: string | null; child_role: string; status: "valid" | "invalid" | "unlinked"
+  rule: string; detail: string; evidence: string | null; confidence: number
+}
+export interface IntegrityCheck { id: string; name: string; status: "PASS" | "WARNING" | "CRITICAL"; detail: string }
+export interface Hierarchy {
+  levels: Record<string, number>; roots: string[]; unlinked: string[]; diagnostics: HierarchyDiagnostic[]; relationship_checks: RelationshipCheck[]
+  rejected: { source: string; target: string; reason?: string }[]; internal_connections: number
+  unresolved_connections: { type: string; source_component: string; target_component: string; reason: string }[]
+  integrity: { status: "PASS" | "WARNING" | "CRITICAL"; passed: boolean; checks: IntegrityCheck[] }
+}
+export interface RoleValidationRow { id: string; hostname: string; ip: string | null; role: string; confidence: number; detection_source: string; evidence: string[]; conflicts: string[] }
+export interface UnknownHost { id: string; hostname: string; reason: string; searched: string[]; missing: string[] }
+export interface ExcludedHost { id: string; hostname: string | null; ip: string | null; status: string | null; reason: string; sources: string[] }
+export interface HaHost { id: string; hostname: string; role: string }
+export interface HaAssessment {
+  status: "configured" | "partial" | "not_configured" | "unknown"; status_label: string; pairs: number
+  protected_hosts: HaHost[]; unprotected_hosts: HaHost[]; protected_text: string
+  risk: "Low" | "Medium" | "High" | "Not Determined"; risk_label: string; headline: string; summary: string[]; recommendation: string; check_status: "PASS" | "WARNING" | "CRITICAL"
+}
+export interface HaEvidence { source: string; checked: string; result: string; configured: boolean }
 export interface Topology {
-  nodes: TopoNode[]; edges: { source: string; target: string; kind: string }[]
-  ha: { pairs: { primary: string; secondary: string; status: string | null; sync?: string | null; failover_ready?: boolean }[]; protected_hosts: string[]; unprotected: { id: string; hostname: string; role: string }[]; configured: boolean }
+  nodes: TopoNode[]; edges: TopoEdge[]; hierarchy?: Hierarchy
+  ha: { pairs: { primary: string; secondary: string; status: string | null; sync?: string | null; failover_ready?: boolean }[]; protected_hosts: string[]; unprotected: { id: string; hostname: string; role: string }[]; configured: boolean
+    evidence?: HaEvidence[]; conclusion?: "configured" | "not_configured" | "unknown" }
   role_counts: Record<string, number>
+  role_validation?: RoleValidationRow[]; unknown?: UnknownHost[]; excluded?: ExcludedHost[]
+  version?: { value: string | null; source: string | null; consistent: boolean | null; candidates: { version: string; source: string; host: string | null }[] }
+}
+export type ArchItem =
+  | { t: "rect"; x: number; y: number; w: number; h: number; fill: string; stroke: string; sw: number; rx: number; ref?: { host?: string; group?: string }; tip?: string }
+  | { t: "text"; x: number; y: number; s: string; size: number; fill: string; bold: boolean; anchor: "start" | "middle" | "end" }
+  | { t: "circle"; cx: number; cy: number; r: number; fill: string }
+  | { t: "path"; pts: [number, number][]; stroke: string; sw: number }
+  | { t: "poly"; pts: [number, number][]; fill: string }
+export interface ArchGroup { key: string; role: string; title: string; count: number; collapsed: boolean; unlinked: boolean; x: number; y: number; w: number; h: number; toggle: boolean }
+export interface ArchScene {
+  width: number; height: number; items: ArchItem[]; groups: ArchGroup[]; cards: { id: string; hostname: string | null; x: number; y: number; w: number; h: number; group: string }[]
+  edges: { source: string; target: string; count: number; relationships: string[]; hosts: { parent: string; child: string }[]; points: [number, number][] }[]
+  summary: { counts: Record<string, number>; lines: string[] }; font: string
 }
 export interface DeploymentCheck { id: string; name: string; status: "PASS" | "WARNING" | "CRITICAL"; detail: string; recommendation: string }
 
+export type LsSeverity = "critical" | "high" | "medium" | "low" | "healthy"
+export interface LogSourceRow {
+  id: string; name: string; identifier: string | null; sending_ip: string | null; target_host: string | null; type: string; type_name: string | null; category: string | null
+  protocol: string; protocol_group: string; protocol_id: string | null; protocol_method: string; protocol_table: string | null; protocol_source_file: string | null; protocol_confidence: number
+  status: string; enabled: boolean | null; eps: number; peak_eps: number | null; last_event: string | null; host: string | null
+  severity: LsSeverity; health: "healthy" | "warning" | "critical"; flags: string[]; issue: string; impact: string; recommendation: string; internal: boolean; wincollect: boolean; autodiscovered: boolean | null
+}
+export interface LsGroup { key: string; kind: string; protocol: string; count: number; severity: LsSeverity; title: string; action: string; recommendation: string; pct: number; sources: string[] }
 export interface LogSourceSummary {
   total: number; enabled: number; disabled: number; error: number; unknown: number; total_eps: number; average_eps: number
+  healthy?: number; warning?: number; critical?: number
+  by_severity?: Record<LsSeverity, number>
+  counts?: { healthy: number; warning: number; critical: number; disabled: number; no_events: number; parsing_error: number; unknown_status: number; high_eps: number; status_error: number; unknown_protocol: number }
+  health_score?: { score: number | null; label: string; basis: string; critical_pct?: number; warning_pct?: number }
   top_eps: { name: string; type: string; eps: number; protocol: string }[]
-  protocols: { name: string; count: number; eps: number }[]; types: { name: string; count: number; eps: number }[]
-  problematic: { id: string; name: string; type: string; protocol: string; status: string; eps: number; last_event: string | null; reasons: string[]; severity: Severity }[]
+  protocols: { name: string; count: number; eps: number; critical?: number; warning?: number }[]; types: { name: string; count: number; eps: number }[]
+  protocol_catalog?: { protocol: string; family: string; count: number; source_table: string | null; source_file: string | null; confidence: number; protocol_id: string | null; method: string }[]
+  unknown_protocols?: { count: number; reasons: { reason: string; count: number }[] }
+  problematic: { id: string; name: string; type: string; protocol: string; status: string; eps: number; last_event: string | null; reasons: string[]; severity: Severity; impact?: string; recommendation?: string; flags?: string[] }[]
+  groups?: LsGroup[]; sources?: LogSourceRow[]; sources_truncated?: boolean
   silent_count: number; unparsed_types: number
 }
 export interface WcAgent { id: string; name: string; ip: string | null; version: string | null; managed?: boolean; mode: string; status: string; destination?: string | null; last_checkin: string | null; os?: string | null; config_error?: string | null; reason?: string | null; log_sources?: number | null }
@@ -61,11 +142,62 @@ export interface LicMetric {
   name: string; unit: string; licensed: number | null; current: number | null; average: number | null; peak: number | null; consumption_pct: number | null; peak_pct: number | null
   trend: { slope_per_day: number; growth_pct_per_month: number; direction: string } | null; forecast: { months: number; value: number; pct: number | null }[]
   risk: string; series: { ts: string; value: number; peak?: number }[]; days_to_limit: number | null
+  usage?: { status: "validated" | "not_available" | "invalid" | "exceeds_licence"; reason: string | null; meter: boolean; source: string | null; basis: string | null; scope: string | null
+    text: string | null; peak_text: string | null; current_text: string | null }
 }
-export interface Licensing { eps: LicMetric; fpm: LicMetric; app_framework: { licensed: number | null }; expiry: string | null; expiry_days: number | null; license_type: string | null; utilisation_risk: string; has_data: boolean }
+export interface LicenseRecord {
+  id: string; source: string; hostname: string | null; host_status: string | null; identity: string | null; category: string | null; kind: string
+  console_event_limit: number | null; non_console_event_limit: number | null; flow_limit: number | null; expiration: string | null; perpetual: boolean
+  status: "Deployed" | "Pending" | "Expired" | "Disabled" | "Unknown" | string; current: boolean; notes: string[]; file?: string; corroborated?: boolean
+}
+export interface LicDiscovery {
+  files_scanned: number; files_with_references: number; terms_searched: string[]; term_totals: Record<string, number>; selected_method: string | null; parser_confidence: number
+  references: { file: string; category: string | null; terms: Record<string, number>; hits: number; sample: string | null }[]
+  methods: { method: string; records: number; usable: number; confidence: number; detail: string }[]
+  values_found: { name: string; value: number; licence: string | null; host: string | null; file?: string | null; source: string; status: string | null }[]
+  tables: Record<string, number>; skipped: { file: string; reason: string }[]
+}
+export interface AppFramework {
+  licensed: number | null; app_hosts?: number; installed_apps?: number; running_apps?: number; allocated_memory_mb?: number | null; total_memory_mb?: number | null
+  available_memory_mb?: number | null; default_app_memory_mb?: number | null
+  hosts?: { id: string; hostname: string; licensed: boolean; licence: string | null; status: string; cpu_cores: number | null; memory_mb: number | null }[]
+}
+export interface Licensing {
+  eps: LicMetric; fpm: LicMetric; app_framework: AppFramework; expiry: string | null; expiry_days: number | null; license_type: string | null; utilisation_risk: string; has_data: boolean; licensed_validated?: boolean; usage_validated?: boolean
+  expiration_label?: string | null; perpetual?: boolean; license_status?: string | null; capacity_basis?: string | null; licenses?: LicenseRecord[]; discovery?: LicDiscovery
+  pool_totals?: { allocated_eps: number | null; allocated_fpm: number | null; average_eps: number | null; average_fpm: number | null; peak_eps: number | null; peak_fpm: number | null; calculated_at: string | null }
+  assumptions?: string[]; as_of?: string | null
+}
 export interface AutoUpdate { current_version: string | null; latest_version: string | null; pending_updates: number; repo_reachable: boolean; last_run: string | null; last_status: string | null; history: { ts: string; type: string; status: string; version: string; message: string }[]; errors: unknown[] }
 
-export interface Overview { environment: Environment; topology: Topology; logsources: LogSourceSummary; wincollect: WinCollectSummary; applications: AppSummary; licensing: Licensing; autoupdate: AutoUpdate; scores: Scores }
+/** Data Retention Overview (backend app/analysis/retention.py). Configured and observed retention are always separate. */
+export type RetentionStatus = "ok" | "warning" | "critical" | "unknown"
+export interface KeyValue { label: string; value: string }
+export interface RetentionCard {
+  key: "event" | "flow" | "backup" | "offense"; title: string
+  configured_days: number | null; configured_text: string; configured_source: string | null
+  observed: { available: boolean; text: string; days: number | null; details: KeyValue[]; missing: string | null }
+  storage: KeyValue[]; policy: KeyValue[]; status: RetentionStatus; status_label: string; findings: string[]; warnings: string[]; missing: string[]
+}
+export interface Retention { cards: RetentionCard[]; available: boolean; note: string }
+
+/** Offense Overview (backend app/analysis/offenses.py). Counts are never estimated: they come from the consultant or stay null. */
+export type OffenseLevel = "ok" | "warning" | "high" | "critical" | "unknown"
+export interface OffensePanel { key: "active" | "total"; title: string; count: number | null; limit: number; utilization_pct: number | null; remaining: number | null; status: OffenseLevel; status_label: string; notes: string[]; lower_bound?: number; lower_bound_pct?: number; upper_remaining?: number }
+export interface OffenseCounts { total: number | null; active: number | null; inactive: number | null; dormant: number | null }
+export interface Offenses {
+  available: boolean; stats: OffenseCounts; thresholds: { active: OffensePanel; total: OffensePanel }
+  /** "consultant" = entered by a user; "magistrate_log" = active / dormant offenses logged by the Console Magistrate (var/log/qradar.log). */
+  counts_source: { type: "consultant" | "magistrate_log"; max_offense_id?: number | null; entered_by?: string | null; entered_at?: string | null; note?: string | null
+    file?: string | null; sampled_at?: string | null; first_seen?: string | null; samples?: number | null; peak_active?: number | null; peak_dormant?: number | null } | null
+  activity?: { made_dormant: number; set_inactive: number } | null
+  purge?: { runs: number; purged: number; retention_seconds: number; last_run: string } | null
+  reconciliation: { checked: boolean; ok: boolean | null; difference: number | null }; warnings: string[]
+  limit_notifications: { metric: string; occurrences: number; last_seen: string | null }[]
+  recommendations: { level: string; title: string; text: string }[]; lifecycle: string[]; limits_note: string; missing: string[]
+}
+
+export interface Overview { environment: Environment; topology: Topology; logsources: LogSourceSummary; wincollect: WinCollectSummary; applications: AppSummary; licensing: Licensing; autoupdate: AutoUpdate; scores: Scores; sizing?: Sizing; hosts?: Hosts; retention?: Retention | null; offenses?: Offenses | null }
 
 export interface Notification {
   id: string; severity: string; severity_raw?: string | null; timestamp: string | null; status: string; message: string; host: string | null; effective_severity: Severity; priority: string; title: string; domain: string; category: string
@@ -75,6 +207,12 @@ export interface Notification {
   group_id?: string; affected?: Record<string, string>; affected_object?: string; hosts?: string[]; member_count?: number
   members?: { id: string; timestamp: string | null; status: string | null; host: string | null; message: string }[]
   validation?: { basis: string; host_source: string; validated_against_bundle: boolean; unresolved: string[]; log_corroborated: boolean; log_occurrences: number }
+  /** Evidence-driven storage assessment (backend app/analysis/storage_reco.py); absent for notifications not assessed against an affected object. */
+  observation?: string; impact_level?: string; confidence?: number; evidence?: string[]
+  observed?: { host?: string; filesystem?: string; usage_pct?: number; device?: string; fstype?: string; size?: string; used?: string; available?: string; as_of?: string }
+  reco_details?: { text: string; confidence: number; reason: string }[]
+  rejected_recommendations?: { text: string; reason: string }[]
+  classification?: { profile: string; tier: number; tier_label: string; role: string; expected_when_full: boolean; read_only: boolean; temporary: boolean; ibm_ignores: boolean; can_impact_qradar: boolean }[]
 }
 export type NotificationView = "grouped" | "unique" | "repeated" | "all"
 export interface NotificationsResp {
@@ -91,24 +229,137 @@ export interface TopRecommendation { code: string; title: string; category: stri
 export interface ExecSummary { headline: string; paragraphs: string[]; highlights: string[] }
 export interface HealthResp { scores: Scores; summary: ExecSummary; top_recommendations: TopRecommendation[] }
 
-export interface DiskStat { tps_avg: number; read_kBps_avg: number; write_kBps_avg: number; avgrq_sz: number | null; avgqu_sz: number | null; await_avg: number | null; await_max: number | null; await_p95: number | null; r_await_avg: number | null; w_await_avg: number | null; util_avg: number | null; util_max: number | null; svctm_avg: number | null; series: { ts: string; await: number; util: number; read_kBps: number; write_kBps: number; queue: number }[] }
-export interface IfaceStat { rx_kBps_avg: number; rx_kBps_max: number; tx_kBps_avg: number; tx_kBps_max: number; rx_pps_avg: number; tx_pps_avg: number; rx_err_max: number; tx_err_max: number; rx_drop_max: number; tx_drop_max: number; series: { ts: string; rx_kBps: number; tx_kBps: number; rx_pps: number; tx_pps: number }[] }
-export interface PerfHost {
-  key: string; identity: { hostname: string; ip: string | null }; hardware: { cpus?: number; model?: string; sockets?: number; memory_bytes?: number; disk_bytes?: number; swap_bytes?: number }
-  df: { filesystem: string; mount: string; size_bytes: number; used_bytes: number; avail_bytes: number; use_pct: number }[]
-  memory: { total: number; used: number; free: number; available: number; swap_total: number; swap_used: number } | null
-  sar_summary: { cpu?: { avg: number; max: number; p95: number; iowait_avg: number; iowait_max: number; saturation_pct: number }; memory?: { avg: number; max: number; p95: number }; swap?: { avg: number; max: number }; load?: { avg1: number; max1: number; avg5: number; max5: number; max_runq: number }; network?: { rx_kBps_avg: number; tx_kBps_avg: number; errors_max: number; drops_max: number; primary_iface: string }; disk?: { worst_device: string; await_avg: number; await_max: number; util_max: number; devices: number } }
-  series: { cpu?: { ts: string; user: number; system: number; iowait: number; steal: number; used: number }[]; memory?: { ts: string; used_pct: number }[]; swap?: { ts: string; used_pct: number }[]; load?: { ts: string; l1: number; l5: number; l15: number; runq: number }[]; network?: { ts: string; rx_kBps: number; tx_kBps: number }[]; disk?: unknown[] }
-  disks: Record<string, DiskStat>; interfaces: Record<string, IfaceStat>
-  top_cpu: { command: string; cpu: number; mem: number; count: number; rss_kb: number }[]; top_mem: { command: string; cpu: number; mem: number; count: number; rss_kb: number }[]
-  load: { avg1: number; max1: number }; httpd_count: number | null; samples: Record<string, number>
+export type Num = number | null
+export interface DiskPoint { ts: string; read_kBps: Num; write_kBps: Num; r_iops: Num; w_iops: Num; tps: Num; await: Num; r_await: Num; w_await: Num; avgrq: Num; avgqu: Num; svctm: Num; util: Num; queue?: Num }
+export interface DiskStat {
+  tps_avg: Num; r_iops_avg: Num; w_iops_avg: Num; read_kBps_avg: Num; write_kBps_avg: Num; read_kBps_max: Num; write_kBps_max: Num
+  avgrq_sz: Num; avgqu_sz: Num; await_avg: Num; await_max: Num; await_p95: Num; r_await_avg: Num; w_await_avg: Num; svctm_avg: Num; util_avg: Num; util_max: Num; util_p95: Num
+  count: number; source: string; series: DiskPoint[]
 }
-export interface PerfAssessment { key: string; host: string; metric: string; label: string; value: number | null; unit: string; severity: Severity | "ok"; status: string; code: string; finding: string; risk: string; impact: string; root_cause: string; recommendation: string[]; priority: string; threshold: string; best_practice: string }
-export interface PerformanceResp { hosts: Record<string, PerfHost>; assessments: PerfAssessment[] }
+export interface NetPoint { ts: string; rx_kBps: Num; tx_kBps: Num; rx_pps: Num; tx_pps: Num; rx_err: Num; tx_err: Num; rx_drop: Num; tx_drop: Num }
+export interface IfaceStat {
+  rx_kBps_avg: Num; rx_kBps_max: Num; tx_kBps_avg: Num; tx_kBps_max: Num; rx_pps_avg: Num; tx_pps_avg: Num
+  rx_err_max: Num; tx_err_max: Num; rx_drop_max: Num; tx_drop_max: Num; error_counters: boolean; count: number; source: string; series: NetPoint[]
+}
+export interface PerfProc { name: string; command: string; pid: number | null; unit?: string; user?: string; cpu: number; mem: number; cpu_peak?: number; mem_peak?: number; rss_kb: number; count: number; full_command?: string; host?: string }
+export interface PerfFs { filesystem: string; mount: string; size_bytes: number; used_bytes: number; avail_bytes: number; use_pct: number; inode_use_pct?: number | null; level?: string; host?: string }
+export interface CpuSummary { avg: number; min: number; max: number; p95: number; count: number; iowait_avg: number | null; iowait_max: number | null; iowait_p95: number | null; user_avg: number | null; system_avg: number | null; steal_avg: number | null; nice_avg: number | null; idle_avg: number | null; saturation_pct: number; nice_reported: boolean; source: string }
+export interface MemSummary { avg: number; min: number; max: number; p95: number; count: number; source: string; total_kb: number | null; total_derived?: boolean; total_source?: string; used_kb_avg: number | null; free_kb_avg: number | null; cache_kb_avg: number | null; buff_kb_avg: number | null; cache_pct_avg: number | null; avail_pct_min: number | null }
+export interface PerfSummary {
+  cpu?: CpuSummary; memory?: MemSummary; swap?: { avg: number; max: number; count: number; total_kb: number | null; used_kb_max: number | null; si_max: Num; so_max: Num; source: string }
+  load?: { avg1: number; max1: number; avg5: number; max5: number; avg15: number; max15: number; max_runq: Num; count: number; source: string }
+  network?: { rx_kBps_avg: Num; tx_kBps_avg: Num; rx_kBps_max: Num; tx_kBps_max: Num; errors_max: Num; drops_max: Num; error_counters: boolean; primary_iface: string; source: string }
+  disk?: { worst_device: string; await_avg: Num; await_max: Num; util_max: Num; devices: number; read_kBps_avg: Num; write_kBps_avg: Num; has_latency: boolean; source: string }
+  httpd?: { avg: number; max: number; min: number; p95: number; latest: number; count: number }
+  services?: { httpd_avg: number; tomcat_avg: number; qradar_avg: number; count: number; note?: string }
+}
+export interface PerfSeries {
+  cpu?: { ts: string; user: Num; system: Num; iowait: Num; idle: Num; steal: Num; nice: Num; used: Num }[]
+  memory?: { ts: string; used_pct: Num; cache_pct: Num; free_pct: Num; avail_pct: Num }[]
+  swap?: { ts: string; used_pct: Num; used_kb: Num; si: Num; so: Num }[]
+  load?: { ts: string; l1: Num; l5: Num; l15: Num; runq: Num }[]
+  network?: NetPoint[]; disk?: DiskPoint[]
+  httpd?: { ts: string; count: Num; count_max: Num }[]
+  services?: { ts: string; httpd: Num; tomcat: Num; qradar: Num }[]
+}
+export interface CoverageEntry { available: boolean; samples: number; source?: string | null; snapshot_only?: boolean; latency?: boolean; error_counters?: boolean }
+export type PerfState = "unavailable" | "partial" | "healthy" | "warning" | "high" | "critical"
+export interface PerfVerdict { state: PerfState; label: string; message: string; issues: number; missing: string[] }
+export interface PerfHost {
+  key: string; role?: string | null; hosts?: string[]
+  identity: { hostname: string; ip: string | null; console?: boolean }
+  hardware: { cpus?: number; model?: string; sockets?: number; memory_bytes?: number; memory_derived?: string; disk_bytes?: number; swap_bytes?: number }
+  df: PerfFs[]
+  memory: { total?: number; used?: number; free?: number; available?: number; swap_total?: number; swap_used?: number; derived?: string } | null
+  sar_summary: PerfSummary; series: PerfSeries
+  disks: Record<string, DiskStat>; interfaces: Record<string, IfaceStat>; fs_series: Record<string, { ts: string; use_pct: number }[]>
+  top_cpu: PerfProc[]; top_mem: PerfProc[]; top_disks: PerfFs[]
+  load: PerfSummary["load"] | null; httpd_count: number | null; services?: PerfSummary["services"] | null
+  samples: Record<string, number>; span?: { start: string; end: string; days: number } | null; tz?: { labels: string[]; assumed_utc: boolean } | null
+  sources: Record<string, string>; files: Record<string, number>; net_counters: Record<string, Record<string, number>>
+  coverage: Record<string, CoverageEntry>; verdict: PerfVerdict; assessment: PerfAssessment[]
+}
+export interface PerfAssessment {
+  key: string; host: string; metric: string; label: string; value: number | null; unit: string; severity: Severity | "ok" | "info"; status: string; level: string
+  code: string | null; finding: string; risk: string; impact: string; root_cause: string; recommendation: string[]; priority: string; threshold: string; best_practice: string
+  evidence?: Record<string, unknown>
+}
+export interface PerfInventoryRow { host: string; kind: string; source: string; files: number; parsed_files: number; found: number; parsed: number; rejected: number }
+export interface PerfDiagnostics {
+  performance_files_found: number; sar_files_found: number; sar_files_parsed: number; sar_binary_unparsed: number
+  cpu_records: number; memory_records: number; disk_records: number; network_records: number; process_records: number
+  records_found: number; records_parsed: number; records_rejected: number; hosts_with_data: number
+  locations: { location: string; files: number; present: boolean }[]; inventory: PerfInventoryRow[]; parser_errors: string[]
+  files_by_kind: Record<string, number>; parsed_by_kind: Record<string, number>
+}
+export interface PerformanceResp { hosts: Record<string, PerfHost>; assessments: PerfAssessment[]; fleet: PerfHost | null; diagnostics: PerfDiagnostics | null }
 
 export interface ChatMsg { id?: number; role: "user" | "assistant"; content: string; meta?: { intent?: string; references?: unknown[] } | null; created_at?: string }
-export interface ReportConfig { customer_name: string | null; consultant_name: string | null; title: string; sections: string[]; notes: string; classification: string; next_steps: string[]; comments: Record<string, string> }
+export interface ReportConfig { customer_name: string | null; consultant_name: string | null; title: string; sections: string[]; notes: string; classification: string; next_steps: string[]; comments: Record<string, string>; full_log_source_inventory?: boolean }
 export interface ReportConfigResp { config: ReportConfig; has_logo: boolean; available_sections: { key: string; label: string }[] }
 export interface ExportRow { id: string; format: "pdf" | "docx" | "pptx"; size: number; created_at: string; created_by: string | null; download: string }
 export interface AuditRow { id: number; ts: string; user: string | null; action: string; assessment_id: string | null; target: string | null; detail: unknown; ip: string | null }
 export interface CommentRow { target_type: string; target_key: string; text: string; updated_by: string | null; updated_at: string }
+
+/** IBM infrastructure sizing & hardware compliance (backend app/analysis/sizing.py). */
+export type SizingStatus = "compliant" | "below_recommendation" | "below_minimum" | "unknown";
+export interface SizingMetric { status: SizingStatus; actual: number | null; min: number; rec: number; label: string; icon: string; detail?: string }
+export interface SizingFinding {
+  metric: "cpu" | "ram" | "storage"; status: SizingStatus; severity: string; observation: string; impact: string; recommendation: string[]
+  correlation: string | null; evidence: string | null; measured: string | null
+}
+export interface SizingHost {
+  hostname: string; ip: string | null; role: string; role_name: string; model: string; model_source: string; appliance_type: string | null
+  platform: string | null; virtual: boolean | null; platform_label: string; version: string | null
+  tier: { label: string; basis: string; eps: number | null; fpm: number | null; ambiguous: boolean }
+  actual: { cpu: number | null; ram_gb: number | null; disk_gb: number | null }
+  store: { size_gb: number; use_pct: number | null; free_gb: number | null } | null
+  utilisation: { cpu_avg: number | null; cpu_p95: number | null; mem_avg: number | null; cpu_measured: boolean; mem_measured: boolean }
+  cpu: SizingMetric; ram: SizingMetric; storage: SizingMetric
+  status: SizingStatus; status_label: string; status_icon: string; score: number | null
+  correlations: { metric: string; text: string; evidence: string }[]; findings: SizingFinding[]
+}
+export interface SizingSummary {
+  hosts_total: number; hosts_assessed: number; compliant: number; below_recommendation: number; below_minimum: number; non_compliant_hosts: string[]
+  cpu_pct: number | null; ram_pct: number | null; storage_pct: number | null; cpu_min_pct: number | null; ram_min_pct: number | null; storage_min_pct: number | null
+  correlations: number; health_score: number | null; grade: string | null
+}
+export interface Sizing {
+  available: boolean; version: { detected: string | null; ibm_table: string | null; note: string | null }; platform: string | null; virtual: boolean | null
+  source?: string; sources?: string[]; hosts: SizingHost[]; correlations: { host: string; metric: string; text: string; evidence: string }[]
+  notes: string[]; assumptions: string[]; summary: SizingSummary
+}
+
+/** Managed-host-aware health assessment (backend app/analysis/hosts.py). */
+export type HostStatus = "healthy" | "warning" | "critical" | "unknown";
+export type HostDimensionKey = "cpu" | "memory" | "storage" | "deployment" | "notifications" | "applications" | "ha" | "license" | "services";
+export interface HostDimension { score: number | null; status: string; summary: string; details: string[] }
+export interface HostFinding { title: string; detail: string; dimension: string }
+export interface HostRecommendation { host: string; issue: string; recommendation: string; reason: string; severity: string; dimension: string }
+export interface HostStorageRow { mount: string; size_gb: number; used_gb: number; free_gb: number; use_pct: number; status: string; level: number; key: boolean }
+export interface HostServiceRow { service: string; expected: boolean; state: string; status: string; restarts: number; errors: number; last_seen: string | null; reason: string | null }
+export interface HostLogFinding { category: string; label: string; count: number; severity: string; dimension: string; first: string | null; last: string | null; observation: string }
+export interface HostEps { average: number | null; peak: number | null; current: number | null; source: string; throttles?: number }
+export interface HostTimelineEvent { ts: string; event: string; severity: string; kind: string }
+export interface HostCorrelation { severity: string; conclusion: string; evidence: string }
+export interface HostRecord {
+  hostname: string; ip: string | null; role: string | null; role_name: string | null; host_id: number | string | null; managed_host_id: number | string | null
+  version: string | null; appliance_type: string | null; components: string[]; console: boolean; ha_role: string | null; ha_peer: string | null; ha_status: string | null
+  platform: string | null; bundle: "collected" | "not_collected"; hardware: { cpu: number | null; ram_gb: number | null; disk_gb: number | null }
+  dimensions: Record<HostDimensionKey, HostDimension>; score: number | null; status: HostStatus; weakest: HostDimensionKey | null
+  cpu_data: { measured: boolean; avg?: number; peak?: number; p95?: number | null; saturation_pct?: number; cores?: number | null }
+  memory_data: { measured: boolean; avg?: number; peak?: number; used_gb?: number | null; available_gb?: number | null; total_gb?: number | null; swap_pct?: number | null; pressure?: boolean }
+  storage_rows: HostStorageRow[]; service_rows: HostServiceRow[]; log_findings: HostLogFinding[]; eps: HostEps | null
+  notifications: { id: number; severity: string; message: string; count: number }[]; applications: { name: string; status: string | null }[]
+  correlations: HostCorrelation[]; recommendations: HostRecommendation[]; timeline: HostTimelineEvent[]
+  critical_findings: HostFinding[]; warnings: HostFinding[]; reasons: string[]
+}
+export interface HostsSummary {
+  total: number; healthy: number; warning: number; critical: number; unknown: number; collected: number; average_score: number | null; lowest_score: number | null
+  top_problematic: { hostname: string; role: string | null; score: number | null; status: HostStatus; critical_findings: number; warnings: number; reasons: string[] }[]
+}
+export interface Hosts {
+  available: boolean; hosts: HostRecord[]; summary: HostsSummary; correlations: ({ host: string } & HostCorrelation)[]
+  dimensions: { key: HostDimensionKey; label: string; weight: number }[]; notes: string[]
+}
+

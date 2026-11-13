@@ -17,16 +17,27 @@ from app.analysis import deployment as dep_an
 from app.analysis import findings as fnd
 from app.analysis import licensing as lic_an
 from app.analysis import logsources as ls_an
+from app.parsers import logsources as ls_parser
 from app.analysis import notifications as notif_an
 from app.analysis import performance as perf_an
 from app.analysis import scoring
+from app.analysis import sizing as sizing_an
+from app.analysis import hosts as hosts_an
+from app.analysis import offenses as offenses_an
+from app.analysis import retention as retention_an
 from app.core.config import get_settings
 from app.ingestion.detect import UNSUPPORTED_MESSAGE, build_diagnostics
 from app.ingestion.safe_extract import SafeExtractor, sniff
+from app.analysis import roles as roles_an
 from app.parsers import domain
+from app.parsers.common import to_int
 from app.parsers.deployment import parse_deployment_xml
 from app.parsers.tables import TableStore
-from app.pipeline.collect import FileIndex, collect_host_perf, collect_misc
+from app.pipeline import lic_discovery
+from app.analysis import validation as validation_an
+from app.pipeline import usage as usage_mod
+from app.parsers import hostlogs
+from app.pipeline.collect import FileIndex, _resolve_identity, collect_deploy_files, collect_env_evidence, collect_misc, collect_performance, host_identity
 
 log = logging.getLogger(__name__)
 
@@ -127,7 +138,11 @@ def stage_deployment(ctx: Ctx) -> str:
     ctx.save("deployment_xml", dep)
     misc = collect_misc(idx)
     ctx.save("misc", misc)
-    return f"{len(dep.get('hosts', []))} hosts in deployment.xml"
+    files = collect_deploy_files(idx)
+    ctx.save("deploy_files", files)
+    ev = collect_env_evidence(idx)
+    ctx.save("env_evidence", ev)
+    return f"{len(dep.get('hosts', []))} hosts in deployment.xml; {len(files['capabilities'])} capability file(s); {len(files['docker'])} app-framework listing(s)"
 
 
 def _load_file(args: tuple[str, str, list[str], int]) -> tuple[dict[str, list], dict[str, list[str]], int]:
@@ -162,11 +177,26 @@ def stage_database(ctx: Ctx) -> str:
             results.append(_load_file(j))
             if i % 5 == 0:
                 ctx.progress((i + 1) / max(len(jobs), 1), f"parsed {i + 1}/{len(jobs)} dump files")
+    nested_rows: dict[str, list] = {}
     for tables, srcs, _ in results:
         for t, rows in tables.items():
-            store_tables.setdefault(t, []).extend(rows)
+            nested = t in domain.CONSOLE_AUTHORITATIVE and all(domain.is_nested_bundle(x) for x in srcs.get(t, [])) and bool(srcs.get(t))
+            (nested_rows if nested else store_tables).setdefault(t, []).extend(rows)
         for t, sr in srcs.items():
             sources.setdefault(t, []).extend(sr)
+    for t in domain.CONSOLE_AUTHORITATIVE:       # the same table is exported as DB_Dumps/*.sql and DB_Text/*.txt: keep each row once
+        if t in store_tables:
+            seen: set[str] = set()
+            uniq = []
+            for r in store_tables[t]:
+                k = json.dumps(r, sort_keys=True, default=str)
+                if k not in seen:
+                    seen.add(k)
+                    uniq.append(r)
+            store_tables[t] = uniq
+    for t, rows in nested_rows.items():          # a managed host's replica is used only when the Console has no copy of the table
+        if not store_tables.get(t):
+            store_tables[t] = rows
     # write compact raw cache for later stages
     raw = {t: rows[: s.max_rows_per_table] for t, rows in store_tables.items()}
     cache = ctx.workdir / "tables.json"
@@ -182,6 +212,14 @@ def _tables(ctx: Ctx) -> dict[str, list]:
     return json.loads(cache.read_text()) if cache.exists() else {}
 
 
+def _as_of(disc: dict[str, Any]) -> datetime | None:
+    """Collection date of the bundle: licence expiry must be judged against when the data was captured."""
+    try:
+        return datetime.fromisoformat(disc["as_of"]) if disc.get("as_of") else None
+    except (TypeError, ValueError):
+        return None
+
+
 def _first(tbls: dict[str, list], *names: str) -> list:
     for n in names:
         if tbls.get(n):
@@ -191,17 +229,41 @@ def _first(tbls: dict[str, list], *names: str) -> list:
 
 def stage_performance(ctx: Ctx) -> str:
     idx = ctx.index()
-    perf_map = collect_host_perf(idx)
-    all_hosts = perf_map.pop("__all__", {})
-    ctx.save("host_perf", {k: _trim_perf(v) for k, v in all_hosts.items()})
-    ctx.save("_perf_alias", {k: v.get("key") for k, v in perf_map.items()})
-    if not all_hosts:
-        ctx.warn("No system/sar data located; performance analysis limited")
-    return f"{len(all_hosts)} host(s) with system data"
+    mh_rows = domain.parse_hosts(_first(_tables(ctx), "managedhost", "managed_host"))
+    res = collect_performance(idx, mh_rows, lambda f, m: ctx.progress(f, m))
+    hosts = res["hosts"]
+    diag = res["inventory"]
+    ctx.save("host_perf", hosts)
+    ctx.save("perf_fleet", res["fleet"])
+    ctx.save("perf_inventory", diag)
+    alias: dict[str, str] = {}
+    for key, p in hosts.items():
+        ident = p.get("identity", {})
+        for a in (key, ident.get("ip"), ident.get("hostname"), ident.get("managed_host_id")):
+            if a:
+                alias[str(a).strip().lower()] = key
+    ctx.save("_perf_alias", alias)
+    n_roots = len(hosts)
 
+    def _identity(root: str, files: list[str]) -> dict[str, Any]:
+        return _resolve_identity(root, host_identity(idx, root or None, files), mh_rows, max(n_roots, 1))
 
-def _trim_perf(p: dict[str, Any]) -> dict[str, Any]:
-    return {k: v for k, v in p.items()}
+    ref = lic_discovery.bundle_date(idx)
+    host_logs = hostlogs.collect_host_logs(idx, list(hosts), _identity, ref)
+    ctx.save("host_logs", host_logs)
+    log.info("host logs: %s", {k: (v["levels"], sorted(v["categories"])) for k, v in host_logs.items()})
+    log.info("performance: files=%d sar=%d/%d cpu=%d mem=%d disk=%d net=%d proc=%d found=%d parsed=%d rejected=%d hosts=%d",
+             diag["performance_files_found"], diag["sar_files_parsed"], diag["sar_files_found"], diag["cpu_records"], diag["memory_records"],
+             diag["disk_records"], diag["network_records"], diag["process_records"], diag["records_found"], diag["records_parsed"],
+             diag["records_rejected"], len(hosts))
+    if not diag["performance_files_found"]:
+        ctx.warn(perf_an.UNAVAILABLE_MESSAGE)
+    elif not any(p.get("has_metrics") for p in hosts.values()):
+        ctx.warn(f"{diag['performance_files_found']} performance file(s) found but no time-series metrics could be parsed")
+    if diag.get("sar_binary_unparsed"):
+        ctx.warn(f"{diag['sar_binary_unparsed']} binary sysstat (sa) file(s) found; convert with `sar -f` to text to include them")
+    return (f"{len(hosts)} host(s); {len(host_logs)} with logs; {diag['performance_files_found']} performance files; "
+            f"{diag['cpu_records']} CPU / {diag['memory_records']} memory / {diag['disk_records']} disk / {diag['network_records']} network samples")
 
 
 def stage_applications(ctx: Ctx) -> str:
@@ -273,9 +335,13 @@ def stage_notifications(ctx: Ctx) -> str:
     for n in notifs:
         log.debug("notification raw: id=%s sev=%s(%s) code=%s hosts=%s ts=%s msg=%s", n["id"], n["severity"], n["severity_source"],
                   n.get("qradar_code"), n.get("hosts"), n.get("timestamp"), (n.get("raw") or "")[:300])
-    types = {str(r.get("id")): r.get("name") or r.get("devicetypename") for r in t.get("sensordevicetype", [])}
-    protos = {str(r.get("id")): r.get("name") or r.get("protocolname") for r in t.get("sensorprotocol", [])}
-    ls = domain.parse_log_sources(t.get("sensordevice", []), types, protos)
+    ref = ls_parser.build_ref(t, {k: v.get("files", []) for k, v in tindex.items()})
+    ls = ls_parser.parse_log_sources(t.get("sensordevice", []), ref=ref)
+    unknown = [x for x in ls if x["protocol"] == ls_parser.UNKNOWN]
+    log.info("log sources: %d parsed, %d with unresolved protocol; sensorprotocol=%d sensorprotocolconfig=%d sensordevicetype=%d",
+             len(ls), len(unknown), len(ref.protocols), len(ref.configs), len(ref.types))
+    if ls and not ref.has_relations:
+        ctx.warn("Log sources were found but the protocol / device-type tables (sensorprotocol, sensordevicetype) are missing from the bundle; protocols cannot be resolved")
     ctx.save("logsources_raw", ls)
     if not notifs:
         looked = [f["path"] for f in ctx.index().files if "notification" in f["path"].lower()]
@@ -286,22 +352,50 @@ def stage_notifications(ctx: Ctx) -> str:
 
 def stage_licensing(ctx: Ctx) -> str:
     t = _tables(ctx)
+    idx = ctx.index()
+    mh_rows = domain.parse_hosts(_first(t, "managedhost", "managed_host"))
+    key_rows = t.get("license_key", []) + t.get("licensekey", [])
+    disc = lic_discovery.discover(idx, key_rows, t.get("license_history", []), t.get("license_pool_allocation", []), t.get("serverhost", []),
+                                  mh_rows, ctx.load("deployment_xml") or {})
     lic_rows = []
-    for n in ("license", "licensepool", "license_pool", "license_key", "licensekey", "host_license", "license_usage"):
+    for n in ("license", "licensepool", "license_pool", "host_license", "license_usage"):
         lic_rows += t.get(n, [])
     lic = domain.parse_licenses(lic_rows)
     eps_h = domain.parse_usage_history(_first(t, "eps_history", "eps_usage", "device_eps"), "eps")
     fpm_h = domain.parse_usage_history(_first(t, "fpm_history"), "fpm")
     au_text = ""
-    for p in ctx.index().by_cat.get("autoupdate", [])[:8]:
+    for p in idx.by_cat.get("autoupdate", [])[:8]:
         try:
-            au_text += ctx.index().read(p, 2 * 1024 * 1024) + "\n"
+            au_text += idx.read(p, 2 * 1024 * 1024) + "\n"
         except OSError:
             pass
     au = domain.parse_autoupdate(_first(t, "auto_update_history", "autoupdate", "auto_update"), au_text)
     ctx.save("licensing_raw", {"license": lic, "eps_history": eps_h, "fpm_history": fpm_h})
+    ctx.save("licensing_discovery", disc)
+    usage = usage_mod.collect_usage(idx, [r["flow_limit"] for r in disc.get("records", []) if r.get("flow_limit")])
+    ctx.save("usage_raw", usage)
+    for k in ("eps", "fpm"):
+        log.info("licensing usage: %s %s", k, (f"current={usage[k]['current']:.3f} peak={usage[k]['peak']:.3f} from {usage[k]['files']}" if usage[k] else "not found in bundle"))
     ctx.save("autoupdate", au)
-    return f"EPS licensed={lic.get('eps_licensed')}, {len(eps_h)} usage points"
+    d = disc["discovery"]
+    log.info("licensing: scanned=%d files, %d with references, records=%d, method=%s, confidence=%s", d["files_scanned"],
+             d["files_with_references"], len(disc["records"]), d["selected_method"], d["parser_confidence"])
+    if not disc["records"] and not d["values_found"] and not disc["pool"]:
+        ctx.warn(f"No licensing data found: {d['files_scanned']} files scanned, {d['files_with_references']} mention licensing; every extraction method failed")
+    return f"{len(disc['records'])} licence(s) via {d['selected_method'] or 'no method'} (confidence {d['parser_confidence']}); {d['files_with_references']} files reference licensing"
+
+
+def compute_retention(idx: FileIndex, tables: dict[str, list], host_perf: dict, role_of_key: dict) -> dict[str, Any]:
+    """Data-retention overview from the extracted bundle.  Also used on demand for assessments analysed before this feature existed.
+    (The offense overview is computed on request from the stored notifications and the consultant-supplied counts, which live under
+    their own key so a re-run never overwrites them.)"""
+    pk = next((k for k in host_perf if role_of_key.get(k) == "Console"), None) or next((k for k in host_perf if sizing_an._store(host_perf[k])), None)
+    store = sizing_an._store(host_perf[pk]) if pk else None
+    bd = lic_discovery.bundle_date(idx)
+    return retention_an.analyse_retention(
+        nva=[(p, idx.read(p, 2 * 1024 * 1024)) for p in idx.find(retention_an.NVA_PATH)[:8]],
+        backup_xml=[(p, idx.read(p, 512 * 1024)) for p in idx.find(retention_an.BACKUP_XML_PATH)[:8]],
+        backup_rows=tables.get("backup"), store=store, as_of=bd.date() if bd else None)
 
 
 def stage_findings(ctx: Ctx) -> str:
@@ -337,67 +431,88 @@ def stage_findings(ctx: Ctx) -> str:
         if s.get("host"):
             eps_by_host[s["host"]] = eps_by_host.get(s["host"], 0.0) + s["eps"]
 
-    topo = dep_an.build_topology(dep, mh_rows, perf_by_alias, eps_by_host, notif_hosts)
-    # include perf-only hosts (no deployment data) so single-host bundles still render
-    known_perf = {n.get("perf_key") for n in topo["nodes"]}
-    for key, p in host_perf.items():
-        if key not in known_perf:
-            ident = p.get("identity", {})
-            if not topo["nodes"] or ident.get("ip") or ident.get("hostname"):
-                hw = p.get("hardware", {})
-                topo["nodes"].append({"id": ident.get("ip") or ident.get("hostname") or key, "hostname": ident.get("hostname") or key, "ip": ident.get("ip"),
-                                      "role": "Console" if not topo["nodes"] else "Unknown", "components": [], "source": ["system"], "token": False,
-                                      "cpu_cores": hw.get("cpus"), "memory_bytes": hw.get("memory_bytes"), "disk_bytes": hw.get("disk_bytes"),
-                                      "perf_key": key, "os": hw.get("os"), "status": "unknown", "health": 80, "eps": None, "fpm": None, "notifications": 0})
+    dfiles = ctx.load("deploy_files") or {}
+    res = roles_an.resolve_roles(dep, mh_rows, t, dfiles)
+    ha_ev = roles_an.ha_evidence(dep, res, mh_rows, t, dfiles)
+    topo = dep_an.build_topology(dep, res, perf_by_alias, eps_by_host, notif_hosts, ha_ev, t.get("deployed_component"))
+    ver = roles_an.resolve_version(res, dep, dfiles, misc.get("version"))
+    topo["version"] = ver
+    for n in topo["nodes"]:
+        log.info("deployment: host=%s role=%s confidence=%s sources=%s", n["hostname"], n["role"], n["role_confidence"], n["role_sources"])
+    for x in res["excluded"]:
+        log.info("deployment: excluded host=%s reason=%s", x["hostname"] or x["id"], x["reason"])
     checks = dep_an.validate_deployment(dep, topo, mh_rows, misc)
 
-    ls_res = ls_an.analyse_log_sources(logsrc)
+    ls_res = ls_an.analyse_log_sources(logsrc)       # reference time = newest last-seen in the table (the bundle date stamp is end-of-day)
     wc_res = ls_an.analyse_wincollect(ctx.load("wincollect_raw") or [], logsrc)
     app_res = ls_an.analyse_applications(ctx.load("applications_raw") or [])
 
     perf_assess: list[dict] = []
     perf_hosts: dict[str, Any] = {}
+    role_of_key = {n.get("perf_key"): n.get("role") for n in topo["nodes"] if n.get("perf_key")}
     for key, p in host_perf.items():
         ident = p.get("identity", {})
         name = ident.get("hostname") or ident.get("ip") or key
-        perf_assess += perf_an.assess_host(name, p)
-        perf_hosts[name] = {
-            "key": key, "identity": ident, "hardware": p.get("hardware", {}), "df": p.get("df", []), "memory": p.get("memory", {}),
-            "sar_summary": (p.get("sar") or {}).get("summary", {}), "series": (p.get("sar") or {}).get("series", {}),
-            "disks": {d: {k: v for k, v in dv.items()} for d, dv in (p.get("sar") or {}).get("disks", {}).items()},
-            "interfaces": (p.get("sar") or {}).get("interfaces", {}),
-            "top_cpu": perf_an.top_processes(p, "cpu"), "top_mem": perf_an.top_processes(p, "mem"),
-            "load": (p.get("sar") or {}).get("summary", {}).get("load") or ({"avg1": p["top"]["load"][0], "avg5": p["top"]["load"][1]} if p.get("top", {}).get("load") else None),
-            "httpd_count": p.get("httpd_count"), "samples": (p.get("sar") or {}).get("samples", {}),
-        }
+        items = perf_an.assess_host(name, p)
+        perf_assess += items
+        perf_hosts[name] = perf_an.host_payload(name, p, role_of_key.get(key), items)
+    perf_fleet = perf_an.fleet_payload(ctx.load("perf_fleet"), perf_hosts) if len(perf_hosts) > 1 else None
+    perf_diag = ctx.load("perf_inventory") or {}
 
     # current EPS/FPM: sum of host values else sum of log sources
     cur_eps = sum(n["eps"] for n in topo["nodes"] if n.get("eps")) or ls_res["total_eps"] or None
     cur_fpm = sum(n["fpm"] for n in topo["nodes"] if n.get("fpm")) or None
     lr = ctx.load("licensing_raw") or {}
-    lic_res = lic_an.analyse_licensing(lr.get("license", {}), lr.get("eps_history", []), lr.get("fpm_history", []), cur_eps, cur_fpm)
+    ldisc = ctx.load("licensing_discovery") or {}
+    usage = ctx.load("usage_raw") or {}
+    n_other = max(0, len(topo["nodes"]) - 1)
+    for k in ("eps", "fpm"):
+        if usage.get(k):                       # say exactly which hosts the measured rate describes
+            usage[k] = {**usage[k], "scope": "pipeline files of the host that produced this bundle"
+                        + (f"; the other {n_other} managed host(s) have no pipeline data in this bundle, so the figure may understate deployment-wide usage" if n_other else "")}
+    lic_res = lic_an.analyse_licensing(lr.get("license", {}), lr.get("eps_history", []), lr.get("fpm_history", []), cur_eps, cur_fpm,
+                                       now=_as_of(ldisc), discovery=ldisc, usage=usage)
+    apps_raw = ctx.load("applications_raw") or []
+    app_hosts = [{**n, "app_count": None} for n in topo["nodes"] if n["role"] == "App Host"]
+    dmem = next((to_int(r.get("appdefault")) for r in t.get("guiappframework_docker_config", []) if str(r.get("resource")) == "memory"), None)
+    alloc_mb = sum(to_int(r.get("memory")) or 0 for r in t.get("installed_application_instance", [])) or None
+    lic_res["app_framework"] = {**lic_an.app_framework(app_hosts, lic_res.get("licenses", []), apps_raw, alloc_mb, dmem),
+                                "licensed_text": lic_res["app_framework"].get("licensed")}
 
-    # environment
-    versions = Counter(n["version"] for n in topo["nodes"] if n.get("version"))
-    version = misc.get("version") or (versions.most_common(1)[0][0] if versions else dep.get("version"))
-    console = next((n for n in topo["nodes"] if n["role"] == "Console"), None)
-    n_hosts = len(topo["nodes"])
+    # environment: every field is validated against its source before it can be shown, exported or scored
+    ov = validation_an.build_overview_validation(topo=topo, dep=dep, mh_rows=mh_rows, ver=ver, evidence=ctx.load("env_evidence") or {},
+                                                 dfiles=dfiles, lic=lic_res)
+    F = ov["fields"]
+    version = F["version"]["value"]
+    n_hosts = ov["hosts"]["detected"]
+    for f in ov["audit"]:
+        log.info("overview validation: %-18s %s (confidence %.2f) source=%s", f["label"], "OK" if f["ok"] else "UNABLE", f["confidence"], f["source"])
     env = {
-        "version": version, "fix_pack": misc.get("fix_pack"), "build": misc.get("build"),
-        "deployment_type": ("All-in-One" if n_hosts == 1 else "Distributed") if n_hosts else None,
-        "install_type": misc.get("install_type"), "platform": misc.get("platform"), "manufacturer": misc.get("manufacturer"),
-        "software_hardware": ("Hardware appliance" if misc.get("install_type", "").startswith("Physical") else "Virtual appliance" if misc.get("install_type", "").startswith("Virtual") else None),
-        "hosts": n_hosts, "console": console["hostname"] if console else None,
+        **validation_an.environment_view(F),
+        "version_source": ver["source"], "version_consistent": ver["consistent"], "version_candidates": ver["candidates"],
+        "hosts": n_hosts or None, "console": ov["hosts"]["console_hostname"] if F["console_count"]["value"] == 1 else None,
+        "console_count": F["console_count"]["value"],
         "source_files": ctx.load("manifest").get("bytes_extracted") if ctx.load("manifest") else None,
-        "supported_line": bool(version and re.match(r"7\.[45]\.", version)) if version else None,
+        "supported_line": bool(version and re.match(r"7\.[4-9]\.", version)) if version else None,
+        "validation": ov,
     }
 
     au = ctx.load("autoupdate") or {}
+    sizing = sizing_an.analyse_sizing(topo, env, perf_hosts, lic_res)
+    for h in sizing["hosts"]:
+        log.info("sizing: host=%s role=%s cpu=%s ram=%s storage=%s -> %s", h["hostname"], h["role"], h["cpu"]["status"], h["ram"]["status"], h["storage"]["status"], h["status"])
+    host_an = hosts_an.analyse_hosts(topo=topo, perf_hosts=perf_hosts, host_logs=ctx.load("host_logs") or {}, notifications=notif_res,
+                                     applications_raw=app_res.get("items", []), licensing=lic_res, sizing=sizing, checks=checks, mh_rows=mh_rows)
+    for h in host_an["hosts"]:
+        log.info("host health: host=%s role=%s score=%s status=%s weakest=%s", h["hostname"], h["role"], h["score"], h["status"], h["weakest"])
     analysis = {
-        "environment": env, "topology": topo, "deployment_checks": checks, "notifications": notif_res, "logsources": ls_res,
+        "hosts": host_an, "sizing": sizing, "environment": env, "topology": topo, "deployment_checks": checks, "notifications": notif_res, "logsources": ls_res,
         "wincollect": wc_res, "applications": app_res, "performance_assessments": perf_assess, "performance_hosts": perf_hosts,
+        "performance_fleet": perf_fleet, "performance_diagnostics": perf_diag,
         "licensing": lic_res, "autoupdate": au, "deployment_xml_summary": {k: dep.get(k) for k in ("file", "valid_xml", "root_tag", "version")},
     }
+    analysis["retention"] = compute_retention(idx, t, host_perf, role_of_key)
+    analysis["offense_log"] = offenses_an.scan_bundle(idx, lic_discovery.bundle_date(idx))
     # persist
     for k, v in analysis.items():
         ctx.save(f"a_{k}", v)
@@ -408,15 +523,17 @@ def stage_findings(ctx: Ctx) -> str:
 
 def stage_recommendations(ctx: Ctx) -> str:
     fs = ctx.load("_findings") or []
-    analysis = {k: ctx.load(f"a_{k}") for k in ("environment", "topology", "logsources", "wincollect", "applications", "licensing")}
+    analysis = {k: ctx.load(f"a_{k}") for k in ("environment", "topology", "logsources", "wincollect", "applications", "licensing", "sizing", "hosts")}
+    lic_a = analysis["licensing"] or {}
     available = {
         "deployment": bool((analysis["topology"] or {}).get("nodes")),
         "notifications": bool((ctx.load("notifications_raw") or [])),
         "logsources": bool((analysis["logsources"] or {}).get("total")),
         "applications": bool((analysis["applications"] or {}).get("total")),
         "performance": bool(ctx.load("host_perf")),
-        "licensing": bool((analysis["licensing"] or {}).get("has_data")),
+        "licensing": bool(lic_a.get("has_data") and lic_a.get("licensed_validated")),
         "wincollect": bool((analysis["wincollect"] or {}).get("total")),
+        "infrastructure": bool((analysis["sizing"] or {}).get("available")),
     }
     cats = scoring.score_categories(fs, available)
     ov = scoring.overall(cats)
@@ -426,7 +543,7 @@ def stage_recommendations(ctx: Ctx) -> str:
 
 
 def stage_summary(ctx: Ctx) -> str:
-    keys = ("environment", "topology", "logsources", "wincollect", "applications", "licensing")
+    keys = ("environment", "topology", "logsources", "wincollect", "applications", "licensing", "sizing", "hosts")
     analysis = {k: ctx.load(f"a_{k}") for k in keys}
     sc = ctx.load("scores")
     fs = ctx.load("_findings") or []

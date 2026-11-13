@@ -4,10 +4,11 @@ from __future__ import annotations
 import math
 from typing import Any
 
-CATEGORIES = ["deployment", "notifications", "logsources", "applications", "performance", "licensing", "wincollect"]
+CATEGORIES = ["deployment", "notifications", "logsources", "applications", "performance", "licensing", "wincollect", "infrastructure"]
 LABELS = {"deployment": "Deployment", "notifications": "Notifications", "logsources": "Log Sources", "applications": "Applications",
-          "performance": "Performance", "licensing": "Licensing", "wincollect": "WinCollect"}
-WEIGHTS = {"deployment": 0.18, "notifications": 0.14, "logsources": 0.16, "applications": 0.08, "performance": 0.22, "licensing": 0.14, "wincollect": 0.08}
+          "performance": "Performance", "licensing": "Licensing", "wincollect": "WinCollect", "infrastructure": "Infrastructure"}
+WEIGHTS = {"deployment": 0.16, "notifications": 0.12, "logsources": 0.14, "applications": 0.07, "performance": 0.20, "licensing": 0.12, "wincollect": 0.07,
+           "infrastructure": 0.12}
 PENALTY = {"critical": 25, "high": 14, "medium": 6, "low": 2, "info": 0}
 SEV_WEIGHT = {"critical": 10, "high": 6, "medium": 3, "low": 1, "info": 0}
 MATURITY = [(90, "Optimised", 5), (78, "Managed", 4), (62, "Defined", 3), (45, "Developing", 2), (0, "Initial", 1)]

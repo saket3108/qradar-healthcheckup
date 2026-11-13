@@ -33,7 +33,16 @@ export function ScoreRing({ score, size = 180, stroke = 14, label, sub }: { scor
 }
 
 /** Semi-circular gauge for license consumption (0-100%+, values over 100 are clamped visually but shown numerically). */
-export function SemiGauge({ value, label, sublabel, size = 220, warn = 80, crit = 100 }: { value: number | null; label: string; sublabel?: string; size?: number; warn?: number; crit?: number }) {
+export function SemiGauge({ value, label, sublabel, size = 220, warn = 80, crit = 100, unavailableText }: { value: number | null; label: string; sublabel?: string; size?: number; warn?: number; crit?: number; unavailableText?: string }) {
+  if (unavailableText) {         // validation failed: no arc, no percentage, no placeholder number - only the reason
+    return (
+      <div className="flex flex-col items-center" role="img" aria-label={`${label}: ${unavailableText}`}>
+        <div className="flex items-center justify-center rounded-md border border-dashed px-3 text-center text-sm font-medium text-muted-foreground" style={{ width: size, height: size / 2 + 22 }}>{unavailableText}</div>
+        <div className="mt-1 text-sm font-medium">{label}</div>
+        {sublabel && <div className="text-center text-xs text-muted-foreground">{sublabel}</div>}
+      </div>
+    );
+  }
   const v = value ?? 0;
   const pct = Math.max(0, Math.min(1, v / 100));
   const color = value == null ? sevColor("unknown") : v >= crit ? sevColor("critical") : v >= warn ? sevColor("high") : v >= 60 ? sevColor("medium") : sevColor("ok");

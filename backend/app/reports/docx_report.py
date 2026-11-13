@@ -6,14 +6,14 @@ from pathlib import Path
 from typing import Any
 
 from docx import Document
-from docx.enum.section import WD_ORIENT
+from docx.enum.section import WD_ORIENT, WD_SECTION
 from docx.enum.table import WD_TABLE_ALIGNMENT
 from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_BREAK
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Cm, Pt, RGBColor
 
-from app.reports import charts
+from app.reports import arch_diagram, charts, deploy_lic, hosts_report, perf_report, sizing_report
 
 NAVY, BLUE, GREY = RGBColor(0x0F, 0x2A, 0x4A), RGBColor(0x0F, 0x62, 0xFE), RGBColor(0x6F, 0x77, 0x82)
 SEV_HEX = {"critical": "DA1E28", "high": "FF832B", "medium": "D2A106", "low": "24A148", "info": "0F62FE"}
@@ -41,7 +41,7 @@ def _add_field(paragraph, instr: str):
         run._r.append(el)
 
 
-def _table(doc: Document, rows: list[list[Any]], widths_cm: list[float] | None = None, sev_col: int | None = None):
+def _table(doc: Document, rows: list[list[Any]], widths_cm: list[float] | None = None, sev_col: int | None = None, hex_map: dict[str, str] | None = None):
     t = doc.add_table(rows=len(rows), cols=len(rows[0]))
     t.style = "Table Grid"
     t.alignment = WD_TABLE_ALIGNMENT.CENTER
@@ -59,9 +59,9 @@ def _table(doc: Document, rows: list[list[Any]], widths_cm: list[float] | None =
             else:
                 if ri % 2 == 0:
                     _shade(c, "F2F4F8")
-                if sev_col is not None and ci == sev_col and str(v).lower() in SEV_HEX:
+                if sev_col is not None and ci == sev_col and str(v).lower() in (hex_map or SEV_HEX):
                     run.bold = True
-                    run.font.color.rgb = RGBColor.from_string(SEV_HEX[str(v).lower()])
+                    run.font.color.rgb = RGBColor.from_string((hex_map or SEV_HEX)[str(v).lower()])
             if widths_cm:
                 c.width = Cm(widths_cm[ci])
     # repeat header row
@@ -76,6 +76,38 @@ def _table(doc: Document, rows: list[list[Any]], widths_cm: list[float] | None =
 def _img(doc: Document, png: bytes, width_cm: float = 16):
     doc.add_picture(io.BytesIO(png), width=Cm(width_cm))
     doc.paragraphs[-1].alignment = WD_ALIGN_PARAGRAPH.CENTER
+
+
+def _img_fit(doc: Document, png: bytes, max_w_cm: float, max_h_cm: float):
+    """Picture scaled (aspect preserved) to fit inside max_w x max_h - never wider than the text area."""
+    from PIL import Image as PI
+    w, h = PI.open(io.BytesIO(png)).size
+    k = min(max_w_cm / w, max_h_cm / h)
+    doc.add_picture(io.BytesIO(png), width=Cm(w * k), height=Cm(h * k))
+    doc.paragraphs[-1].alignment = WD_ALIGN_PARAGRAPH.CENTER
+
+
+def _drop_trailing_page_break(doc: Document) -> None:
+    last = doc.paragraphs[-1] if doc.paragraphs else None
+    if last is not None and not last.text and last._p.xpath('.//w:br[@w:type="page"]'):
+        last._p.getparent().remove(last._p)
+
+
+def _landscape_section(doc: Document) -> None:
+    _drop_trailing_page_break(doc)
+    sec = doc.add_section(WD_SECTION.NEW_PAGE)
+    sec.orientation = WD_ORIENT.LANDSCAPE
+    sec.page_width, sec.page_height = Cm(29.7), Cm(21)
+    sec.left_margin = sec.right_margin = Cm(2)
+    sec.top_margin, sec.bottom_margin = Cm(2.2), Cm(2)
+
+
+def _portrait_section(doc: Document) -> None:
+    sec = doc.add_section(WD_SECTION.NEW_PAGE)
+    sec.orientation = WD_ORIENT.PORTRAIT
+    sec.page_width, sec.page_height = Cm(21), Cm(29.7)
+    sec.left_margin = sec.right_margin = Cm(2)
+    sec.top_margin, sec.bottom_margin = Cm(2.2), Cm(2)
 
 
 def _p(doc: Document, text: str, bold: bool = False, italic: bool = False, size: float = 10, color: RGBColor | None = None, style: str | None = None):
@@ -159,7 +191,7 @@ def build_docx(model: dict[str, Any]) -> bytes:
             doc.add_paragraph()
         ov = model["scores"].get("overall") or {}
         _p(doc, f"Overall health score: {ov.get('score', 'n/a')}/100   |   Risk: {ov.get('risk_level', 'n/a')}", bold=True, size=13, color=NAVY)
-        _p(doc, f"QRadar version: {a.get('version') or model['environment'].get('version') or 'n/a'}", size=11)
+        _p(doc, f"QRadar version: {deploy_lic.vtext(model, 'version')}", size=11)
         _p(doc, f"Prepared by: {a['consultant'] or 'IBM Security'}", size=11)
         _p(doc, f"Date: {a['generated']}", size=11)
         _p(doc, cfg["classification"].upper(), size=10, color=GREY)
@@ -178,6 +210,14 @@ def build_docx(model: dict[str, Any]) -> bytes:
         for t in model["summary"].get("paragraphs", []):
             _p(doc, t)
         _bullets(doc, model["summary"].get("highlights", []))
+        hs = model.get("hosts") or {}
+        if hosts_report.has_data(hs):
+            doc.add_heading("Managed host environment", 3)
+            _table(doc, [["Attribute", "Value"]] + hosts_report.summary_rows(hs), [9, 8])
+            crit = hosts_report.critical_host_rows(hs)
+            if crit:
+                doc.add_heading("Critical host summary", 3)
+                _table(doc, [["Host", "Role", "Score", "Why it is critical"]] + crit, [2.4, 3, 1.5, 10])
         if cfg.get("notes"):
             doc.add_heading("Consultant notes", 3)
             _comment(doc, cfg["notes"])
@@ -196,8 +236,7 @@ def build_docx(model: dict[str, Any]) -> bytes:
     if "environment" in secs:
         e = model["environment"]
         doc.add_heading("Environment Overview", 1)
-        _table(doc, [["Attribute", "Value"], ["QRadar version", e.get("version") or "Not determined"], ["Fix pack", e.get("fix_pack") or "Not determined"], ["Build", e.get("build") or "Not determined"],
-                     ["Deployment type", e.get("deployment_type") or "Not determined"], ["Installation type", e.get("install_type") or "Not determined"], ["Hosts", e.get("hosts")]], [5, 11])
+        _table(doc, [["Attribute", "Value"]] + deploy_lic.env_rows(model), [5, 11])
         nodes = model["topology"].get("nodes", [])
         if nodes:
             doc.add_heading("Appliance inventory", 2)
@@ -205,10 +244,27 @@ def build_docx(model: dict[str, Any]) -> bytes:
         sc("environment")
         pb()
     if "deployment" in secs:
+        topo = model["topology"]
+        _landscape_section(doc)                                       # the architecture gets its own landscape page
         doc.add_heading("Deployment", 1)
-        _img(doc, charts.deployment_diagram(model["topology"]), 16.5)
-        doc.add_heading("Deployment validation", 2)
-        _table(doc, [["Check", "Result", "Detail"]] + [[c["name"], c["status"], c["detail"]] for c in model["deployment_checks"]], [4.5, 2.5, 10])
+        doc.add_heading("Deployment Architecture", 2)
+        _img_fit(doc, arch_diagram.architecture_png(topo, "docx"), 24.6, 13.4)
+        _portrait_section(doc)
+        doc.add_heading("Deployment Architecture Summary", 2)
+        _bullets(doc, arch_diagram.architecture_summary(topo))
+        doc.add_heading("Environment Summary", 2)
+        summ = deploy_lic.deployment_summary_rows(topo)
+        _table(doc, [[r[0] for r in summ], [r[1] for r in summ]], [(16.5 - 3.4) / (len(summ) - 1)] * (len(summ) - 1) + [3.4])
+        doc.add_heading("High Availability Assessment", 2)
+        _table(doc, [["Item", "Assessment"]] + deploy_lic.ha_assessment_rows(topo), [3.6, 12.9])
+        hdr, host_rows = deploy_lic.host_table(topo)
+        if host_rows:
+            doc.add_heading("Hosts", 2)
+            _table(doc, [hdr] + host_rows, [3.2, 2.6, 2.8, 2, 2.6, 2.8] if len(hdr) == 6 else [2.8, 2.4, 2.6, 1.8, 2.4, 2.4, 2.4])
+        doc.add_heading("Key Observations", 2)
+        _bullets(doc, deploy_lic.deployment_observations(topo, model["deployment_checks"]))
+        doc.add_heading("Recommendations", 2)
+        _bullets(doc, deploy_lic.deployment_recommendations(topo, model["deployment_checks"]))
         sc("deployment")
         pb()
     if "notifications" in secs:
@@ -225,8 +281,14 @@ def build_docx(model: dict[str, Any]) -> bytes:
             _p(doc, f"Occurrences: {r.get('occurrences', 1)} | First seen: {r.get('first_seen', '-')} | Last seen: {r.get('last_seen', '-')} | "
                     f"Affected: {r.get('affected_object', '-')} | Status: {r.get('status', '-')}", size=9, color=GREY)
             _p(doc, i["message"][:400], italic=True, size=9, color=GREY)
+            if i.get("observation"):
+                _p(doc, "Observed: " + i["observation"])
             _p(doc, "Root cause: " + i["root_cause"])
+            if i.get("impact_level"):
+                _p(doc, f"Impact ({i['impact_level']}): " + i["impact"])
             _p(doc, "Business impact: " + i["business_impact"])
+            if i.get("confidence"):
+                _p(doc, f"Recommendation (confidence {i['confidence']}%):")
             _bullets(doc, i["recommendation"][:4])
             _p(doc, "IBM best practice: " + i["best_practice"], size=9, color=GREY)
             _comment(doc, i.get("comment"))
@@ -234,24 +296,37 @@ def build_docx(model: dict[str, Any]) -> bytes:
         pb()
     if "logsources" in secs:
         l = model["logsources"]
+        rv = model.get("logsource_report") or {}
         doc.add_heading("Log Source Analysis", 1)
         if l.get("total"):
-            _table(doc, [["Total", "Enabled", "Disabled", "Error", "Unknown", "Total EPS", "Avg EPS"], [l["total"], l["enabled"], l["disabled"], l["error"], l["unknown"], f"{l['total_eps']:.0f}", f"{l['average_eps']:.1f}"]])
+            sm = rv["summary"]
+            doc.add_heading("Log Source Executive Summary", 2)
+            _table(doc, [["Total", "Healthy", "Warning", "Critical", "Disabled", "Not reporting", "Health score"],
+                         [sm["total"], sm["healthy"], sm["warning"], sm["critical"], sm["disabled"], sm["no_events"],
+                          f"{sm['health_score']}/100 ({sm['health_label']})" if sm.get("health_score") is not None else "n/a"]])
             pr = l.get("protocols", [])
             _img(doc, charts.bar([p["name"] for p in pr], [p["count"] for p in pr], "Log sources by protocol"), 14)
             _img(doc, charts.pie([p["name"] for p in pr], [p["eps"] for p in pr], "EPS by protocol"), 10)
-            doc.add_heading("Top EPS sources", 2)
-            _table(doc, [["Name", "Type", "Protocol", "EPS"]] + [[s["name"], s["type"], s["protocol"], f"{s['eps']:.1f}"] for s in l["top_eps"][:10]])
-            if l.get("problematic"):
-                doc.add_heading("Problematic log sources", 2)
-                _table(doc, [["Name", "Type", "Status", "EPS", "Reason"]] + [[p["name"], p["type"], p["status"], f"{p['eps']:.1f}", "; ".join(p["reasons"])] for p in l["problematic"][:40]])
+            for title, key, tot in (("Critical findings", "critical_findings", "critical_total"), ("High findings", "high_findings", "high_total")):
+                items = rv.get(key, [])
+                if items:
+                    doc.add_heading(f"{title} (top {len(items)} of {rv.get(tot, len(items))})" if rv.get(tot, 0) > len(items) else f"{title} ({len(items)})", 2)
+                    _table(doc, [["Log source", "Protocol", "Issue", "Last event", "Impact", "Recommendation"]] +
+                           [[i["name"], i["protocol"], i["issue"], i["last_event"], i["impact"], i["recommendation"]] for i in items])
+            if rv.get("recommendations"):
+                doc.add_heading("Recommendations", 2)
+                _bullets(doc, rv["recommendations"])
+            top = rv.get("top_problematic", [])
+            if top:
+                doc.add_heading(f"Top {len(top)} problematic log sources", 2)
+                _table(doc, [["Name", "Type", "Protocol", "Severity", "Status", "EPS", "Issue"]] + [[p["name"], p["type"], p["protocol"], p["severity"], p["status"], f"{p['eps']:.1f}", p["issue"]] for p in top])
+            if rv.get("full_inventory"):
+                doc.add_heading(f"Full log source inventory ({len(rv['inventory'])})", 2)
+                _table(doc, [["Name", "Type", "Protocol", "Status", "Severity", "EPS"]] + [[p["name"], p["type"], p["protocol"], p["status"], p["severity"], f"{p['eps']:.1f}"] for p in rv["inventory"]])
+            else:
+                _p(doc, "Only critical, problematic, no-event, error, disabled, parsing and high-EPS sources are listed. Enable \u201cInclude Full Log Source Inventory\u201d in the report settings to append the complete inventory.", size=9, color=GREY)
         else:
             _p(doc, "No log source data was present in the collected bundle.")
-        for f in [f for f in model["findings"] if f["category"] == "logsources"][:8]:
-            doc.add_heading(f["title"], 3)
-            _p(doc, f["observation"])
-            _bullets(doc, f["recommendation"][:4])
-            _comment(doc, f.get("comment"))
         sc("logsources")
         pb()
     if "wincollect" in secs:
@@ -292,40 +367,130 @@ def build_docx(model: dict[str, Any]) -> bytes:
         pb()
     if "performance" in secs:
         doc.add_heading("Performance Analysis", 1)
-        for name, h in list(model["performance_hosts"].items())[:6]:
-            doc.add_heading(name, 2)
-            ser = h.get("series", {})
-            if ser.get("cpu"):
-                _img(doc, charts.line(ser["cpu"], [("used", "CPU used %", charts.BLUE), ("iowait", "I/O wait %", "#ff832b")], "CPU utilisation", "%", (0, 100), hline=90), 16)
-            if ser.get("memory"):
-                _img(doc, charts.line(ser["memory"], [("used_pct", "Memory used %", charts.PURPLE)], "Memory utilisation", "%", (0, 100), hline=90), 16)
-            if ser.get("disk"):
-                _img(doc, charts.line(ser["disk"], [("await", "await (ms)", "#da1e28"), ("util", "%util", charts.TEAL)], "Disk latency & utilisation"), 16)
-            if h.get("df"):
-                _table(doc, [["Mount", "Size", "Used", "Use %"]] + [[f["mount"], _gb(f["size_bytes"]), _gb(f["used_bytes"]), f"{f['use_pct']:.0f}%"] for f in h["df"] if f.get("size_bytes")][:14])
-        doc.add_heading("Performance findings", 2)
-        rows = [["Host", "Metric", "Severity", "Finding", "Priority"]] + [[p["host"], p["label"], p["severity"], p["finding"], p["priority"]] for p in model["performance_assessments"] if p["severity"] not in ("ok", "info")][:60]
-        if len(rows) > 1:
-            _table(doc, rows, [2.5, 3, 2, 7.5, 1.5], sev_col=2)
+        phosts = model["performance_hosts"]
+        if not phosts or all((h.get("verdict") or {}).get("state") == "unavailable" for h in phosts.values()):
+            _p(doc, perf_report.UNAVAILABLE_MESSAGE)
+        for name, h in list(phosts.items())[:6]:
+            doc.add_heading(name + (f" - {h['role']}" if h.get("role") else ""), 2)
+            _p(doc, perf_report.verdict_text(h))
+            span = h.get("span")
+            if span:
+                _p(doc, f"Capture window {span['start'][:16].replace('T', ' ')} to {span['end'][:16].replace('T', ' ')} UTC ({span['days']} days).")
+            srows = perf_report.summary_rows(h)
+            if srows:
+                _table(doc, [["Metric", "Average", "p95", "Peak", "Samples", "Source"]] + srows, [3.6, 3.6, 1.8, 3.6, 1.6, 2.4])
+            rendered = perf_report.host_charts(h)
+            for key in ("cpu", "memory", "swap", "disk_io", "disk_lat", "network", "errors", "load", "httpd"):
+                if key in rendered:
+                    _img(doc, rendered[key], 16)
+            for note in perf_report.missing_notes(h, rendered):
+                _p(doc, note, italic=True)
+            if h.get("top_cpu"):
+                doc.add_heading("Top 10 CPU processes", 3)
+                _table(doc, [["#", "Process", "PID", "CPU %", "MEM %"]] + perf_report.proc_rows(h["top_cpu"]), [1, 8, 2.5, 2.2, 2.2])
+            if h.get("top_mem"):
+                doc.add_heading("Top 10 memory processes", 3)
+                _table(doc, [["#", "Process", "PID", "CPU %", "MEM %"]] + perf_report.proc_rows(h["top_mem"]), [1, 8, 2.5, 2.2, 2.2])
+            if h.get("top_disks"):
+                doc.add_heading("Top 10 disk utilisation", 3)
+                _table(doc, [["Mount", "Size", "Used", "Free", "Use %", "Level"]] + perf_report.disk_rows(h), [4, 2.4, 2.4, 2.4, 2, 2.4])
+        doc.add_heading("Performance findings and recommendations", 2)
+        issues = perf_report.findings(model, 60)
+        if issues:
+            _table(doc, [["Host", "Metric", "Severity", "Finding", "Priority"]] + [[p["host"], p["label"], p["severity"], p["finding"], p["priority"]] for p in issues], [2.5, 3, 2, 7.5, 1.5], sev_col=2)
+            for p in issues[:10]:
+                if p.get("recommendation"):
+                    doc.add_heading(f"{p['label']} ({p['host']}) - {p.get('impact') or p['risk']}", 3)
+                    _bullets(doc, p["recommendation"][:4])
         else:
-            _p(doc, "No performance risks were identified.")
+            _p(doc, perf_report.no_findings_text(model))
         sc("performance")
+        pb()
+    if "sizing" in secs:
+        sz = model.get("sizing") or {}
+        doc.add_heading("Infrastructure Assessment", 1)
+        if sizing_report.has_data(sz):
+            _p(doc, sizing_report.intro_text(sz), size=9.5)
+            _table(doc, [["Attribute", "Value"]] + sizing_report.summary_rows(sz), [9, 8])
+            doc.add_heading("Host Compliance Matrix", 2)
+            _table(doc, [sizing_report.MATRIX_HEADER] + sizing_report.matrix_rows(sz), [2.2, 2.4, 1.1, 2.4, 1.5, 2.6, 2.4, 2.6], sev_col=7, hex_map=sizing_report.STATUS_HEX)
+            doc.add_heading("Non-Compliant Systems", 2)
+            nc = sizing_report.non_compliant_rows(sz)
+            if nc:
+                _table(doc, [["Host", "Role", "Shortfall", "IBM tier", "Status"]] + nc, [2.4, 2.8, 5.6, 3.6, 2.8], sev_col=4, hex_map=sizing_report.STATUS_HEX)
+                doc.add_heading("Findings, Impact and Recommendations", 2)
+                for b in sizing_report.finding_blocks(sz):
+                    doc.add_heading(f"{b['host']} - {b['metric']} ({b['severity'].upper()})", 3)
+                    _p(doc, "Observation: " + b["observation"], size=9.5)
+                    _p(doc, "Impact: " + b["impact"], size=9.5)
+                    if b["correlation"]:
+                        _p(doc, "Performance correlation: " + b["correlation"], size=9.5, bold=True)
+                    _bullets(doc, b["recommendation"])
+            else:
+                _p(doc, "All assessed hosts meet the IBM recommended CPU, memory and storage allocations.")
+            for n in sizing_report.notes(sz):
+                _p(doc, n, size=8.5, color=GREY)
+        else:
+            _p(doc, "Infrastructure sizing could not be validated: the QRadar version or the host hardware inventory was not present in the collected bundle.")
+        sc("sizing")
+        pb()
+    if "hosts" in secs:
+        hs = model.get("hosts") or {}
+        doc.add_heading("Managed Host Health Assessment", 1)
+        if hosts_report.has_data(hs):
+            _p(doc, hosts_report.intro_text(hs), size=9.5)
+            _table(doc, [["Attribute", "Value"]] + hosts_report.summary_rows(hs), [9, 8])
+            doc.add_heading("Host Health Overview", 2)
+            _table(doc, [hosts_report.OVERVIEW_HEADER] + hosts_report.overview_rows(hs), [1.9, 2.4, 1.1, 2.0, 4.0, 2.0, 1.5, 1.2, 1.3], sev_col=3, hex_map=hosts_report.STATUS_HEX)
+            doc.add_heading("Findings by Host", 2)
+            for b in hosts_report.host_blocks(hs):
+                doc.add_heading(f"{b['title']} ({b['status']}{'' if b['score'] is None else ', score ' + str(b['score'])})", 3)
+                _p(doc, b["identity"], size=8.5, color=GREY)
+                _table(doc, [["Dimension", "Score", "Status", "Evidence"]] + b["dimensions"], [2.8, 1.3, 2.4, 10.5], sev_col=2, hex_map=hosts_report.STATUS_HEX)
+                if b["storage"]:
+                    _table(doc, [["Filesystem", "Used", "Free", "Status"]] + b["storage"], [5, 2.5, 3, 3], sev_col=3, hex_map=hosts_report.STATUS_HEX)
+                if b["services"]:
+                    _table(doc, [["Service", "State", "Restarts", "Errors", "Status", "Note"]] + b["services"], [3, 2.2, 1.6, 1.4, 2.0, 6.8], sev_col=4, hex_map=hosts_report.STATUS_HEX)
+                if b["logs"]:
+                    _table(doc, [["qradar.log / qradar.error category", "Count", "First", "Last", "Severity"]] + b["logs"], [6.2, 1.6, 3.4, 3.4, 2.4])
+                if b["eps"]:
+                    _p(doc, b["eps"], size=8.5, color=GREY)
+                if b["applications"]:
+                    _p(doc, "Applications: " + "; ".join(b["applications"]), size=8.5, color=GREY)
+                for c in b["critical"]:
+                    _p(doc, "Critical: " + c, size=9.5, bold=True)
+                for w in b["warnings"][:6]:
+                    _p(doc, "Warning: " + w, size=9.5)
+                for c in b["correlations"]:
+                    _p(doc, "Host correlation: " + c, size=9.5, bold=True)
+                if b["recommendations"]:
+                    doc.add_heading("Host-specific recommendations", 4)
+                    _table(doc, [["Host", "Recommendation", "Reason"]] + b["recommendations"], [1.8, 9, 6.2])
+                if b["timeline"]:
+                    doc.add_heading("Host timeline", 4)
+                    _table(doc, [["Time", "Event"]] + b["timeline"][:12], [3.4, 13.6])
+            for n in hosts_report.notes(hs):
+                _p(doc, n, size=8.5, color=GREY)
+        else:
+            _p(doc, "No managed host could be identified in the collected bundle.")
+        sc("hosts")
         pb()
     if "licensing" in secs:
         lic = model["licensing"]
         doc.add_heading("Licensing", 1)
         if lic.get("has_data"):
-            rows = [["Metric", "Licensed", "Current", "Peak", "Consumption", "Risk"]]
-            for m in (lic.get("eps"), lic.get("fpm")):
-                if m:
-                    rows.append([m["name"], f"{m['licensed']:,.0f}" if m.get("licensed") else "n/a", f"{m['current']:,.0f}" if m.get("current") is not None else "n/a",
-                                 f"{m['peak']:,.0f}" if m.get("peak") is not None else "n/a", f"{m['consumption_pct']:.0f}%" if m.get("consumption_pct") is not None else "n/a", m["risk"]])
-            _table(doc, rows)
+            _table(doc, [["Attribute", "Value"]] + deploy_lic.lic_summary_rows(lic), [4.5, 12])
+            _table(doc, [["Metric", "Licensed", "Current", "Peak", "Usage", "Risk"]] + deploy_lic.lic_usage_rows(lic))
+            if deploy_lic.lic_record_rows(lic):
+                doc.add_heading("Licence records", 2)
+                _table(doc, [["Licence", "Host", "Kind", "Events", "Flows", "Status", "Expiration"]] + deploy_lic.lic_record_rows(lic))
             for m in (lic.get("eps"), lic.get("fpm")):
                 if m and m.get("series"):
                     _img(doc, charts.licence_chart(m), 15)
+            if deploy_lic.lic_discovery_text(lic):
+                _p(doc, deploy_lic.lic_discovery_text(lic), size=9, color=GREY)
         else:
-            _p(doc, "No licence information was present in the collected bundle.")
+            _p(doc, "No licence information was present in the collected bundle. " + deploy_lic.lic_discovery_text(lic))
         sc("licensing")
         pb()
     if "recommendations" in secs:

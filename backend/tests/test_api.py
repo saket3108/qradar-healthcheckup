@@ -168,7 +168,7 @@ def test_assessment_listing_and_detail(client, admin_headers, completed_assessme
     ("deployment", ["topology", "checks", "environment"]),
     ("logsources-analysis", ["logsources", "wincollect"]),
     ("licensing", ["licensing"]),
-    ("performance", ["hosts", "assessments"]),
+    ("performance", ["hosts", "assessments", "fleet", "diagnostics"]),
     ("health", ["scores", "summary", "top_recommendations"]),
 ])
 def test_data_endpoints(client, admin_headers, completed_assessment, path, keys):

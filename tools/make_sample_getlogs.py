@@ -42,11 +42,15 @@ def deployment_xml(profile: str) -> str:
         if profile == "healthy" and name == "qr-console01":
             ha = ' ha_peer="qr-console02" ha_role="primary" ha_status="Synchronized"'
         hosts.append(f'  <host id="{hid}" hostname="{name}" ip="{ip}" type="{role}" status="{"error" if profile == "troubled" and name == "qr-ec01" else "active"}" version="7.5.0" token="tok-{hid}"{ha}>\n'
-                     f'    <component type="{role}" name="{role.lower()}-{hid}"/>\n  </host>')
+                     f'    <component type="{role}" name="{role.lower()}-{hid}" id="{1000 + hid}"/>\n'
+                     + (f'    <sshTunnel remoteHostIp="10.10.1.10" remotePort="22" name="host_{hid}_tunnel" reverseSource="false"/>\n' if role == "AppHost" else "") + '  </host>')
     if profile == "healthy":
         hosts.append('  <host id="54" hostname="qr-console02" ip="10.10.1.11" type="Console" status="active" version="7.5.0" token="tok-54" ha_peer="qr-console01" ha_role="secondary" ha_status="Synchronized"/>')
     comp = '  <component type="Ecs" host="999" name="orphan-ecs"/>\n' if profile == "troubled" else ""
-    return f'<?xml version="1.0" encoding="UTF-8"?>\n<deployment version="7.5.0">\n' + "\n".join(hosts) + f"\n{comp}</deployment>\n"
+    # routing declared by deployment.xml: EC -> EP -> Console and DN -> FP -> Console (the connection target is the upstream side)
+    cx = "".join(f'  <connection type="{t}"><source id="{1000 + a}"/><target id="{1000 + b}"/></connection>\n'
+                 for t, a, b in (("eventCxn", 56, 55), ("eventCxn", 55, 53), ("flowCxn", 57, 53), ("dnCxn", 59, 57)))
+    return f'<?xml version="1.0" encoding="UTF-8"?>\n<deployment version="7.5.0">\n' + "\n".join(hosts) + f"\n{comp}{cx}</deployment>\n"
 
 
 def sar_text(host_name: str, cpus: int, profile: str, rnd: random.Random, day: datetime) -> str:
@@ -151,22 +155,52 @@ def tables(profile: str, rnd: random.Random) -> dict[str, str]:
         [3, "warning", "Disk usage on /store reached 81%", "qr-ep01", 0, (now - timedelta(days=1)).isoformat()],
     ]
     t["notification_view"] = copy_block("notification_view", ["id", "severity", "message", "host", "closed", "create_time"], notif)
-    types = {1: "Microsoft Windows Security Event Log", 2: "Linux OS", 3: "Palo Alto PA Series", 4: "Cisco ASA", 5: "Universal DSM", 6: "AWS CloudTrail", 7: "Office 365 Message Trace", 8: "Oracle Database Listener", 9: "Check Point", 10: "SIM Generic Log DSM"}
-    protocols = {1: "WinCollect", 2: "Syslog", 3: "TLS Syslog", 4: "UDP Multiple", 5: "JDBC", 6: "Amazon AWS S3 REST API", 7: "Office 365 Message Trace REST API", 8: "Log File", 9: "OPSEC/LEA", 10: "SNMPv3", 11: "Microsoft Azure Event Hubs"}
-    t["sensordevicetype"] = copy_block("sensordevicetype", ["id", "name"], [[k, v] for k, v in types.items()])
-    t["sensorprotocol"] = copy_block("sensorprotocol", ["id", "name"], [[k, v] for k, v in protocols.items()])
+    # --- log sources in the real get_logs layout: sensordevice has no protocol/status text; the protocol is reached through
+    #     spconfig -> sensorprotocolconfig -> sensorprotocol, and the DSM through devicetypeid -> sensordevicetype.
+    protocols = {0: ("Syslog", "Syslog"), 22: ("TLSSyslog", "TLS Syslog"), 8: ("JDBC", "JDBC"), 11: ("SNMPv1", "SNMPv1"), 1: ("SNMPv2", "SNMPv2"), 2: ("LEA", "OPSEC/LEA"),
+                 15: ("LogFileProtocol", "Log File"), 39: ("WinCollect", "WinCollect"), 62: ("AmazonAWSRESTAPI", "Amazon AWS S3 REST API"),
+                 70: ("Office365RESTAPI", "Office 365 REST API"), 32: ("SmbTailProtocol", "SMB Tail"), 12: ("Forwarded", None), 19: ("CiscoFirepowerEstreamer", "Cisco Firepower eStreamer")}
+    t["sensorprotocol"] = copy_block("sensorprotocol", ["id", "protocolname", "autodiscoveryport", "transmissionprotocol", "protocoldescription"],
+                                     [[k, v[0], 0, "UDP,TCP" if k == 0 else None, v[1]] for k, v in protocols.items()])
+    # (id, devicetypename, description, category id, default_protocol)
+    types = {1: ("WindowsAuthServer", "Microsoft Windows Security Event Log", 3, 0), 2: ("LinuxServer", "Linux OS", 3, 0), 3: ("PaSeries", "Palo Alto PA Series", 2, 0),
+             4: ("ASA", "Cisco Adaptive Security Appliance (ASA)", 2, 0), 5: ("UniversalDSM", "Universal DSM", 5, None), 6: ("AmazonAWSCloudTrail", "Amazon AWS CloudTrail", 5, 62),
+             7: ("Office365", "Microsoft Office 365", 5, 70), 8: ("OracleDBListener", "Oracle Database Listener", 5, 8), 9: ("CheckPoint", "Check Point FireWall-1", 2, 2),
+             10: ("GenericLogDSM", "SIM Generic Log DSM", 4, 0), 11: ("FortiGate", "Fortinet FortiGate Security Gateway", 2, 0),
+             12: ("WinCollectAgent", "Microsoft Windows Security Event Log (WinCollect)", 3, None), 13: ("SIMAudit", "SIM Audit", 4, None)}
+    t["sensordevicetype"] = copy_block("sensordevicetype", ["id", "devicetypename", "devicetypedescription", "devicecategoryid", "default_protocol"],
+                                       [[k, v[0], v[1], v[2], v[3]] for k, v in types.items()])
+    t["sensordevicecategory"] = copy_block("sensordevicecategory", ["id", "categoryname", "categorydescription"],
+                                           [[2, "Firewall/Router", ""], [3, "Authentication/Authorization", ""], [4, "SEM/SIM", ""], [5, "SW/Integration", ""]])
+    # protocol configurations (config 0 is QRadar's built-in 'default syslog')
+    configs = {0: 0, 1: 22, 2: 8, 3: 11, 4: 2, 5: 15, 6: 39, 7: 62, 8: 70, 9: 32}
+    t["sensorprotocolconfig"] = copy_block("sensorprotocolconfig", ["id", "spid", "configname", "defaultconfig", "status_record"],
+                                           [[k, v, "default syslog" if k == 0 else f"cfg-{k}", "t" if k == 0 else "f", None] for k, v in configs.items()])
+    t["sensorprotocolconfigparameters"] = copy_block("sensorprotocolconfigparameters", ["name", "sensorprotocolconfigid", "value", "id", "paramtype"],
+                                                     [["serviceType", 5, "SFTP", 1, "OPTION"]])
+    t["sensordeviceprotocols"] = copy_block("sensordeviceprotocols", ["sensordevicetypeid", "sensorprotocolid", "id", "documented"],
+                                            [[5, 0, 1, "t"], [5, 22, 2, "t"], [5, 12, 3, "t"], [12, 39, 4, "t"]])
+    t["deployed_component"] = copy_block("deployed_component", ["id", "name", "managed_host_id", "component_id", "changed"], [[7, "eventcollector0", 56, 113, "f"]])
     n_ls = 140 if profile == "troubled" else 60
     ls_rows = []
+    # type -> spconfig (None means: resolved through the DSM default / documented protocol)
+    spcfg = {1: 0, 2: 0, 3: 1, 4: 0, 5: None, 6: 7, 7: 8, 8: 2, 9: 4, 10: 5, 11: 0, 12: 6}
+    ms = lambda dt: int(dt.timestamp() * 1000)
+    names = {11: "Fortigate"}
     for i in range(n_ls):
-        tid = rnd.choice(list(types))
-        pid = {1: 1, 2: 2, 3: 3, 4: 4, 5: 2, 6: 6, 7: 7, 8: 5, 9: 9, 10: 8}[tid]
+        tid = rnd.choice([k for k in types if k != 13])
         r = rnd.random()
         status = "error" if profile == "troubled" and r < 0.08 else "disabled" if r < 0.14 else "enabled"
         silent = profile == "troubled" and 0.08 <= r < 0.2
         last = now - (timedelta(days=rnd.randint(3, 40)) if silent else timedelta(minutes=rnd.randint(1, 50)))
-        eps = round(rnd.expovariate(1 / 120) if status == "enabled" and not silent else 0, 2)
-        ls_rows.append([i + 1, f"{types[tid].split()[0]}-{i + 1:03d}", f"10.20.{i // 250}.{i % 250 + 1}", tid, pid, "t" if status != "disabled" else "f", status if status == "error" else "", eps, last.isoformat(), "f"])
-    t["sensordevice"] = copy_block("sensordevice", ["id", "devicename", "deviceid", "devicetypeid", "protocolid", "enabled", "status", "eps", "last_event", "deleted"], ls_rows)
+        eps = round(rnd.expovariate(1 / 120) if status == "enabled" and not silent else 0)
+        nm = names.get(tid) or types[tid][0]
+        ls_rows.append([i + 1, f"10.20.{i // 250}.{i % 250 + 1}", f"{nm} @ 10.20.{i // 250}.{i % 250 + 1}", "", "7", "t" if status != "disabled" else "f", "t", "t", tid,
+                        spcfg[tid], ms(last), ms(now - timedelta(days=200)), eps, eps * 2, f"10.20.{i // 250}.{i % 250 + 1}", "f"])
+    # QRadar's own components (category SEM/SIM) live in the same table
+    ls_rows.append([9001, "127.0.0.1", "SIM Audit-2 :: qr-console01", "", "7", "t", "f", "t", 13, None, ms(now), ms(now - timedelta(days=300)), 3, 40, None, "f"])
+    t["sensordevice"] = copy_block("sensordevice", ["id", "hostname", "devicename", "devicedescription", "eccomponentid", "deviceenabled", "autodiscovered", "deployed", "devicetypeid",
+                                                    "spconfig", "timestamp_last_seen", "creationdate", "eps60s", "peakeps60s", "sending_ip", "gateway"], ls_rows)
     n_agents = 95
     wc = []
     for i in range(n_agents):
@@ -186,6 +220,13 @@ def tables(profile: str, rnd: random.Random) -> dict[str, str]:
                      14 if a[1] == "ThreatIntel" and profile == "troubled" else 0, "Container exited with code 137 (OOMKilled)" if a[1] == "User Behavior Analytics" and profile == "troubled" else None])
     t["installed_application_instance"] = copy_block("installed_application_instance", ["id", "installed_application_id", "managed_host", "status", "cpu_usage", "memory_percent", "restart_count", "error"], inst)
     t["license"] = copy_block("license", ["type", "value", "expiry"], [["eps", 25000, (now + timedelta(days=(45 if profile == "troubled" else 400))).isoformat()], ["fpm", 1200000, None], ["apps", 10, None]])
+    # real get_logs licence layout: serverhost ids differ from managedhost ids, licence text is a key=value blob
+    exp = (now + timedelta(days=(45 if profile == "troubled" else 400))).strftime("%Y%m%d%H:%M:%S")
+    sh = [[100 + h[0], h[0], h[1], h[2]] for h in HOSTS]
+    t["serverhost"] = copy_block("serverhost", ["id", "managed_host_id", "hostname", "ip"], sh)
+    blob = lambda ident, ev, fl, e: f"identity={ident}\\nconsoleEventLimit={ev}\\nflowLimit={fl}\\nlicenseExpiration={e}\\nlicenseType=Software"
+    t["license_key"] = copy_block("license_key", ["license_id", "host_id", "deployed", "license_deployed", "license_identity"],
+                                  [[1, 153, "t", blob("QRadar Console", 25000, 1200000, exp), "QRadar Console"], [2, 158, "t", blob("QRadar App Host", 1000, 0, "9999010100:00:00"), "QRadar App Host"]])
     eps_hist, fpm_hist = [], []
     for d in range(120, 0, -1):
         base = (17000 + (120 - d) * 85) if profile == "troubled" else (9000 + (120 - d) * 12)
@@ -208,6 +249,14 @@ def build(path: str, profile: str, seed: int) -> None:
     files[f"{root}/qr-console01/store/configservices/staging/globalconfig/deployment.xml"] = deployment_xml(profile).encode()
     files[f"{root}/qr-console01/VERSION"] = b"QRadar 7.5.0 UP8 Build 20240101123456\nIBM Security QRadar SIEM\n"
     files[f"{root}/qr-console01/system_info/dmidecode.txt"] = b"System Information\n\tManufacturer: VMware, Inc.\n\tProduct Name: VMware Virtual Platform\n"
+    files[f"{root}/qr-console01/opt/qradar/conf/nva.conf"] = (b"BUILD_VERSION=2024_1_0_20240101123456\nEXTRA_VERSION=Internal build version: 2024.1.0.20240101123456.<br>OS is Red Hat Enterprise Linux release 8.10 (Ootpa)<br>"
+                                                              b"Kernel is Linux qr-console01 4.18.0-553.el8_10.x86_64<br>\n")
+    files[f"{root}/qr-console01/var/log/hotfix_patcher.log"] = b"No hotfix history available.\n"
+    csv_dir = f"{root}/qr-console01/pipelinePerformanceCsvFiles"
+    files[f"{csv_dir}/pipeline_performance_ecs_ep.csv"] = ("Month,Day,Hour,60sEventRate,300sEventRate,900sEventRate,MaxSeen\n" + "".join(
+        f"Nov,4,04:{m:02d}:55,{(40 + m) * 100:.2f},{(38 + m) * 100:.2f},{(36 + m) * 100:.2f},8000.00\n" for m in range(0, 30))).encode()
+    files[f"{csv_dir}/pipeline_performance_incoming_flows.csv"] = ("Month,Day,Time,60s_raw,60s,peak_in_last_60s_raw,peak_in_last_60s,max_seen_raw,max_seen,license_threshold\n" + "".join(
+        f"Nov,4,04:{m:02d}:09,0.00,0.00,0.00,0.00,0.00,0.00,20000.00\n" for m in range(0, 30))).encode()
     files[f"{root}/qr-console01/opt/qradar/conf/masterlist"] = ("\n".join(h[2] for h in HOSTS)).encode()
     for hid, name, ip, role, cpus, ram, disk in HOSTS:
         d = f"{root}/{name}_{ip}"

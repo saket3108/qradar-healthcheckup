@@ -1,18 +1,28 @@
+import { Search } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Async, CommentBox, EmptyState, Kpi, PageHeader, Section } from "@/components/common";
 import { ChartTooltip, Donut, Legend, PALETTE, TreemapChart, axisProps, gridProps } from "@/components/charts/ChartKit";
 import { Badge, SeverityBadge, StatusBadge } from "@/components/ui/badges";
+import { Input } from "@/components/ui/primitives";
 import { Segmented } from "@/components/ui/tabs";
+import { FILTERS, applyFilter, filterCount, searchSources, type FilterKey } from "@/lib/logsourceSearch";
 import { useAssessmentCtx } from "@/pages/AssessmentLayout";
 import { useComments, useLogSourceAnalysis, useSaveComment } from "@/lib/queries";
 import { fmtDate, fmtNum, sevColor, timeAgo } from "@/lib/utils";
-import type { LogSourceSummary, WcAgent, WinCollectSummary } from "@/types";
+import type { LogSourceRow, LogSourceSummary, WcAgent, WinCollectSummary } from "@/types";
 
-export const PROTOCOL_GROUPS = ["Syslog", "TCP", "UDP", "TLS", "SNMP", "JDBC", "WinCollect", "AWS", "Azure", "Office365", "SFTP", "OPSEC", "LEEF", "REST API", "Universal DSM"];
+export const PROTOCOL_GROUPS = ["Syslog", "TCP Syslog", "UDP Syslog", "TLS Syslog", "WinCollect", "JDBC", "SNMP", "SMB", "SFTP", "FTP", "Log File", "LEEF", "CEF", "REST API", "AWS", "Amazon S3", "CloudWatch", "Azure", "Office365", "Microsoft Graph", "OPSEC", "Cisco eStreamer", "NetFlow", "sFlow", "JFlow", "Universal DSM", "Raw TCP/UDP", "Security Directory Server", "SEM"];
 
 export function generalRecommendation(ls: LogSourceSummary): string {
   const out: string[] = [];
+  if (ls.groups?.length) {
+    out.push(...ls.groups.filter((g) => g.severity !== "low").slice(0, 6).map((g) => g.recommendation));
+    const top = ls.top_eps.slice(0, 3);
+    if (top.length) out.push(`The highest-volume sources are ${top.map((t) => `${t.name} (${fmtNum(t.eps)} EPS)`).join(", ")}; review them for noise reduction and event coalescing.`);
+    if (!ls.groups.some((g) => g.severity !== "low")) out.unshift("All log sources are reporting as expected.");
+    return out.join("\n");
+  }
   if (ls.error) out.push(`Investigate the ${ls.error} log source(s) in error state: verify credentials, network reachability and protocol configuration, then re-enable them.`);
   if (ls.silent_count) out.push(`${ls.silent_count} enabled log source(s) have stopped sending events. Confirm the source is still forwarding and add log source inactivity alerts.`);
   if (ls.unparsed_types) out.push(`${ls.unparsed_types} log source type(s) show parsing or unknown-event symptoms. Validate DSM versions and consider custom DSM extensions.`);
@@ -60,16 +70,84 @@ function ProtocolCharts({ ls }: { ls: LogSourceSummary }) {
   );
 }
 
+const SEV_TONE: Record<string, string> = { critical: "critical", high: "high", medium: "medium", low: "info", healthy: "ok" };
+function HealthScoreCard({ ls }: { ls: LogSourceSummary }) {
+  const hs = ls.health_score;
+  if (!hs) return null;
+  const tone = hs.score == null ? "neutral" : hs.score >= 90 ? "ok" : hs.score >= 75 ? "medium" : hs.score >= 50 ? "high" : "critical";
+  return (
+    <div className="card-surface flex flex-wrap items-center gap-4 p-4" data-testid="ls-health-score">
+      <div><div className="label-caps">Log source health score</div>
+        <div className="mt-1 text-4xl font-semibold tabular-nums" style={{ color: `hsl(var(--${tone === "neutral" ? "muted-foreground" : tone === "ok" ? "sev-ok" : `sev-${tone}`}))` }}>{hs.score ?? "n/a"}<span className="text-base text-muted-foreground">/100</span></div></div>
+      <div className="min-w-[200px] flex-1 text-sm"><div className="font-medium">{hs.label}</div><div className="text-xs text-muted-foreground">{hs.basis}. Scale: 100 all healthy · 90 minor · 75 moderate · 50 significant · 25 critical.</div></div>
+    </div>
+  );
+}
+
+function ProtocolBadge({ s }: { s: LogSourceRow }) {
+  const tip = s.protocol_group === "Unknown" ? "Protocol could not be determined from the bundle" : `${s.protocol_method} · ${s.protocol_table ?? "metadata"} · ${s.protocol_confidence}% confidence${s.protocol_id ? ` · protocol id ${s.protocol_id}` : ""}`;
+  return <span title={tip} className="cursor-help text-xs">{s.protocol}<span className="ml-1 text-[10px] text-muted-foreground">{s.protocol_confidence}%</span></span>;
+}
+
+const PAGE = 50;
+function Inventory({ sources, truncated }: { sources: LogSourceRow[]; truncated: boolean }) {
+  const [q, setQ] = useState("");
+  const [filter, setFilter] = useState<FilterKey>("all");
+  const [limit, setLimit] = useState(PAGE);
+  const rows = useMemo(() => applyFilter(searchSources(sources, q), filter), [sources, q, filter]);
+  const shown = rows.slice(0, limit);
+  return (
+    <Section title="Log source inventory" description={`${rows.length} of ${sources.length} log sources${truncated ? " (inventory capped)" : ""}`}
+      actions={<div className="relative w-64"><Search className="pointer-events-none absolute left-2.5 top-2.5 size-4 text-muted-foreground" />
+        <Input aria-label="Search log sources" placeholder="Search name, type, protocol, host, IP, status…" className="pl-8" value={q} onChange={(e) => { setQ(e.target.value); setLimit(PAGE); }} /></div>}
+      bodyClassName="p-0">
+      <div className="flex flex-wrap gap-1.5 border-b p-3" role="group" aria-label="Log source filters">
+        {FILTERS.map((f) => { const on = filter === f.key; return (
+          <button key={f.key} type="button" aria-pressed={on} onClick={() => { setFilter(f.key); setLimit(PAGE); }}
+            className={`rounded-full border px-3 py-1 text-xs font-medium transition-colors ${on ? "border-primary bg-primary/10 text-foreground" : "text-muted-foreground hover:text-foreground"}`}>
+            {f.label} <span className="tabular-nums opacity-70">{filterCount(sources, f.key)}</span></button>); })}
+      </div>
+      {rows.length === 0 ? <div className="p-4"><EmptyState title="No log sources match" description="Try a different search term or filter." /></div> : (
+        <div className="overflow-x-auto"><table className="w-full min-w-[980px] text-sm" aria-label="Log sources">
+          <thead><tr className="border-b text-left [&>th]:px-4 [&>th]:py-2.5">{["Name", "Identifier", "Type", "Protocol", "Status", "Severity", "EPS", "Last event", "Collector", "Issue"].map((h) => <th key={h} className="label-caps">{h}</th>)}</tr></thead>
+          <tbody>{shown.map((p) => <tr key={p.id} className="border-b last:border-0 [&>td]:px-4 [&>td]:py-2 hover:bg-accent/40">
+            <td className="font-medium">{p.name}</td><td className="font-mono text-xs">{p.target_host ?? p.identifier ?? "—"}</td><td className="max-w-[200px] truncate text-muted-foreground" title={p.type}>{p.type}</td>
+            <td><ProtocolBadge s={p} /></td><td><StatusBadge status={p.status} /></td><td><Badge tone={SEV_TONE[p.severity] ?? "neutral"}>{p.severity}</Badge></td>
+            <td className="tabular-nums">{fmtNum(p.eps, 1)}</td><td className="text-xs" title={fmtDate(p.last_event)}>{p.last_event ? timeAgo(p.last_event) : "never"}</td>
+            <td className="text-xs">{p.host ?? "—"}</td><td className="max-w-[260px] text-xs text-muted-foreground">{p.issue || "—"}</td></tr>)}</tbody></table></div>
+      )}
+      {rows.length > shown.length && <div className="border-t p-3 text-center"><button type="button" className="text-xs font-medium text-primary hover:underline" onClick={() => setLimit((l) => l + PAGE * 4)}>Show more ({rows.length - shown.length} remaining)</button></div>}
+    </Section>
+  );
+}
+
+function FindingGroups({ ls }: { ls: LogSourceSummary }) {
+  if (!ls.groups?.length) return null;
+  return (
+    <Section title="Findings" description="Grouped by problem and protocol, generated from the actual log source data">
+      <ul className="space-y-2">{ls.groups.slice(0, 12).map((g) => (
+        <li key={g.key} className="flex items-start gap-3 rounded-lg border p-3 text-sm"><Badge tone={SEV_TONE[g.severity] ?? "neutral"}>{g.severity}</Badge>
+          <div><div className="font-medium">{g.title}</div><div className="text-xs text-muted-foreground">{g.action}</div>
+            {g.sources.length > 0 && <div className="mt-1 text-xs text-muted-foreground" title={g.sources.join(", ")}>{g.sources.slice(0, 4).join(", ")}{g.count > 4 ? ` +${g.count - 4} more` : ""}</div>}</div></li>))}</ul>
+    </Section>
+  );
+}
+
 function LogSourcePart({ ls, id, canEdit }: { ls: LogSourceSummary; id: string; canEdit: boolean }) {
   const reco = useRecoComment(id, "general-recommendation", generalRecommendation(ls));
   const [sev, setSev] = useState("all");
   const rows = ls.problematic.filter((p) => sev === "all" || p.severity === sev);
   return (
     <div className="space-y-6">
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-7">
-        <Kpi label="Total" value={fmtNum(ls.total)} /><Kpi label="Active" value={fmtNum(ls.enabled)} tone="ok" /><Kpi label="Disabled" value={fmtNum(ls.disabled)} /><Kpi label="Error" value={fmtNum(ls.error)} tone="critical" />
-        <Kpi label="Unknown" value={fmtNum(ls.unknown)} /><Kpi label="Total EPS" value={fmtNum(ls.total_eps)} /><Kpi label="Average EPS" value={fmtNum(ls.average_eps, 1)} sub="per log source" />
+      <HealthScoreCard ls={ls} />
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-8">
+        <Kpi label="Total" value={fmtNum(ls.total)} /><Kpi label="Healthy" value={fmtNum(ls.healthy ?? ls.enabled)} tone="ok" /><Kpi label="Warning" value={fmtNum(ls.warning ?? 0)} tone="medium" />
+        <Kpi label="Critical" value={fmtNum(ls.critical ?? ls.error)} tone="critical" /><Kpi label="Disabled" value={fmtNum(ls.disabled)} /><Kpi label="Unknown" value={fmtNum(ls.unknown)} />
+        <Kpi label="Total EPS" value={fmtNum(ls.total_eps)} /><Kpi label="Average EPS" value={fmtNum(ls.average_eps, 1)} sub="per log source" />
       </div>
+      {ls.unknown_protocols && ls.unknown_protocols.count > 0 && <p role="note" className="text-xs text-muted-foreground">{ls.unknown_protocols.count} log source(s) have a protocol that could not be determined: {ls.unknown_protocols.reasons.map((r) => r.reason).join(" | ")}</p>}
+      {ls.sources && <Inventory sources={ls.sources} truncated={!!ls.sources_truncated} />}
+      <FindingGroups ls={ls} />
       <div className="grid gap-4 lg:grid-cols-2">
         <Section title="Top EPS sources" bodyClassName="p-0"><table className="w-full text-sm"><thead><tr className="border-b text-left [&>th]:px-4 [&>th]:py-2"><th className="label-caps">Name</th><th className="label-caps">Type</th><th className="label-caps">Protocol</th><th className="label-caps text-right">EPS</th></tr></thead>
           <tbody>{ls.top_eps.slice(0, 10).map((t) => <tr key={t.name} className="border-b last:border-0 [&>td]:px-4 [&>td]:py-2"><td className="font-medium">{t.name}</td><td className="text-muted-foreground">{t.type}</td><td>{t.protocol}</td><td className="text-right tabular-nums">{fmtNum(t.eps, 1)}</td></tr>)}</tbody></table></Section>
