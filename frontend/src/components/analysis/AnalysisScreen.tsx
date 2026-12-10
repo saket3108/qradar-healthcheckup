@@ -22,9 +22,7 @@ import {
   Activity,
   Terminal,
   Cpu,
-  Layers,
   Radio,
-  Workflow,
   Compass,
 } from "lucide-react";
 import { useMemo, useState } from "react";

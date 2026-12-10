@@ -7,7 +7,7 @@ import { vi } from "vitest";
 import App from "@/App";
 import { store } from "@/store";
 import { loggedIn, logout } from "@/store/auth";
-import type { Role, User } from "@/types";
+import type { Overview, Role, User } from "@/types";
 import assessment from "./fixtures/assessment.json";
 import assessments from "./fixtures/assessments.json";
 import overview from "./fixtures/overview.json";
