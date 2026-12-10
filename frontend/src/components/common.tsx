@@ -18,9 +18,9 @@ export function PageHeader({ title, description, actions }: { title: string; des
   );
 }
 
-export function Section({ title, description, actions, children, className, bodyClassName }: { title?: ReactNode; description?: ReactNode; actions?: ReactNode; children: ReactNode; className?: string; bodyClassName?: string }) {
+export function Section({ title, description, actions, children, className, bodyClassName, ...rest }: { title?: ReactNode; description?: ReactNode; actions?: ReactNode; children: ReactNode; className?: string; bodyClassName?: string; [key: string]: unknown }) {
   return (
-    <Card className={className}>
+    <Card className={className} {...rest}>
       {(title || actions) && (
         <CardHeader>
           <div><CardTitle>{title}</CardTitle>{description && <CardDescription className="mt-0.5">{description}</CardDescription>}</div>

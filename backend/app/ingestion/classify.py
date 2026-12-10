@@ -17,6 +17,8 @@ _RULES: list[tuple[str, re.Pattern[str]]] = [
     ("wincollect", re.compile(r"wincollect|win_collect", re.I)),
     ("application", re.compile(r"installed_application|app_framework|appframework|(^|/)apps?(/|_)|docker[_-]?(ps|inspect)|\bapp[_-]?instance", re.I)),
     ("logsource", re.compile(r"sensordevice|log_?sources?|logsource", re.I)),
+    # psql text exports of the QRadar PostgreSQL health views (get_logs DB_Text/q_db_size, q_table_size, q_table_bloat)
+    ("db_dump", re.compile(r"(^|/)DB_Text/q_(db_size|table_size|table_bloat)\.", re.I)),
     ("db_dump", re.compile(r"(\.sql|\.dump|\.pgdump|\.pg_dump|\.copy|_view|\.tsv|\.csv)(\.gz)?$|postgres|pg_dump|notification_view|managedhost", re.I)),
     ("sar", re.compile(r"(^|/)(sar|sa)[^/]*$|(^|/)sa\d{2}(\.gz)?$|sysstat|iostat|(^|/)sar_", re.I)),
     ("system", re.compile(r"(^|/)(df|free|top|ps|uptime|lsblk|lscpu|ifconfig|dmesg|vmstat|mount|hostname|uname|cpuinfo|meminfo|"

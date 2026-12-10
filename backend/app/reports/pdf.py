@@ -14,7 +14,7 @@ from reportlab.platypus import (BaseDocTemplate, Frame, Image, KeepTogether, Pag
 from reportlab.platypus.tableofcontents import TableOfContents
 from xml.sax.saxutils import escape
 
-from app.reports import arch_diagram, charts, deploy_lic, hosts_report, perf_report, sizing_report
+from app.reports import app_rows, arch_diagram, charts, deploy_lic, hosts_report, offenses_report, dbstats_report, perf_report, refset_report, sizing_report
 from app.reports.model import SECTION_LABELS
 
 NAVY, BLUE = colors.HexColor("#0f2a4a"), colors.HexColor("#0f62fe")
@@ -304,6 +304,33 @@ def build_pdf(model: dict[str, Any]) -> bytes:
         section_comment("notifications")
         story.append(PageBreak())
 
+    if "offenses" in secs:
+        off = model.get("offenses") or {}
+        story.append(Paragraph("Offense Analysis", st["H1"]))
+        if offenses_report.has_data(off):
+            def ostatus_cell(txt: str):
+                col = offenses_report.STATUS_HEX.get(txt.lower(), "1F2328")
+                return Paragraph(f'<font color="#{col}"><b>{esc(txt)}</b></font>', st["Cell"])
+            story.append(Paragraph(esc(offenses_report.intro_text(off)), st["B"]))
+            story.append(tbl([["Attribute", "Value"]] + offenses_report.summary_rows(off), [90 * mm, 80 * mm], st))
+
+            trows = offenses_report.threshold_rows(off)
+            story.append(Paragraph("Offense Threshold Analysis (IBM Default Limits)", st["H2"]))
+            story.append(tbl([offenses_report.THRESHOLD_HEADER] + [r[:-1] + [ostatus_cell(r[-1])] for r in trows],
+                             [40 * mm, 26 * mm, 26 * mm, 26 * mm, 26 * mm, 26 * mm], st))
+
+            recs = offenses_report.recommendation_rows(off)
+            if recs:
+                story.append(Paragraph("Offense Recommendations & Tuning", st["H2"]))
+                story.append(tbl([["Level", "Title", "Recommendation"]] + [[ostatus_cell(r[0]), Paragraph(esc(r[1]), st["CellB"]), Paragraph(esc(r[2]), st["Cell"])] for r in recs],
+                                 [24 * mm, 46 * mm, 100 * mm], st))
+            if off.get("limits_note"):
+                story.append(Paragraph(esc(off["limits_note"]), st["Small"]))
+        else:
+            story.append(Paragraph("Offense counts are not included in a get_logs bundle. Counts can be entered manually from the QRadar Console or REST API.", st["B"]))
+        section_comment("offenses")
+        story.append(PageBreak())
+
     if "logsources" in secs:
         l = model["logsources"]
         rv = model.get("logsource_report") or {}
@@ -372,11 +399,12 @@ def build_pdf(model: dict[str, Any]) -> bytes:
         ap = model["applications"]
         story.append(Paragraph("Application Analysis", st["H1"]))
         if ap.get("total"):
-            story.append(tbl([["Running", "Stopped", "Degraded", "Error"], [ap["running"], ap["stopped"], ap["degraded"], ap["error"]]], [42 * mm] * 4, st))
+            story.append(tbl([["Total", "Running", "Stopped", "Error", "High Risk"], [ap.get("total", 0), ap.get("running", 0), ap.get("stopped", 0), ap.get("error", 0), ap.get("high_risk", 0)]], [33 * mm] * 5, st))
             story.append(Spacer(1, 6))
-            story.append(tbl([["Application", "Version", "Host", "Status", "CPU", "Memory", "Restarts"]] + [[i["name"], i.get("version") or "-", i.get("host") or "-", i["status"],
-                         f"{i['cpu_pct']:.0f}%" if i.get("cpu_pct") is not None else "-", f"{i['memory_pct']:.0f}%" if i.get("memory_pct") is not None else "-", i.get("restart_count", 0)] for i in ap["items"][:40]],
-                        [40 * mm, 20 * mm, 30 * mm, 20 * mm, 16 * mm, 20 * mm, 24 * mm], st))
+            for ln in app_rows.summary_lines(ap) + (ap.get("assessment") or []):
+                story.append(Paragraph(esc(ln), st["B"]))
+            story.append(Spacer(1, 4))
+            story.append(tbl([app_rows.HEADER] + app_rows.rows(ap["items"], 50), [36 * mm, 16 * mm, 20 * mm, 22 * mm, 34 * mm, 22 * mm, 20 * mm], st))
             for i in [x for x in ap["items"] if x["issues"]][:12]:
                 block = [Paragraph(f"{esc(i['name'])} - {esc(i['status'])}", st["H3"]), Paragraph(f"<b>Observation:</b> {esc(i['observation'])}", st["B"]), Paragraph(f"<b>Impact:</b> {esc(i['impact'])}", st["B"]),
                          Paragraph(f"<b>Priority:</b> {esc(i['priority'])}", st["B"])] + [Paragraph(esc(r), st["Bullet"], bulletText="\u2022") for r in i["recommendation"][:3]]
@@ -386,6 +414,88 @@ def build_pdf(model: dict[str, Any]) -> bytes:
         else:
             story.append(Paragraph("No application data was present in the collected bundle.", st["B"]))
         section_comment("applications")
+        story.append(PageBreak())
+
+    if "referencesets" in secs:
+        rs = model.get("referencesets") or {}
+        story.append(Paragraph("Reference Set Assessment", st["H1"]))
+        if refset_report.has_data(rs):
+            story.append(Paragraph("Executive summary", st["H2"]))
+            for ln in rs["executive_summary"]:
+                story.append(Paragraph(esc(ln), st["Bullet"], bulletText="\u2022"))
+            for ln in refset_report.consultant_lines(rs):
+                story.append(Paragraph(f"<font color='#DA1E28'><b>{esc(ln)}</b></font>", st["B"]))
+            story.append(Spacer(1, 4))
+            story.append(tbl([["Metric", "Value"]] + refset_report.summary_rows(rs), [90 * mm, 40 * mm], st))
+            lbl, vals, risks = refset_report.chart_data(rs)
+            story.append(Paragraph("Largest reference sets", st["H2"]))
+            story.append(img(charts.refset_chart(lbl, vals, risks), 150))
+            def risk_cell(txt: str):
+                return Paragraph(f'<font color="#{refset_report.RISK_HEX.get(txt.lower(), "1F2328")}"><b>{esc(txt)}</b></font>', st["Cell"])
+            story.append(KeepTogether([Paragraph("Top risk reference sets", st["H2"]),
+                                       Paragraph("The ten largest reference sets plus every set rated High or Critical. The full inventory is not reproduced.", st["Small"]),
+                                       tbl([refset_report.HEADER] + [r[:3] + [risk_cell(r[3]), r[4]] for r in refset_report.table_rows(rs)], [68 * mm, 24 * mm, 26 * mm, 20 * mm, 32 * mm], st)]))
+            story.append(Paragraph("Reference Set Findings", st["H2"]))
+            for ln in rs["narrative"]:
+                story.append(Paragraph(esc(ln), st["B"]))
+            sets = refset_report.analysis_sets(rs)
+            if sets:
+                story.append(Paragraph("Consultant analysis of expensive reference sets", st["H2"]))
+                for x in sets:
+                    block = [Paragraph(f"{esc(x['name'])} - {x['current_count']:,} entries, {esc(x['ttl_display'])}, "
+                                       f"<font color='#{refset_report.RISK_HEX.get(x['risk'].lower(), '1F2328')}'>{esc(x['risk'])}</font>", st["H3"]),
+                             Paragraph(f"<b>Observation:</b> {esc(x['observation'])}", st["B"]), Paragraph(f"<b>Risk:</b> {esc(x['risk_text'])}", st["B"]),
+                             Paragraph(f"<b>TTL review:</b> {esc(x['ttl_review'])}", st["B"]), Paragraph("<b>Recommendation:</b>", st["B"])]
+                    block += [Paragraph(esc(r), st["Bullet"], bulletText="\u2022") for r in x["recommendation_list"]]
+                    story.append(KeepTogether(block))
+            story.append(Paragraph("Recommendations", st["H2"]))
+            for r in rs["recommendations"]:
+                story.append(Paragraph(esc(r), st["Bullet"], bulletText="\u2022"))
+            story.append(Paragraph(esc(rs["ibm_guidance"]["summary"]), st["Small"]))
+        else:
+            story.append(Paragraph("No reference set data (reference_data) was present in the collected bundle.", st["B"]))
+        section_comment("referencesets")
+        story.append(PageBreak())
+
+    if "dbstats" in secs:
+        ds = model.get("dbstats") or {}
+        story.append(Paragraph("PSQL Database Health", st["H1"]))
+        if dbstats_report.has_data(ds):
+            def cls_cell(txt: str):
+                return Paragraph(f'<font color="#{dbstats_report.CLASS_HEX.get(txt.lower(), "1F2328")}"><b>{esc(txt)}</b></font>', st["Cell"])
+            story.append(Paragraph("PSQL Database Analysis", st["H2"]))
+            for ln in ds["executive_summary"]:
+                story.append(Paragraph(esc(ln), st["Bullet"], bulletText="\u2022"))
+            story.append(Spacer(1, 4))
+            story.append(Paragraph("Database overview", st["H2"]))
+            story.append(tbl([["Metric", "Value"]] + dbstats_report.overview_rows(ds), [100 * mm, 40 * mm], st))
+            lbl, vals = dbstats_report.pie_data(ds)
+            story.append(KeepTogether([Paragraph("Largest tables", st["H2"]),
+                                       img(charts.hbar([t["table"] for t in ds["top_tables"]], [t["mb"] for t in ds["top_tables"]], ["#4589ff"] * len(ds["top_tables"]), " MB"), 150),
+                                       tbl([dbstats_report.SIZE_HEADER] + dbstats_report.largest_rows(ds), [74 * mm, 30 * mm, 30 * mm, 24 * mm], st)]))
+            story.append(KeepTogether([Paragraph("Database size contribution", st["H2"]), img(charts.db_pie(lbl, vals), 120)]))
+            tb = ds["top_bloated"][:10]
+            story.append(KeepTogether([Paragraph("Most bloated tables", st["H2"]),
+                                       Paragraph("Tables with fewer than 1,000 rows and under 1 MB are excluded: a few dead rows there show a high percentage without any real cost.", st["Small"]),
+                                       img(charts.hbar([r["table"] for r in tb], [r["bloat_pct"] for r in tb], [charts.BLOAT_COLORS.get(r["rating"], "#4589ff") for r in tb], "%", fmt="{:.1f}"), 150),
+                                       tbl([dbstats_report.BLOAT_HEADER] + [r[:4] + [cls_cell(r[4]), r[5]] for r in dbstats_report.bloated_rows(ds)], [50 * mm, 22 * mm, 22 * mm, 17 * mm, 20 * mm, 39 * mm], st)]))
+            story.append(Paragraph("Findings", st["H2"]))
+            story.append(tbl([["Severity", "Finding", "Observation"]] + [[Paragraph(f'<font color="#{dbstats_report.PRIORITY_HEX[r[0]]}"><b>{r[0]}</b></font>', st["Cell"]), r[1], r[2]]
+                                                                       for r in dbstats_report.finding_rows(ds)], [24 * mm, 56 * mm, 90 * mm], st))
+            story.append(Paragraph("Recommendations", st["H2"]))
+            for pr, items in dbstats_report.findings_by_priority(ds).items():
+                story.append(Paragraph(f'<font color="#{dbstats_report.PRIORITY_HEX[pr]}"><b>{pr}</b></font>', st["B"]))
+                for r in items:
+                    story.append(Paragraph(esc(r["text"]), st["Bullet"], bulletText="\u2022"))
+            acts = dbstats_report.action_lines(ds)
+            if acts:
+                story.append(Paragraph("Suggested actions", st["H2"]))
+                story.append(Paragraph(esc(dbstats_report.DISCLAIMER), st["Small"]))
+                for act in acts:
+                    story.append(Paragraph(f"<font face='Courier' size='8'>{esc(act)}</font>", st["B"]))
+        else:
+            story.append(Paragraph("No PostgreSQL statistics (q_db_size, q_table_size, q_table_bloat) were present in the collected bundle.", st["B"]))
+        section_comment("dbstats")
         story.append(PageBreak())
 
     if "performance" in secs:

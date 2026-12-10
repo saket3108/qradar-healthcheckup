@@ -4,7 +4,7 @@ import { Meter } from "@/components/charts/gauges";
 import { LicenseGauge, usagePct } from "@/components/license";
 import { Donut, Legend, PALETTE } from "@/components/charts/ChartKit";
 import { Badge, StatusBadge } from "@/components/ui/badges";
-import { OffenseOverview } from "@/components/offenses";
+import { OffenseSummaryCard } from "@/components/offenses";
 import { RetentionOverview } from "@/components/retention";
 import { ComplianceBars, SizingStatusBadge } from "@/components/sizing";
 import { HostStatusBadge, TopProblematicHosts } from "@/components/hosts";
@@ -95,7 +95,7 @@ function Appliances({ nodes, perf }: { nodes: TopoNode[]; perf?: Record<string, 
 }
 
 export default function Overview() {
-  const { id, canEdit } = useAssessmentCtx();
+  const { id } = useAssessmentCtx();
   const q = useOverview(id, true);
   const perf = usePerformance(id, true);
   return (
@@ -194,7 +194,7 @@ export default function Overview() {
 
               <RetentionOverview r={o.retention} />
 
-              <OffenseOverview id={id} o={o.offenses} canEdit={canEdit} />
+              <OffenseSummaryCard id={id} o={o.offenses} />
             </div>
           );
         }}

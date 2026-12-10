@@ -1,6 +1,7 @@
 """Overview additions: data-retention cards and the offense overview."""
 from __future__ import annotations
 
+import json
 from datetime import date, datetime, timezone
 
 import pytest
@@ -8,7 +9,7 @@ import pytest
 from app.analysis import offenses as off
 from app.analysis import retention as ret
 
-NVA = "ARIEL_RETENTION_PERIOD=2592000\nARIEL_SMART_RETENTION=yes\nARIEL_EVENT_STORAGE=/store/ariel/events\nARIEL_FLOW_STORAGE=/store/ariel/flows\n" \
+NVA = "ARIEL_RETENTION_PERIOD=2592000\nARIEL_SMART_RETENTION=yes\nARIEL_COMPRESS_DATA=YES\nARIEL_COMPRESSION_TYPE=zstd\nARIEL_EVENT_STORAGE=/store/ariel/events\nARIEL_FLOW_STORAGE=/store/ariel/flows\n" \
       "ARIEL_KEEP_UNCOMPRESSED_DAYS=3\nARIEL_FLOW_KEEP_UNCOMPRESSED_DAYS=5\nOFFENSE_RETENTION_PERIOD=2592000\nMAX_RETENTION_PERIOD_IN_DAYS=14\n"
 XML = ('<?xml version="1.0"?><p:backup-engine-config xmlns:p="http://www.q1labs.com/products/qradar/backup" backup-initiation-time="00:00" '
        'backup-directory-path="/store/backup" backup-retention-period-days="7" backup-verification-enabled="true">'
@@ -153,7 +154,29 @@ def test_event_flow_configured_vs_observed_are_separate():
         assert any("Custom retention buckets" in m for m in c["missing"])
     assert {"label": "Kept uncompressed", "value": "3 days"} in _card(r, "event")["policy"]
     assert {"label": "Kept uncompressed", "value": "5 days"} in _card(r, "flow")["policy"]
-    assert {"label": "Event storage path", "value": "/store/ariel/events"} in _card(r, "event")["storage"]
+    assert {"label": "Event Storage Path", "value": "/store/ariel/events"} in _card(r, "event")["storage"]
+    assert {"label": "Default Retention Period", "value": "30 days"} in _card(r, "event")["policy"]
+    assert {"label": "Compression", "value": "Enabled (zstd)"} in _card(r, "flow")["policy"]
+
+
+def test_smart_retention_is_never_shown_even_when_nva_conf_contains_it():
+    """ARIEL_SMART_RETENTION is present in real nva.conf files but is not a documented QRadar retention setting."""
+    assert "ARIEL_SMART_RETENTION" in NVA and "ARIEL_SMART_RETENTION" not in ret.parse_nva(NVA)
+    r = _run(rows=_nights())
+    assert "smart" not in json.dumps(r).lower()
+
+
+def test_consultant_summary_uses_only_values_that_exist():
+    c = _card(_run(store={"size_gb": 100, "use_pct": 77, "free_gb": 23}), "event")
+    assert c["summary"] == ("Configured event retention is 30 days. Compression is enabled. Current storage utilization is 77%. "
+                            "No retention-related concerns identified.")
+    assert {"label": "Store Utilization", "value": "77%"} in c["storage"]
+    hot = _card(_run(store={"size_gb": 100, "use_pct": 91, "free_gb": 9}), "event")["summary"]
+    assert "91%" in hot and "No retention-related concerns" not in hot
+    assert _card(_run(), "event")["summary"] == "Configured event retention is 30 days. Compression is enabled."      # no /store data -> nothing invented
+    none = _card(_run(nva_text=NVA.replace("ARIEL_COMPRESS_DATA=YES\n", "")), "event")["summary"]
+    assert "Compression" not in none
+    assert _card(_run(nva_text=None, xml=None, rows=None), "event")["summary"] is None
 
 
 def test_missing_nva_is_unknown_not_invented():

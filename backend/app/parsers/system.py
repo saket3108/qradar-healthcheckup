@@ -4,6 +4,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from app.parsers import envinfo
 from app.parsers.common import size_to_bytes, to_float, to_int
 
 GB = 1024**3
@@ -181,16 +182,25 @@ _VER_RE = re.compile(r"\b(7\.[2-9]\.\d+)(?:[.\-_ ]?(\d{8,14}))?")
 
 def find_version_info(text: str) -> dict[str, Any]:
     info: dict[str, Any] = {}
-    m = re.search(r"(?:qradar|version|release)[^\n]{0,40}?\b(7\.\d\.\d+)(?:\.(\d{8,14}))?", text, re.I) or _VER_RE.search(text)
-    if m:
-        info["version"] = m.group(1)
-        if m.lastindex and m.lastindex >= 2 and m.group(2):
-            info["build"] = m.group(2)
-    fp = re.search(r"\b(?:Update\s*Package|UP|Fix\s*Pack|FP)\s*[-_ ]?(\d+)(?:\s*(?:IF|Interim\s*Fix)\s*[-_ ]?(\d+))?", text, re.I)
-    if fp:
-        info["fix_pack"] = f"{m.group(1)} UP{fp.group(1)}" if m else f"UP{fp.group(1)}"
-        if fp.group(2):
-            info["fix_pack"] += f" IF{fp.group(2)}"
+    # First check authoritative myver parsing
+    rel = envinfo.parse_myver_text(text)
+    if rel:
+        if rel.get("version"):
+            info["version"] = rel["version"]
+        if rel.get("fix_pack"):
+            info["fix_pack"] = rel["fix_pack"]
+        if rel.get("build"):
+            info["build"] = rel["build"]
+    if not info.get("version"):
+        m = re.search(r"(?:qradar|version|release)[^\n]{0,40}?\b(7\.\d\.\d+)(?:\.(\d{8,14}))?", text, re.I) or _VER_RE.search(text)
+        if m:
+            info["version"] = m.group(1)
+            if m.lastindex and m.lastindex >= 2 and m.group(2) and not info.get("build"):
+                info["build"] = m.group(2)
+    if not info.get("fix_pack"):
+        fp = envinfo.extract_clean_fixpack(text, info.get("version"))
+        if fp:
+            info["fix_pack"] = fp
     inst = re.search(r"\b(ISO|RPM|appliance|software\s+install|virtual|VMware|AWS|Azure|IBM\s+Cloud)\b", text, re.I)
     if inst:
         info["install_hint"] = inst.group(1)

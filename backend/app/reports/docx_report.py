@@ -13,7 +13,7 @@ from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Cm, Pt, RGBColor
 
-from app.reports import arch_diagram, charts, deploy_lic, hosts_report, perf_report, sizing_report
+from app.reports import app_rows, arch_diagram, charts, deploy_lic, hosts_report, offenses_report, dbstats_report, perf_report, refset_report, sizing_report
 
 NAVY, BLUE, GREY = RGBColor(0x0F, 0x2A, 0x4A), RGBColor(0x0F, 0x62, 0xFE), RGBColor(0x6F, 0x77, 0x82)
 SEV_HEX = {"critical": "DA1E28", "high": "FF832B", "medium": "D2A106", "low": "24A148", "info": "0F62FE"}
@@ -294,6 +294,25 @@ def build_docx(model: dict[str, Any]) -> bytes:
             _comment(doc, i.get("comment"))
         sc("notifications")
         pb()
+    if "offenses" in secs:
+        off = model.get("offenses") or {}
+        doc.add_heading("Offense Analysis", 1)
+        if offenses_report.has_data(off):
+            _p(doc, offenses_report.intro_text(off), size=9.5)
+            _table(doc, [["Attribute", "Value"]] + offenses_report.summary_rows(off), [9, 8])
+            doc.add_heading("Offense Threshold Analysis (IBM Default Limits)", 2)
+            _table(doc, [offenses_report.THRESHOLD_HEADER] + offenses_report.threshold_rows(off),
+                   [4.0, 2.6, 2.6, 2.6, 2.6, 2.6], sev_col=5, hex_map=offenses_report.STATUS_HEX)
+            recs = offenses_report.recommendation_rows(off)
+            if recs:
+                doc.add_heading("Offense Recommendations & Tuning", 2)
+                _table(doc, [["Level", "Title", "Recommendation"]] + recs, [2.4, 4.6, 10.0], sev_col=0, hex_map=offenses_report.STATUS_HEX)
+            if off.get("limits_note"):
+                _p(doc, off["limits_note"], size=8.5, color=GREY)
+        else:
+            _p(doc, "Offense counts are not included in a get_logs bundle. Counts can be entered manually from the QRadar Console or REST API.")
+        sc("offenses")
+        pb()
     if "logsources" in secs:
         l = model["logsources"]
         rv = model.get("logsource_report") or {}
@@ -352,8 +371,10 @@ def build_docx(model: dict[str, Any]) -> bytes:
         ap = model["applications"]
         doc.add_heading("Application Analysis", 1)
         if ap.get("total"):
-            _table(doc, [["Application", "Version", "Host", "Status", "CPU", "Memory", "Restarts"]] + [[i["name"], i.get("version") or "-", i.get("host") or "-", i["status"],
-                    f"{i['cpu_pct']:.0f}%" if i.get("cpu_pct") is not None else "-", f"{i['memory_pct']:.0f}%" if i.get("memory_pct") is not None else "-", i.get("restart_count", 0)] for i in ap["items"][:50]])
+            _table(doc, [["Total", "Running", "Stopped", "Error", "High Risk"], [ap.get("total", 0), ap.get("running", 0), ap.get("stopped", 0), ap.get("error", 0), ap.get("high_risk", 0)]])
+            for ln in app_rows.summary_lines(ap) + (ap.get("assessment") or []):
+                _p(doc, ln)
+            _table(doc, [app_rows.HEADER] + app_rows.rows(ap["items"], 50))
             for i in [x for x in ap["items"] if x["issues"]][:15]:
                 doc.add_heading(f"{i['name']} - {i['status']}", 3)
                 _p(doc, "Observation: " + i["observation"])
@@ -364,6 +385,76 @@ def build_docx(model: dict[str, Any]) -> bytes:
         else:
             _p(doc, "No application data was present in the collected bundle.")
         sc("applications")
+        pb()
+    if "referencesets" in secs:
+        rs = model.get("referencesets") or {}
+        doc.add_heading("Reference Set Assessment", 1)
+        if refset_report.has_data(rs):
+            doc.add_heading("Executive summary", 2)
+            _bullets(doc, rs["executive_summary"])
+            for ln in refset_report.consultant_lines(rs):
+                _p(doc, ln, bold=True, color=RGBColor(0xDA, 0x1E, 0x28))
+            doc.add_heading("Assessment narrative", 2)
+            for ln in rs["narrative"]:
+                _p(doc, ln)
+            _table(doc, [["Metric", "Value"]] + refset_report.summary_rows(rs), [9, 4])
+            lbl, vals, risks = refset_report.chart_data(rs)
+            _img(doc, charts.refset_chart(lbl, vals, risks), 15)
+            doc.add_heading("Top risk reference sets", 2)
+            _p(doc, "The ten largest reference sets plus every set rated High or Critical. The full inventory is not reproduced.", italic=True, size=9)
+            _table(doc, [refset_report.HEADER] + refset_report.table_rows(rs), [6.6, 2.2, 2.6, 2, 3.6], sev_col=3, hex_map={k: v for k, v in refset_report.RISK_HEX.items()})
+            sets = refset_report.analysis_sets(rs)
+            if sets:
+                doc.add_heading("Consultant analysis of expensive reference sets", 2)
+                for x in sets:
+                    doc.add_heading(f"{x['name']} - {x['current_count']:,} entries, {x['ttl_display']}, {x['risk']}", 3)
+                    _p(doc, "Observation: " + x["observation"])
+                    _p(doc, "Risk: " + x["risk_text"])
+                    _p(doc, "TTL review: " + x["ttl_review"])
+                    _p(doc, "Recommendation:", bold=True)
+                    _bullets(doc, x["recommendation_list"])
+            doc.add_heading("Recommendations", 2)
+            _bullets(doc, rs["recommendations"])
+            _p(doc, rs["ibm_guidance"]["summary"], italic=True, size=9)
+        else:
+            _p(doc, "No reference set data (reference_data) was present in the collected bundle.")
+        sc("referencesets")
+        pb()
+    if "dbstats" in secs:
+        ds = model.get("dbstats") or {}
+        doc.add_heading("PSQL Database Health", 1)
+        if dbstats_report.has_data(ds):
+            doc.add_heading("PSQL Database Analysis", 2)
+            _bullets(doc, ds["executive_summary"])
+            doc.add_heading("Database overview", 2)
+            _table(doc, [["Metric", "Value"]] + dbstats_report.overview_rows(ds), [10, 4])
+            doc.add_heading("Largest tables", 2)
+            _img(doc, charts.hbar([t["table"] for t in ds["top_tables"]], [t["mb"] for t in ds["top_tables"]], ["#4589ff"] * len(ds["top_tables"]), " MB"), 15)
+            _table(doc, [dbstats_report.SIZE_HEADER] + dbstats_report.largest_rows(ds), [7, 3, 3, 2.5])
+            lbl, vals = dbstats_report.pie_data(ds)
+            doc.add_heading("Database size contribution", 2)
+            _img(doc, charts.db_pie(lbl, vals), 12)
+            tb = ds["top_bloated"][:10]
+            doc.add_heading("Most bloated tables", 2)
+            _p(doc, "Tables with fewer than 1,000 rows and under 1 MB are excluded: a few dead rows there show a high percentage without any real cost.", italic=True, size=9)
+            _img(doc, charts.hbar([r["table"] for r in tb], [r["bloat_pct"] for r in tb], [charts.BLOAT_COLORS.get(r["rating"], "#4589ff") for r in tb], "%", fmt="{:.1f}"), 15)
+            _table(doc, [dbstats_report.BLOAT_HEADER] + dbstats_report.bloated_rows(ds), [4.6, 2.2, 2.2, 1.8, 2, 3.6], sev_col=4, hex_map=dbstats_report.CLASS_HEX)
+            doc.add_heading("Findings", 2)
+            _table(doc, [["Severity", "Finding", "Observation"]] + dbstats_report.finding_rows(ds), [2.4, 5, 9], sev_col=0,
+                   hex_map={k.lower(): v for k, v in dbstats_report.PRIORITY_HEX.items()})
+            doc.add_heading("Recommendations", 2)
+            for pr, items in dbstats_report.findings_by_priority(ds).items():
+                _p(doc, pr, bold=True, color=RGBColor.from_string(dbstats_report.PRIORITY_HEX[pr]))
+                _bullets(doc, [r["text"] for r in items])
+            acts = dbstats_report.action_lines(ds)
+            if acts:
+                doc.add_heading("Suggested actions", 2)
+                _p(doc, dbstats_report.DISCLAIMER, italic=True, size=9)
+                for act in acts:
+                    _p(doc, act, size=9, style=None)
+        else:
+            _p(doc, "No PostgreSQL statistics (q_db_size, q_table_size, q_table_bloat) were present in the collected bundle.")
+        sc("dbstats")
         pb()
     if "performance" in secs:
         doc.add_heading("Performance Analysis", 1)

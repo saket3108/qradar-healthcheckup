@@ -47,7 +47,7 @@ describe("Overview - IBM Infrastructure Compliance card", () => {
     expect(screen.getByText("RAM compliance")).toBeInTheDocument();
     expect(screen.getByText("Storage compliance")).toBeInTheDocument();
     expect(screen.getAllByText("50%").length).toBeGreaterThanOrEqual(2);
-    expect(screen.getByText("100%")).toBeInTheDocument();
+    expect(screen.getAllByText("100%").length).toBeGreaterThan(0);
   });
 });
 

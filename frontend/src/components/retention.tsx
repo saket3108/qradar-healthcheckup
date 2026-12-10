@@ -57,6 +57,8 @@ function RetentionCardView({ c }: { c: RetentionCard }) {
         </div>
       )}
 
+      {c.summary && <p className="mt-3 border-t pt-3 text-xs leading-relaxed" data-testid={`retention-${c.key}-summary`}>{c.summary}</p>}
+
       {notes.length > 0 && (
         <ul className="mt-3 space-y-1.5 border-t pt-3 text-xs" aria-label={`${c.title} findings`}>
           {notes.map((n, i) => <li key={i} className="flex gap-2"><span aria-hidden className="mt-1.5 size-1.5 shrink-0 rounded-full" style={{ background: c.warnings.includes(n) || c.status !== "ok" ? d.color : "hsl(var(--muted-foreground))" }} /><span>{n}</span></li>)}

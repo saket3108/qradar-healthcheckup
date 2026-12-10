@@ -5,8 +5,9 @@ system is set to keep) is always kept apart from *observed* retention (what is a
 retention is not exported by get_logs, so it is reported as "Data Not Available" together with the missing source - never estimated.
 
 Sources
-* ``opt/qradar/conf/nva.conf``                - ARIEL_RETENTION_PERIOD (default event/flow retention bucket), ARIEL_*_STORAGE, ARIEL_SMART_RETENTION,
-                                                ARIEL_KEEP_UNCOMPRESSED_DAYS, OFFENSE_RETENTION_PERIOD.  Values are in seconds.
+* ``opt/qradar/conf/nva.conf``                - ARIEL_RETENTION_PERIOD (default event/flow retention period), ARIEL_*_STORAGE, ARIEL_COMPRESS_DATA,
+                                                ARIEL_COMPRESSION_TYPE, ARIEL_KEEP_UNCOMPRESSED_DAYS, OFFENSE_RETENTION_PERIOD.  Retention values are in seconds.
+                                                ARIEL_SMART_RETENTION is deliberately not read: it is not a documented QRadar retention setting, so it is never shown.
 * ``opt/qradar/conf/backup-recovery-config.xml`` - backup-retention-period-days, backup-directory-path, schedules.
 * ``backup`` table (DB_Dumps)                  - the backup history, the only evidence of what backups really exist.
 * ``host_perf`` df                             - /store usage, used only as storage context.
@@ -34,8 +35,8 @@ OFFENSE_SUGGESTED_DAYS = 3
 NVA_PATH = r"(^|/)opt/qradar/conf/nva\.conf$"
 BACKUP_XML_PATH = r"(^|/)opt/qradar/conf/backup-recovery-config\.xml$"
 
-_NVA_KEYS = ("ARIEL_RETENTION_PERIOD", "ARIEL_SMART_RETENTION", "ARIEL_EVENT_STORAGE", "ARIEL_FLOW_STORAGE", "ARIEL_KEEP_UNCOMPRESSED_DAYS",
-             "ARIEL_FLOW_KEEP_UNCOMPRESSED_DAYS", "ARIEL_COMPRESS_DATA", "OFFENSE_RETENTION_PERIOD")
+_NVA_KEYS = ("ARIEL_RETENTION_PERIOD", "ARIEL_EVENT_STORAGE", "ARIEL_FLOW_STORAGE", "ARIEL_KEEP_UNCOMPRESSED_DAYS", "ARIEL_FLOW_KEEP_UNCOMPRESSED_DAYS",
+             "ARIEL_COMPRESS_DATA", "ARIEL_COMPRESSION_TYPE", "OFFENSE_RETENTION_PERIOD")
 
 
 # ---------------------------------------------------------------------------------------------------------------- parsing
@@ -106,12 +107,12 @@ def _store_context(store: dict[str, Any] | None) -> tuple[list[dict[str, str]], 
         return [], [], "ok"
     rows: list[dict[str, str]] = []
     if store.get("size_gb") is not None:
-        rows.append({"label": "/store size", "value": f"{store['size_gb']:,.0f} GB"})
+        rows.append({"label": "Store Size (/store)", "value": f"{store['size_gb']:,.0f} GB"})
     pct = store.get("use_pct")
     if pct is not None:
-        rows.append({"label": "/store used", "value": f"{pct:g}%"})
+        rows.append({"label": "Store Utilization", "value": f"{pct:g}%"})
     if store.get("free_gb") is not None:
-        rows.append({"label": "/store free", "value": f"{store['free_gb']:,.0f} GB"})
+        rows.append({"label": "Store Free Space", "value": f"{store['free_gb']:,.0f} GB"})
     if pct is None:
         return rows, [], "ok"
     if pct >= storage_reco.MAX_PCT:
@@ -131,7 +132,7 @@ def _worse(a: str, b: str) -> str:
 def _card(key: str, title: str) -> dict[str, Any]:
     return {"key": key, "title": title, "configured_days": None, "configured_text": NA, "configured_source": None,
             "observed": {"available": False, "text": NA, "days": None, "details": [], "missing": None},
-            "storage": [], "policy": [], "status": "unknown", "status_label": STATUS_LABEL["unknown"], "findings": [], "warnings": [], "missing": []}
+            "storage": [], "policy": [], "summary": None, "status": "unknown", "status_label": STATUS_LABEL["unknown"], "findings": [], "warnings": [], "missing": []}
 
 
 def _finish(c: dict[str, Any], status: str) -> dict[str, Any]:
@@ -150,25 +151,25 @@ def _ariel_card(key: str, title: str, nva: list[tuple[str, dict[str, Any]]], sto
     c["storage"] = rows
     path, _, _ = _pick(nva, storage_key)
     if path:
-        c["storage"].insert(0, {"label": f"{kind.capitalize()} storage path", "value": str(path)})
+        c["storage"].insert(0, {"label": f"{kind.capitalize()} Storage Path", "value": str(path)})
     if days is None:
         c["missing"].append("ARIEL_RETENTION_PERIOD was not found in opt/qradar/conf/nva.conf, so the configured default retention could not be read.")
     else:
         c["configured_days"], c["configured_text"], c["configured_source"] = days, _fmt_days(days), f"{src} (ARIEL_RETENTION_PERIOD)"
-        c["policy"].append({"label": "Default retention bucket", "value": _fmt_days(days)})
-    smart, _, _ = _pick(nva, "ARIEL_SMART_RETENTION")
-    if smart:
-        c["policy"].append({"label": "Smart retention", "value": "Enabled" if smart.lower() in ("yes", "true", "1") else "Disabled"})
+        c["policy"].append({"label": "Default Retention Period", "value": _fmt_days(days)})
     keep, _, _ = _pick(nva, keep_key)
     if keep:
         c["policy"].append({"label": "Kept uncompressed", "value": f"{keep} days"})
     comp, _, _ = _pick(nva, "ARIEL_COMPRESS_DATA")
+    comp_on = None if not comp else comp.lower() in ("yes", "true", "1")
     if comp:
-        c["policy"].append({"label": "Compression", "value": "Enabled" if comp.lower() in ("yes", "true", "1") else "Disabled"})
+        ctype, _, _ = _pick(nva, "ARIEL_COMPRESSION_TYPE")
+        c["policy"].append({"label": "Compression", "value": ("Enabled" + (f" ({ctype})" if ctype else "")) if comp_on else "Disabled"})
     if diff:
         c["warnings"].append("nva.conf differs between collected hosts: " + "; ".join(f"{p.split('/opt/')[0] or p}: {_days(v) if _days(v) else v}"
                                                                                       for p, v in diff[:4]) + ". The Console value is shown.")
     c["findings"] += store_find
+    c["summary"] = _ariel_summary(kind, days, comp_on, store, not store_find)
     c["observed"]["missing"] = (f"The age of the oldest and newest {kind} data on disk is not part of get_logs. Provide the output of "
                                 f"'ls {path or '/store/ariel/' + kind + 's'}' (oldest and newest date directories) or an Ariel query for the earliest {kind} time.")
     c["missing"].append(f"Actual observed {kind} retention: {c['observed']['missing']}")
@@ -176,6 +177,21 @@ def _ariel_card(key: str, title: str, nva: list[tuple[str, dict[str, Any]]], sto
     if days is None:
         return _finish(c, "unknown")
     return _finish(c, _worse("ok", store_status))
+
+
+def _ariel_summary(kind: str, days: float | int | None, compression: bool | None, store: dict[str, Any] | None, healthy: bool) -> str | None:
+    """One consultant sentence built only from values that were actually read; nothing is stated for a value that is missing."""
+    if days is None:
+        return None
+    parts = [f"Configured {kind} retention is {_fmt_days(days)}."]
+    if compression is not None:
+        parts.append(f"Compression is {'enabled' if compression else 'disabled'}.")
+    pct = (store or {}).get("use_pct")
+    if pct is not None:
+        parts.append(f"Current storage utilization is {pct:g}%.")
+        if healthy:
+            parts.append("No retention-related concerns identified.")
+    return " ".join(parts)
 
 
 def _offense_card(nva: list[tuple[str, dict[str, Any]]]) -> dict[str, Any]:

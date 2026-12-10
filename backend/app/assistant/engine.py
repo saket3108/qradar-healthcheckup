@@ -29,6 +29,7 @@ INTENTS: list[tuple[str, re.Pattern[str]]] = [
                          r"per[- ]host|host[- ]by[- ]host|\b(ep|ec|fp|dn|apphost)\d\b", re.I)),
     ("sizing", re.compile(r"siz(e|ing)|undersiz|vcpu|ibm (recommend|guidance|requirement|minimum)|compliance|below (the )?(ibm|recommend)|hardware (requirement|compliance)|infrastructure", re.I)),
     ("license", re.compile(r"licen[sc]e|fpm|forecast|capacity|growth", re.I)),
+    ("dbstats", re.compile(r"postgres|psql|\bvacuum|reindex|table bloat|\bbloat|database size|db size|dead tuple|autovacuum|largest tables?", re.I)),
     ("wincollect", re.compile(r"wincollect|win collect|agents?", re.I)),
     ("logsources", re.compile(r"log ?sources?|dsm|parsing|silent|protocol", re.I)),
     ("applications", re.compile(r"\bapps?\b|applications?|container|docker|restart", re.I)),
@@ -285,9 +286,27 @@ def _applications(q: str, ctx: AssessmentContext) -> dict[str, Any]:
     if not a.get("total"):
         return {"answer": "No application data was found in this bundle.", "references": []}
     lines = [f"**{a['total']}** applications: {a['running']} running, {a['stopped']} stopped, {a['degraded']} degraded, {a['error']} error."]
-    bad = [i for i in a["items"] if i["issues"]][:8]
-    for i in bad:
-        lines.append(f"- **{i['name']}** {i.get('version') or ''} on {i.get('host') or '?'}: {i['observation']}")
+    m = a.get("memory") or {}
+    if m.get("total_mb") is not None:
+        lines.append(f"Total allocated memory **{m['total_mb']:,} MB**" + (f"; largest **{m['largest']['name']}** ({m['largest']['memory_mb']:,} MB)." if m.get("largest") else "."))
+    for i in a["items"][:12]:
+        mem = f"{i['memory_mb']:,} MB" if i.get("memory_mb") is not None else "memory not reported"
+        lines.append(f"- **{i['name']}** (ID {i.get('app_id') or '?'}) v{i.get('version') or 'not reported'} on {i.get('host') or 'host not reported'}: {i['status']}, {mem}"
+                     + (f" - {i['observation']}" if i["issues"] else ""))
+    return {"answer": "\n".join(lines), "references": []}
+
+
+def _dbstats(q: str, ctx: AssessmentContext) -> dict[str, Any]:
+    d = ctx.get("a_dbstats") or {}
+    if not d.get("available"):
+        return {"answer": "No PostgreSQL statistics (q_db_size, q_table_size, q_table_bloat) were found in this bundle.", "references": []}
+    s = d["summary"]
+    lines = list(d["executive_summary"])
+    for t in d["top_tables"][:5]:
+        lines.append(f"- **{t['qualified']}**: {t['size_text']} ({t['pct_of_db']:.1f}% of the database)")
+    if d["actions"]:
+        lines.append("Suggested statements (not executed, review before running):")
+        lines += [f"- `{a['statement']}` - {a['reason']}" for a in d["actions"][:5]]
     return {"answer": "\n".join(lines), "references": []}
 
 
@@ -358,7 +377,7 @@ def _general(q: str, ctx: AssessmentContext) -> dict[str, Any]:
 
 
 _HANDLERS = {"why_score_low": _why_score_low, "critical": _critical, "fix_first": _fix_first, "eps_high": _eps, "explain_notification": _explain_notification,
-             "hosts": _hosts, "sizing": _sizing, "license": _license, "wincollect": _wincollect, "logsources": _logsources, "applications": _applications, "performance": _performance,
+             "hosts": _hosts, "sizing": _sizing, "license": _license, "wincollect": _wincollect, "logsources": _logsources, "applications": _applications, "dbstats": _dbstats, "performance": _performance,
              "deployment": _deployment, "environment": _environment}
 
 

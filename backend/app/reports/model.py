@@ -12,15 +12,15 @@ from app.analysis.ha_summary import clean_ha_finding, refresh_ha_check
 from app.analysis.storage_reco import plain
 from app.db.models import Assessment, AssessmentData, Comment, Finding, ReportConfig
 
-ALL_SECTIONS = ["cover", "executive_summary", "health_score", "environment", "deployment", "notifications", "logsources", "wincollect",
-                "applications", "performance", "sizing", "hosts", "licensing", "recommendations", "next_steps", "appendix"]
+ALL_SECTIONS = ["cover", "executive_summary", "health_score", "environment", "deployment", "notifications", "offenses", "logsources", "wincollect",
+                "applications", "referencesets", "dbstats", "performance", "sizing", "hosts", "licensing", "recommendations", "next_steps", "appendix"]
 SECTION_LABELS = {
     "cover": "Cover Page", "executive_summary": "Executive Summary", "health_score": "Health Score", "environment": "Environment Overview",
-    "deployment": "Deployment", "notifications": "Notifications", "logsources": "Log Sources", "wincollect": "WinCollect",
-    "applications": "Applications", "performance": "Performance", "sizing": "Infrastructure Assessment", "hosts": "Managed Host Health Assessment",
+    "deployment": "Deployment", "notifications": "Notifications", "offenses": "Offense Analysis", "logsources": "Log Sources", "wincollect": "WinCollect",
+    "applications": "Applications", "referencesets": "Reference Set Assessment", "dbstats": "PSQL Database Health", "performance": "Performance", "sizing": "Infrastructure Assessment", "hosts": "Managed Host Health Assessment",
     "licensing": "Licensing", "recommendations": "Recommendations", "next_steps": "Next Steps", "appendix": "Appendix"}
 
-_ADDED_SECTIONS = {"sizing": "performance", "hosts": "sizing"}      # key -> section it follows; added to configs saved before the section existed
+_ADDED_SECTIONS = {"sizing": "performance", "hosts": "sizing", "offenses": "notifications", "referencesets": "applications", "dbstats": "referencesets"}      # key -> section it follows; added to configs saved before the section existed
 
 
 def effective_sections(saved: list[str] | None) -> list[str]:
@@ -117,6 +117,8 @@ def build_report_model(db: Session, a: Assessment, include_all_findings: bool = 
     from app.analysis.logsources import report_view
     ls_report = report_view(ls_data, bool(cfg.get("full_log_source_inventory"))) if ls_data.get("total") else {}
     ls_data = {k: v for k, v in ls_data.items() if k != "sources"}      # the raw inventory never goes into a report model
+    from app.analysis.offenses import analyse_offenses
+    off_data = analyse_offenses(get_data(db, a.id, "notifications_raw") or [], get_data(db, a.id, "offense_counts_input"), get_data(db, a.id, "a_offense_log"))
     return {
         "assessment": {"id": a.id, "name": a.name, "customer": cfg.get("customer_name") or a.customer_name or "Customer",
                        "consultant": cfg.get("consultant_name") or a.consultant_name or "", "source_filename": a.source_filename,
@@ -128,8 +130,9 @@ def build_report_model(db: Session, a: Assessment, include_all_findings: bool = 
         "comments": comments, "scores": scores, "summary": get_data(db, a.id, "executive_summary") or {"headline": "", "paragraphs": [], "highlights": []},
         "environment": get_data(db, a.id, "a_environment") or {}, "topology": get_data(db, a.id, "a_topology") or {"nodes": [], "edges": [], "ha": {"pairs": []}},
         "deployment_checks": refresh_ha_check(get_data(db, a.id, "a_deployment_checks"), get_data(db, a.id, "a_topology")), "notifications": notif,
+        "offenses": off_data,
         "logsources": ls_data, "logsource_report": ls_report, "wincollect": get_data(db, a.id, "a_wincollect") or {},
-        "applications": apps, "performance_hosts": get_data(db, a.id, "a_performance_hosts") or {},
+        "applications": apps, "referencesets": get_data(db, a.id, "a_referencesets") or {}, "dbstats": get_data(db, a.id, "a_dbstats") or {}, "performance_hosts": get_data(db, a.id, "a_performance_hosts") or {},
         "performance_assessments": get_data(db, a.id, "a_performance_assessments") or [], "sizing": get_data(db, a.id, "a_sizing") or {},
         "hosts": get_data(db, a.id, "a_hosts") or {},
         "licensing": get_data(db, a.id, "a_licensing") or {},

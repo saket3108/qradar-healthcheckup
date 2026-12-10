@@ -24,6 +24,8 @@ from app.analysis import scoring
 from app.analysis import sizing as sizing_an
 from app.analysis import hosts as hosts_an
 from app.analysis import offenses as offenses_an
+from app.analysis import dbstats as dbstats_an
+from app.analysis import referencesets as refset_an
 from app.analysis import retention as retention_an
 from app.core.config import get_settings
 from app.ingestion.detect import UNSUPPORTED_MESSAGE, build_diagnostics
@@ -268,8 +270,18 @@ def stage_performance(ctx: Ctx) -> str:
 
 def stage_applications(ctx: Ctx) -> str:
     t = _tables(ctx)
-    apps = domain.parse_applications(_first(t, "installed_application"), _first(t, "installed_application_instance"))
+    dfiles = ctx.load("deploy_files") or {}                 # key written by stage_deployment (this stage used to read the non-existent "dfiles")
+    qapp_data = dfiles.get("qappmanager") or []
+    mh_rows = _first(t, "managedhost", "managed_host")
+    apps = domain.parse_applications(_first(t, "installed_application"), _first(t, "installed_application_instance"), qapp_data, mh_rows, dfiles.get("docker") or [])
     ctx.save("applications_raw", apps)
+    for a in apps:
+        log.info("applications: %s | id=%s | version=%s [%s] | memory=%s MB [%s] | host=%s [%s]", a["name"], a["app_id"], a.get("version"), a.get("version_source"),
+                 a.get("memory_mb"), a.get("memory_source"), a.get("host"), a.get("host_source"))
+        if a.get("version") is None:
+            ctx.warn(f"application {a['name']} ({a['app_id']}): version not found in installed_application manifest/image or qappmanager")
+        if a.get("memory_mb") is None:
+            ctx.warn(f"application {a['name']} ({a['app_id']}): no memory value in installed_application_instance or qappmanager")
     return f"{len(apps)} application records"
 
 
@@ -445,7 +457,7 @@ def stage_findings(ctx: Ctx) -> str:
 
     ls_res = ls_an.analyse_log_sources(logsrc)       # reference time = newest last-seen in the table (the bundle date stamp is end-of-day)
     wc_res = ls_an.analyse_wincollect(ctx.load("wincollect_raw") or [], logsrc)
-    app_res = ls_an.analyse_applications(ctx.load("applications_raw") or [])
+    app_res = ls_an.analyse_applications(ctx.load("applications_raw") or [], host_roles={n["hostname"]: n["role"] for n in topo["nodes"] if n.get("hostname")})
 
     perf_assess: list[dict] = []
     perf_hosts: dict[str, Any] = {}
@@ -489,7 +501,7 @@ def stage_findings(ctx: Ctx) -> str:
         log.info("overview validation: %-18s %s (confidence %.2f) source=%s", f["label"], "OK" if f["ok"] else "UNABLE", f["confidence"], f["source"])
     env = {
         **validation_an.environment_view(F),
-        "version_source": ver["source"], "version_consistent": ver["consistent"], "version_candidates": ver["candidates"],
+        "version_source": F["version"].get("source") or ver["source"], "version_consistent": ver["consistent"], "version_candidates": ver["candidates"],
         "hosts": n_hosts or None, "console": ov["hosts"]["console_hostname"] if F["console_count"]["value"] == 1 else None,
         "console_count": F["console_count"]["value"],
         "source_files": ctx.load("manifest").get("bytes_extracted") if ctx.load("manifest") else None,
@@ -511,6 +523,11 @@ def stage_findings(ctx: Ctx) -> str:
         "performance_fleet": perf_fleet, "performance_diagnostics": perf_diag,
         "licensing": lic_res, "autoupdate": au, "deployment_xml_summary": {k: dep.get(k) for k in ("file", "valid_xml", "root_tag", "version")},
     }
+    ref_rows = _first(t, "reference_data", "reference_set", "reference_table")
+    ref_res = refset_an.analyse_referencesets(ref_rows, host_logs=ctx.load("host_logs") or {}, notifications=notif_res, applications=app_res)
+    analysis["referencesets"] = ref_res
+    bd = lic_discovery.bundle_date(idx)
+    analysis["dbstats"] = dbstats_an.analyse_dbstats(t.get("q_db_size"), t.get("q_table_size"), t.get("q_table_bloat"), as_of=bd)
     analysis["retention"] = compute_retention(idx, t, host_perf, role_of_key)
     analysis["offense_log"] = offenses_an.scan_bundle(idx, lic_discovery.bundle_date(idx))
     # persist
@@ -543,7 +560,7 @@ def stage_recommendations(ctx: Ctx) -> str:
 
 
 def stage_summary(ctx: Ctx) -> str:
-    keys = ("environment", "topology", "logsources", "wincollect", "applications", "licensing", "sizing", "hosts")
+    keys = ("environment", "topology", "logsources", "wincollect", "applications", "licensing", "sizing", "hosts", "dbstats")
     analysis = {k: ctx.load(f"a_{k}") for k in keys}
     sc = ctx.load("scores")
     fs = ctx.load("_findings") or []

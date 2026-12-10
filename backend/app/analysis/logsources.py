@@ -403,48 +403,148 @@ def _slim(a: dict[str, Any], reason: str | None = None) -> dict[str, Any]:
 LATEST_UNKNOWN = "latest"
 
 
-def analyse_applications(apps: list[dict[str, Any]], df_by_host: dict[str, float] | None = None) -> dict[str, Any]:
+def analyse_applications(apps: list[dict[str, Any]], df_by_host: dict[str, float] | None = None, host_roles: dict[str, str] | None = None) -> dict[str, Any]:
     from app.analysis.logsources import _ver_tuple as vt
 
-    st = Counter(a["status"] for a in apps)
     items = []
     latest_by_name: dict[str, tuple[int, ...]] = {}
     for a in apps:
         latest_by_name[a["name"]] = max(latest_by_name.get(a["name"], (0,)), vt(a.get("version")))
+
     for a in apps:
         issues: list[dict[str, Any]] = []
-        rc = a.get("restart_count") or 0
+        raw_st = str(a.get("status") or "").strip()
+        st_lower = raw_st.lower()
         err = str(a.get("last_error") or "")
-        if rc >= 5 or (rc >= 3 and a["status"] in ("degraded", "error")):
-            issues.append(_issue("APP_RESTART_LOOP", f"Container restarted {rc} times", "high" if rc >= 10 else "medium"))
+
+        # Status & Error checks
+        if st_lower in ("error", "failed", "crashed"):
+            issues.append(_issue("APP_FRAMEWORK", f"Application is in error state ({raw_st})" + (f": {err[:120]}" if err else ""), "high"))
+        elif st_lower in ("stopped", "exited"):
+            issues.append(_issue("APP_FRAMEWORK", f"Application is stopped ({raw_st})", "high"))
+        elif st_lower in ("degraded", "unhealthy"):
+            issues.append(_issue("APP_FRAMEWORK", f"Application is degraded ({raw_st})", "high"))
+
+        # Version & updates check
         if a.get("latest_version") and vt(a["latest_version"]) > vt(a.get("version")):
             issues.append(_issue("APP_OUTDATED", f"Installed {a.get('version')} - latest available {a['latest_version']}", "low"))
-        elif a.get("version") and vt(a["version"]) < latest_by_name[a["name"]]:
+        elif a.get("version") and vt(a["version"]) < latest_by_name.get(a["name"], (0,)):
             issues.append(_issue("APP_OUTDATED", f"Installed {a.get('version')} - other instances run newer", "low"))
-        if (a.get("memory_pct") or 0) >= 85 or re.search(r"out of memory|oom|137|memory", err, re.I):
+
+        # Memory pressure check
+        if (a.get("memory_pct") or 0) >= 85 or re.search(r"out of memory|oom|137", err, re.I):
             issues.append(_issue("APP_MEMORY", f"Memory at {a.get('memory_pct') or 0:.0f}% of limit" if a.get("memory_pct") else "Memory related error: " + err[:100], "high" if (a.get("memory_pct") or 0) >= 95 or "oom" in err.lower() else "medium"))
+
+        # Storage / Permission check
         du, dl = a.get("disk_used_bytes"), a.get("disk_limit_bytes")
         if (du and dl and du / dl >= 0.85) or re.search(r"no space|disk full|volume.*full|read-only file", err, re.I):
             issues.append(_issue("APP_STORAGE", "Application volume nearly full" if du and dl else "Storage error: " + err[:100], "high"))
         if re.search(r"permission denied|unauthori[sz]ed|forbidden|\b40[13]\b|token", err, re.I):
             issues.append(_issue("APP_PERMISSION", "Authorisation/permission error: " + err[:100], "medium"))
-        if a["status"] in ("error", "stopped", "degraded") and not issues:
-            issues.append(_issue("APP_FRAMEWORK", f"Application is {a['status']}" + (f": {err[:120]}" if err else ""), "high" if a["status"] == "error" else "medium"))
-        elif a["status"] == "error" and not any(i["code"] == "APP_FRAMEWORK" for i in issues):
-            issues.append(_issue("APP_FRAMEWORK", f"Application in error state" + (f": {err[:120]}" if err else ""), "high"))
+
         sev_rank = {"high": 0, "medium": 1, "low": 2}
         issues.sort(key=lambda i: sev_rank[i["severity"]])
-        obs = "; ".join(i["observation"] for i in issues) if issues else f"Application is {a['status']} with no anomalies detected."
+        obs = "; ".join(i["observation"] for i in issues) if issues else f"Application is {raw_st} and operational."
         top = issues[0] if issues else None
         e = kb.BY_CODE[top["code"]] if top else None
-        items.append({**a, "issues": issues, "observation": obs, "impact": e.impact if e else "No impact identified",
-                      "recommendation": list(e.recommendation) if e else [], "priority": ({"high": "P2", "medium": "P3", "low": "P4"}[top["severity"]] if top else "-"),
-                      "best_practice": e.best_practice if e else "", "health": "healthy" if not issues else ("critical" if top["severity"] == "high" else "warning")})
-    hosts = Counter(a.get("host") or "unknown" for a in apps)
-    return {"items": items, "total": len(items), "running": st.get("running", 0), "stopped": st.get("stopped", 0), "degraded": st.get("degraded", 0),
-            "error": st.get("error", 0), "unknown": st.get("unknown", 0), "by_host": dict(hosts),
-            "with_issues": sum(1 for i in items if i["issues"]), "restart_loops": sum(1 for i in items if any(x["code"] == "APP_RESTART_LOOP" for x in i["issues"])),
-            "outdated": sum(1 for i in items if any(x["code"] == "APP_OUTDATED" for x in i["issues"]))}
+
+        # Health: Healthy = RUNNING with no errors; Warning = task pending / installing / unknown state; Critical = ERROR, FAILED or STOPPED
+        task = str(a.get("task_status") or "").strip().lower()
+        if st_lower in ("error", "failed", "crashed", "stopped", "exited"):
+            health = "critical"
+        elif top and top["severity"] == "high":
+            health = "critical"
+        elif st_lower in ("degraded", "installing", "unknown", "unhealthy") or (task and task not in ("completed", "complete", "success", "succeeded")) or issues:
+            health = "warning"
+        else:
+            health = "healthy"
+
+        reco = list(e.recommendation) if e else (["Review application logs and App Framework health."] if st_lower != "running" else ["Ensure application version is maintained on supported release."])
+
+        items.append({
+            **a,
+            "issues": issues,
+            "observation": obs,
+            "impact": e.impact if e else "No impact identified",
+            "recommendation": reco,
+            "priority": ({"high": "P2", "medium": "P3", "low": "P4"}[top["severity"]] if top else "-"),
+            "best_practice": e.best_practice if e else "Dedicate an App Host for production workloads (>3 applications) and keep apps on supported versions.",
+            "health": health,
+        })
+
+    total = len(items)
+    running = sum(1 for i in items if str(i.get("status", "")).lower() in ("running", "up", "completed", "active"))
+    stopped = sum(1 for i in items if str(i.get("status", "")).lower() in ("stopped", "exited"))
+    degraded = sum(1 for i in items if str(i.get("status", "")).lower() in ("degraded", "unhealthy", "installing"))
+    error = sum(1 for i in items if str(i.get("status", "")).lower() in ("error", "failed", "crashed"))
+    high_risk = sum(1 for i in items if i["health"] in ("critical", "high"))
+
+    hosts_counter = Counter(a.get("host") or "Unknown" for a in items)
+    roles = host_roles or {}
+    dist: dict[str, dict[str, Any]] = {}
+    for i in items:
+        h = i.get("host") or "Unknown"
+        d = dist.setdefault(h, {"host": h, "role": roles.get(h), "count": 0, "memory_mb": 0, "running": 0, "unhealthy": 0})
+        d["count"] += 1
+        d["memory_mb"] += i.get("memory_mb") or 0
+        d["running"] += 1 if str(i.get("status", "")).lower() in ("running", "completed") else 0
+        d["unhealthy"] += 1 if i["health"] != "healthy" else 0
+    host_dist = sorted(dist.values(), key=lambda d: (-d["count"], d["host"]))
+    by_role = dict(Counter({(d["role"] or "Unassigned"): 0 for d in host_dist}))
+    for d in host_dist:
+        by_role[d["role"] or "Unassigned"] += d["count"]
+    mem = [(i["memory_mb"], i["name"]) for i in items if i.get("memory_mb") is not None]
+    big = max(mem, key=lambda x: x[0]) if mem else None
+    memory = {"total_mb": sum(m for m, _ in mem) if mem else None, "average_mb": round(sum(m for m, _ in mem) / len(mem)) if mem else None, "with_memory": len(mem),
+              "largest": {"name": big[1], "memory_mb": big[0]} if big else None, "source": "installed_application_instance.memory"}
+    health_n = Counter(i["health"] for i in items)
+
+    # AI Assessment generation
+    assessment: list[str] = []
+    if total == 0:
+        ai_summary = "No App Framework applications detected in the environment."
+    else:
+        err_msg = f"{error} application(s) report an error state." if error > 0 else ("All applications are operational." if running == total else f"{stopped} application(s) are stopped.")
+        h_names = ", ".join(hosts_counter.keys())
+        ai_summary = f"{total} application(s) detected ({running} operational). {err_msg} Applications are hosted on {h_names}."
+        top_h = host_dist[0]
+        assessment = [f"{total} application{'s' if total != 1 else ''} detected.", f"{running} operational.",
+                      *([f"{error} application{'s' if error != 1 else ''} report{'' if error != 1 else 's'} an error: " + ", ".join(i["name"] for i in items if str(i.get('status', '')).lower() == 'error') + "."] if error else []),
+                      f"Applications primarily hosted on {top_h['host']}" + (f" ({top_h['role']})" if top_h.get("role") else "") + f" - {top_h['count']} of {total}."]
+        if big:
+            assessment.append(f"Highest memory allocation: {big[1]} ({big[0]:,} MB). Total allocated: {memory['total_mb']:,} MB.")
+
+    # Application Health Score (0-100) based on Running status, Error states, Version discovery success
+    if total == 0:
+        score = 100
+        score_label = "No Applications"
+    else:
+        run_pct = (running / total) * 100.0
+        err_penalty = (error / total) * 45.0
+        score = max(0, min(100, round(run_pct - err_penalty)))
+        score_label = "Optimal" if score >= 90 else ("Good" if score >= 75 else ("Needs Attention" if score >= 50 else "Critical"))
+
+    return {
+        "items": items,
+        "total": total,
+        "running": running,
+        "stopped": stopped,
+        "degraded": degraded,
+        "error": error,
+        "high_risk": high_risk,
+        "unknown": sum(1 for i in items if str(i.get("status", "")).lower() not in ("running", "stopped", "degraded", "error", "completed")),
+        "by_host": dict(hosts_counter),
+        "by_role": by_role,
+        "host_distribution": host_dist,
+        "memory": memory,
+        "healthy": health_n.get("healthy", 0), "warning": health_n.get("warning", 0), "critical": health_n.get("critical", 0),
+        "assessment": assessment,
+        "with_issues": sum(1 for i in items if i["issues"]),
+        "restart_loops": sum(1 for i in items if any(x["code"] == "APP_RESTART_LOOP" for x in i["issues"])),
+        "outdated": sum(1 for i in items if any(x["code"] == "APP_OUTDATED" for x in i["issues"])),
+        "ai_summary": ai_summary,
+        "health_score": {"score": score, "label": score_label},
+    }
 
 
 def _issue(code: str, observation: str, severity: str) -> dict[str, Any]:

@@ -133,10 +133,18 @@ export interface WinCollectSummary {
 }
 export interface AppIssue { code: string; observation: string; severity: Severity }
 export interface AppItem {
-  id: string; name: string; version: string | null; latest_version: string | null; host: string | null; status: string; cpu_pct: number | null; memory_pct: number | null
-  restart_count: number | null; last_error: string | null; issues: AppIssue[]; observation: string; impact: string; recommendation: string[]; priority: string; best_practice: string; health: string; comment?: string
+  id: string; name: string; app_id?: string | null; instance_id?: string | null; version: string | null; version_source?: string | null; latest_version?: string | null
+  host: string | null; host_ip?: string | null; host_source?: string | null; status: string; status_raw?: string | null; task_status?: string | null
+  memory: string | null; memory_mb: number | null; memory_source?: string | null; memory_pct?: number | null; installed_on?: string | null; installed_by?: string | null
+  last_error: string | null; issues: AppIssue[]; observation: string; impact: string; recommendation: string[]; priority: string; best_practice: string; health: string; comment?: string
 }
-export interface AppSummary { items: AppItem[]; total: number; running: number; stopped: number; degraded: number; error: number; unknown: number; by_host: Record<string, number>; with_issues: number; restart_loops: number; outdated: number }
+export interface AppHostDist { host: string; role?: string | null; count: number; memory_mb?: number; running?: number; unhealthy?: number }
+export interface AppSummary {
+  items: AppItem[]; total: number; running: number; stopped: number; degraded: number; error: number; unknown: number; high_risk?: number
+  by_host: Record<string, number>; by_role?: Record<string, number>; host_distribution?: AppHostDist[]; with_issues: number; restart_loops?: number; outdated?: number
+  ai_summary?: string; assessment?: string[]; health_score?: { score: number; label: string }; healthy?: number; warning?: number; critical?: number
+  memory?: { total_mb: number | null; average_mb: number | null; with_memory: number; largest: { name: string; memory_mb: number } | null; source: string }
+}
 
 export interface LicMetric {
   name: string; unit: string; licensed: number | null; current: number | null; average: number | null; peak: number | null; consumption_pct: number | null; peak_pct: number | null
@@ -177,7 +185,7 @@ export interface RetentionCard {
   key: "event" | "flow" | "backup" | "offense"; title: string
   configured_days: number | null; configured_text: string; configured_source: string | null
   observed: { available: boolean; text: string; days: number | null; details: KeyValue[]; missing: string | null }
-  storage: KeyValue[]; policy: KeyValue[]; status: RetentionStatus; status_label: string; findings: string[]; warnings: string[]; missing: string[]
+  storage: KeyValue[]; policy: KeyValue[]; summary?: string | null; status: RetentionStatus; status_label: string; findings: string[]; warnings: string[]; missing: string[]
 }
 export interface Retention { cards: RetentionCard[]; available: boolean; note: string }
 
@@ -363,3 +371,38 @@ export interface Hosts {
   dimensions: { key: HostDimensionKey; label: string; weight: number }[]; notes: string[]
 }
 
+
+export interface RefSetItem {
+  id: number | string; name: string; current_count: number; has_ttl: boolean; ttl_display: string; risk: "Low" | "Warning" | "High" | "Critical"; status: string; action: string;
+  very_large: boolean; expensive: boolean; observation: string; risk_text: string; ttl_review: string; recommendation: string; recommendation_list: string[];
+  element_type: string; collection_type: string; creation_time: string; last_modified_time: string;
+}
+export interface RefSetSummary {
+  available: boolean; total_reference_sets: number; total_elements: number; over_100k_count: number; over_500k_count: number; over_1m_count: number; warning_count: number;
+  without_ttl_count: number; with_ttl_count: number; large_without_ttl_count: number; ttl_coverage_pct: number;
+  largest_set: { name: string; count: number; ttl: string; risk: string } | null;
+  risk_distribution: { healthy: number; warning: number; high: number; critical: number };
+  items: RefSetItem[]; top_10_largest: RefSetItem[]; report_sets: RefSetItem[]; expensive_sets: RefSetItem[]; consultant_attention: string[];
+  executive_summary: string[]; key_findings: string[]; recommendations: string[]; narrative: string[];
+  tomcat_correlation: { detected: boolean; message: string | null; evidence: string[]; large_sets_present: boolean };
+  ibm_guidance: { title: string; reference_url: string; summary: string };
+}
+
+export interface DbTable { table: string; schema: string; qualified: string; mb: number; size_text: string; pct_of_db: number; large: boolean }
+export interface DbBloatRow {
+  table: string; qualified: string; schema: string; live: number; dead: number; total: number; updates: number; bloat_pct: number; dead_ratio: number;
+  class: "Healthy" | "Moderate" | "High" | "Critical"; rating: "Healthy" | "Moderate" | "High" | "Critical"; material: boolean; mb: number;
+  last_autovacuum: string | null; last_autoanalyze: string | null; autovacuum_age_days: number | null; never_autovacuumed: boolean; autovacuum_stale: boolean;
+  dead_ratio_flag: boolean; reindex: boolean; vacuum: boolean; system: boolean;
+}
+export interface DbFinding { code: string; severity: "critical" | "high" | "medium" | "info"; title: string; observation: string; recommendation: string[]; evidence: string[] }
+export interface DbStats {
+  available: boolean; missing: string[];
+  database: { name: string; mb: number | null; text: string | null; severity: string | null; basis: string; all_databases: { database: string; mb: number | null }[] } | null;
+  summary: { db_mb: number | null; db_size_text: string | null; db_severity: string | null; total_tables: number; large_tables: number; large_share_pct: number; top10_share_pct: number;
+    bloated_tables: number; tables_analysed_for_bloat: number; over_20: number; over_30: number; moderate: number; dead_ratio_flagged: number; autovacuum_stale: number;
+    never_autovacuumed: number; reindex: number; vacuum: number; ignored_small_tables: number };
+  tables: DbTable[]; bloat: DbBloatRow[]; top_tables: DbTable[]; top_bloated: DbBloatRow[]; findings: DbFinding[];
+  recommendations: { priority: "Critical" | "High" | "Medium" | "Informational"; text: string; finding: string }[];
+  actions: { kind: string; table: string; statement: string; reason: string }[]; executive_summary: string[];
+}

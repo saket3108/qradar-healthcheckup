@@ -241,3 +241,62 @@ def deployment_diagram(topo: dict[str, Any]) -> bytes:
     """Customer deployment architecture (layered, grouped, orthogonal connectors) - see ``arch_diagram``."""
     from app.reports import arch_diagram
     return arch_diagram.architecture_png(topo, "pdf")
+
+
+RISK_COLORS = {"Critical": "#da1e28", "High": "#ff832b", "Warning": "#f1c21b", "Low": "#42be65"}
+
+
+def refset_chart(labels: list[str], values: list[int], risks: list[str], size=(6.4, 3.3)) -> bytes:
+    """Largest reference sets, one bar per set, coloured by risk tier, with the 100K and 500K review thresholds marked."""
+    fig, ax = plt.subplots(figsize=size)
+    if not labels:
+        ax.text(0.5, 0.5, "No data", ha="center", va="center", color=GREY)
+        ax.axis("off")
+        return _png(fig)
+    bars = ax.barh(labels[::-1], values[::-1], color=[RISK_COLORS.get(r, BLUE) for r in risks[::-1]], height=0.62)
+    top = max(values) or 1
+    for b, v in zip(bars, values[::-1]):
+        ax.text(b.get_width() + top * 0.01, b.get_y() + b.get_height() / 2, f"{v:,}", va="center", fontsize=8, color=NAVY)
+    for x, txt in ((100_000, "100K"), (500_000, "500K")):
+        if x <= top * 1.15:
+            ax.axvline(x, color=GREY, linestyle="--", linewidth=0.8)
+            ax.text(x, len(labels) - 0.4, txt, fontsize=7, color=GREY, ha="center", va="bottom")
+    ax.set_xlim(0, top * 1.18)
+    ax.set_xlabel("Entries", fontsize=8, color=GREY)
+    ax.xaxis.set_major_formatter(matplotlib.ticker.FuncFormatter(lambda v, _: f"{v / 1000:.0f}K" if v >= 1000 else f"{v:.0f}"))
+    _style(ax)
+    return _png(fig)
+
+
+BLOAT_COLORS = {"Critical": "#da1e28", "High": "#ff832b", "Moderate": "#f1c21b", "Healthy": "#42be65"}
+
+
+def hbar(labels: list[str], values: list[float], colors: list[str], unit: str = "", size=(6.4, 3.4), fmt: str = "{:,.0f}") -> bytes:
+    """Horizontal bars, largest first, one colour per bar."""
+    fig, ax = plt.subplots(figsize=size)
+    if not labels:
+        ax.text(0.5, 0.5, "No data", ha="center", va="center", color=GREY)
+        ax.axis("off")
+        return _png(fig)
+    bars = ax.barh([l if len(l) <= 32 else l[:31] + "..." for l in labels][::-1], values[::-1], color=colors[::-1], height=0.62)
+    top = max(values) or 1
+    for b, v in zip(bars, values[::-1]):
+        ax.text(b.get_width() + top * 0.01, b.get_y() + b.get_height() / 2, fmt.format(v) + unit, va="center", fontsize=7.5, color=NAVY)
+    ax.set_xlim(0, top * 1.2)
+    ax.tick_params(axis="y", labelsize=7.5)
+    _style(ax)
+    return _png(fig)
+
+
+def db_pie(labels: list[str], values: list[float], size=(5.2, 3.4)) -> bytes:
+    fig, ax = plt.subplots(figsize=size)
+    if not values:
+        ax.text(0.5, 0.5, "No data", ha="center", va="center", color=GREY)
+        ax.axis("off")
+        return _png(fig)
+    palette = ["#4589ff", "#8a3ffc", "#33b1ff", "#08bdba", "#d12771", "#ff832b", "#f1c21b", "#42be65", "#be95ff"]
+    cols = [palette[i % len(palette)] if l != "Others" else "#c1c7cd" for i, l in enumerate(labels)]
+    ax.pie(values, colors=cols, startangle=90, counterclock=False, wedgeprops={"width": 0.42, "edgecolor": "white"})
+    ax.legend([f"{l} ({v / sum(values) * 100:.0f}%)" for l, v in zip(labels, values)], loc="center left", bbox_to_anchor=(1.0, 0.5), fontsize=7.5, frameon=False)
+    ax.axis("equal")
+    return _png(fig)

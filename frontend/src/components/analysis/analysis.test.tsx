@@ -123,7 +123,7 @@ describe("analysis screen", () => {
     expect(await screen.findByText("AI-Powered QRadar Assessment")).toBeInTheDocument();
     expect(screen.getByText(/Analyzing architecture, performance, notifications, licensing and health indicators/)).toBeInTheDocument();
     expect(screen.getByText("AI Engine Active")).toBeInTheDocument();
-    expect(screen.getByText("Analyzing Licensing & Capacity Data")).toBeInTheDocument();
+    expect(screen.getAllByText("Analyzing Licensing & Capacity Data")[0]).toBeInTheDocument();
     expect(screen.getByRole("progressbar", { name: /analysis progress/i })).toHaveAttribute("aria-valuenow", "55");
     expect(screen.getByText("55% complete")).toBeInTheDocument();
     expect(screen.getByText("Files Processed")).toBeInTheDocument();

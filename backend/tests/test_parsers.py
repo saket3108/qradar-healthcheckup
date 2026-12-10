@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from app.parsers import common, domain, system
+from app.parsers import common, domain, envinfo, system
 from app.parsers.deployment import parse_deployment_xml, role_from_text
 from app.parsers.sar import parse_sar
 from app.parsers.tables import iter_tables, TableStore, _parse_sql_values
@@ -134,7 +134,62 @@ def test_system_parsers():
     ps = system.parse_ps("USER PID %CPU %MEM VSZ RSS TTY STAT START TIME COMMAND\napache 1 0.1 0.1 1 1 ? S 1 1 /usr/sbin/httpd\nroot 2 0 0 1 1 ? Z 1 1 defunct\n")
     assert ps["httpd_count"] == 1 and ps["zombies"] == 1
     assert system.find_version_info("QRadar 7.5.0 UP8 build 20240101123456")["version"] == "7.5.0"
+    assert system.find_version_info("QRadar 7.5.0 UP8 build 20240101123456")["fix_pack"] == "UP8"
     assert "Red Hat" in system.parse_os_release('PRETTY_NAME="Red Hat Enterprise Linux 8.8"')
+
+    # Test authoritative prompt inputs in find_version_info and parse_myver_text
+    authoritative_input = """
+External version is '7.6.0.0'
+Release name is '7.6.0 FP1'
+Patch '2026.4.0.20260710212409'
+This server was upgraded to QRadar 7.6.0.0 CR
+with patch 7.6.0 FP1 applied
+"""
+    myver_parsed = envinfo.parse_myver_text(authoritative_input)
+    assert myver_parsed["version"] == "7.6.0"
+    assert myver_parsed["fix_pack"] == "FP1"
+    assert myver_parsed["build"] == "20260710212409"
+    assert myver_parsed["priority"] == 1
+    assert myver_parsed["confidence"] == 1.0
+
+    sys_ver = system.find_version_info(authoritative_input)
+    assert sys_ver["version"] == "7.6.0"
+    assert sys_ver["fix_pack"] == "FP1"
+
+    # Test single inputs
+    p1 = envinfo.parse_myver_text("Release name is '7.6.0 FP1'\n")
+    assert p1["version"] == "7.6.0" and p1["fix_pack"] == "FP1"
+
+    p2 = envinfo.parse_myver_text("with patch 7.6.0 FP1 applied\n")
+    assert p2["fix_pack"] == "FP1"
+
+    p_ext = envinfo.parse_myver_text("External version: 7.6.0.0\n")
+    assert p_ext["version"] == "7.6.0"
+
+    # Test # /opt/qradar/bin/myver -vonlt output patterns
+    myver_cmd_output1 = """
+# /opt/qradar/bin/myver -vonlt
+7.6.0.0
+Release name: 7.6.0 FP1
+Build: 20260710212409
+"""
+    p_cmd1 = envinfo.parse_myver_text(myver_cmd_output1)
+    assert p_cmd1["version"] == "7.6.0"
+    assert p_cmd1["fix_pack"] == "FP1"
+    assert p_cmd1["priority"] == 1
+    assert p_cmd1["confidence"] == 1.0
+
+    myver_cmd_output2 = """
+# /opt/qradar/bin/myver -vonlt
+Release name: 7.6.0 FP1
+"""
+    p_cmd2 = envinfo.parse_myver_text(myver_cmd_output2)
+    assert p_cmd2["version"] == "7.6.0"
+    assert p_cmd2["fix_pack"] == "FP1"
+
+    myver_json = '"releaseName" : "7.6.0 FP1"'
+    p_json = envinfo.parse_myver_text(myver_json)
+    assert p_json["version"] == "7.6.0" and p_json["fix_pack"] == "FP1"
 
 
 def test_common_helpers():
@@ -162,11 +217,36 @@ def test_domain_wincollect_apps_license():
     wc = domain.parse_wincollect([{"name": "w", "managed": "f", "status": "Disconnected", "version": "7.2"}])
     assert wc[0]["mode"] == "standalone" and wc[0]["status"] == "disconnected"
     apps = domain.parse_applications([{"id": "1", "name": "X", "version": "1.0"}], [{"installed_application_id": "1", "status": "Exited", "memory_usage": "900M", "memory_limit": "1G"}])
-    assert apps[0]["status"] == "stopped" and round(apps[0]["memory_pct"]) == 88
+    assert apps[0]["status"] == "stopped" and round(apps[0]["memory_pct"]) == 88 and apps[0]["memory"] == "1024 MB" and apps[0]["version"] == "1.0"
     lic = domain.parse_licenses([{"type": "eps", "value": "1000"}, {"type": "fpm", "value": "5"}, {"eps": "500"}])
     assert lic["eps_licensed"] == 1500 and lic["fpm_licensed"] == 5
     hist = domain.parse_usage_history([{"day": "2025-01-02", "eps": "5", "peak": "9"}, {"day": "2025-01-01", "eps": "4"}], "eps")
     assert hist[0]["value"] == 4 and hist[1]["peak"] == 9
+def test_qappmanager_parser_and_host_resolution():
+    qapp_txt = """
+App-ID | Name | Version | Status | Memory | MHN | Node-ID
+1051 | IBM QRadar Hub | 3.9.0 | RUNNING | 600 MB | v1-8392554 | 53
+1052 | QRadar Log Source Management | 7.0.14 | RUNNING | 500 MB | v1-8392554 | 53
+1053 | Pulse | 2.2.14 | RUNNING | 350 MB | v1-8392554 | 53
+1054 | Machine Learning Analytics | 4.0.1 | STOPPED | 1024 MB | Console | 0
+1055 | Investigation Assistant | 1.1.0 | ERROR | 400 MB | AppHost01 | 54
+"""
+    qapps = domain.parse_qappmanager_text(qapp_txt)
+    assert len(qapps) == 5
+    assert qapps[0]["name"] == "IBM QRadar Hub" and qapps[0]["version"] == "3.9.0"
+    assert qapps[0]["status"] == "running" and qapps[0]["memory"] == "600 MB" and qapps[0]["host"] == "v1-8392554"
+    assert qapps[4]["name"] == "Investigation Assistant" and qapps[4]["status"] == "error"
+
+    # Merge with installed_application and managed_hosts
+    apps = domain.parse_applications([], [], qapp_data=qapps, managed_hosts=[{"id": 53, "hostname": "v1-8392554"}, {"id": 54, "hostname": "AppHost01"}])
+    assert len(apps) == 5
+    from app.analysis import logsources as ls_an
+    res = ls_an.analyse_applications(apps)
+    assert res["total"] == 5 and res["running"] == 3 and res["stopped"] == 1 and res["error"] == 1
+    assert "v1-8392554" in res["by_host"] and res["by_host"]["v1-8392554"] == 3
+    assert res["health_score"]["score"] < 100
+    assert "5 application(s) detected" in res["ai_summary"]
+
 
 
 def test_autoupdate_parser():
@@ -179,3 +259,38 @@ def test_autoupdate_parser():
 def test_hosts_parser():
     h = domain.parse_hosts([{"id": 1, "hostname": "h", "ip": "1.1.1.1", "memory": "64G", "cpu": "16"}])
     assert h[0]["memory_bytes"] == 64 * 1024**3 and h[0]["cpu_cores"] == 16
+
+
+def test_app_framework_real_columns_regression():
+    """Regression for the 'Version -' / '0 MB' / blanket 'Console' bug, using the real get_logs column layout.
+
+    installed_application has no version column (version is in manifest JSON + image tag) and the instance memory is whole MB ('800'),
+    which was previously treated as bytes (800 B -> 0 MB)."""
+    hosts = [{"id": "53", "ip": "10.1.1.1", "hostname": "con", "isconsole": "t", "status": "Active", "appliancetype": "software"},
+             {"id": "59", "ip": "10.1.1.2", "hostname": "v1-8392554", "isconsole": "f", "status": "Active", "appliancetype": "4000"},
+             {"id": "59", "ip": "10.1.1.2", "hostname": "v1-8392554", "isconsole": "f", "status": "Active", "appliancetype": "4000"},
+             {"id": "55", "ip": "10.1.1.3", "hostname": "gone", "isconsole": "f", "status": "Deleted", "appliancetype": "4000"}]
+    apps = [{"id": "1401", "name": "Threat Intelligence", "image_repo": "qapp/1401:2.6.0-2026", "manifest": '{"name":"Threat Intelligence","version":"2.6.0","resources":{"memory":100}}', "memory": "100"},
+            {"id": "1052", "name": "pulse.full_name", "image_repo": "qapp/1052:2.2.14-2026", "manifest": '{"version":"2.2.14"}'},
+            {"id": "1000", "name": "Sync", "image_repo": "qapp/1000", "manifest": "{}"}]
+    inst = [{"id": "1401", "name": "Threat Intelligence", "status": "RUNNING", "task_status": "COMPLETED", "installed_application_id": "1401", "memory": "800", "installed_on": "1793149408862", "application_host_type_id": "1"},
+            {"id": "1052", "name": "pulse.full_name", "status": "RUNNING", "installed_application_id": "1052", "memory": "350"},
+            {"id": "1052", "name": "pulse.full_name", "status": "RUNNING", "installed_application_id": "1052", "memory": "350"},           # duplicated dump row
+            {"id": "1000", "name": "Sync", "status": "ERROR", "installed_application_id": "1000", "memory": "200", "errors": '{"errors":[{"message":"Health check failed"},{"message":"Health check failed"}]}'}]
+    docker = [{"ip": "10.1.1.1", "containers": [], "volumes": []}]           # the Console's app-framework listing exists and is empty
+    r = {a["app_id"]: a for a in domain.parse_applications(apps, inst, None, hosts, docker)}
+    ti, pulse, sync = r["1401"], r["1052"], r["1000"]
+    assert (ti["memory_mb"], ti["memory"], ti["memory_source"]) == (800, "800 MB", "installed_application_instance.memory")      # instance beats application / manifest
+    assert (ti["version"], ti["version_source"]) == ("2.6.0", "installed_application.manifest.version")
+    assert ti["installed_on"].startswith("2026-")
+    assert pulse["name"] == "QRadar Pulse" and pulse["memory_mb"] == 350 and pulse["version"] == "2.2.14"
+    assert sum(1 for a in domain.parse_applications(apps, inst, None, hosts, docker) if a["app_id"] == "1052") == 1           # duplicate row collapsed
+    assert sync["version"] is None and sync["memory_mb"] == 200 and sync["status"] == "error" and sync["last_error"] == "Health check failed"
+    assert ti["host"] == "v1-8392554" and "App Host" in ti["host_source"]       # empty Console listing + the only active App Host -> not a blind "Console"
+    assert all(a["host"] != "Console" for a in r.values())
+    # without any host evidence the host is reported as unknown (None), never invented
+    assert domain.parse_applications(apps, inst, None, hosts[:1], [])[0]["host"] is None
+    # qappmanager fills a version that the definition lacks
+    q = domain.parse_applications(apps, inst, [{"id": "1000", "version": "4.0.1", "memory_mb": 999}], hosts, docker)
+    s2 = next(a for a in q if a["app_id"] == "1000")
+    assert (s2["version"], s2["version_source"], s2["memory_mb"]) == ("4.0.1", "qappmanager", 200)

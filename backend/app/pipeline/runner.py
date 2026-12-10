@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import shutil
 import time
 import traceback
@@ -204,7 +205,19 @@ def finalize(assessment_id: str, partial: bool = False) -> None:
         a = db.get(Assessment, assessment_id)
         a.status = "partial" if partial else "completed"
         a.progress, a.current_stage = 100.0, None
-        a.qradar_version = env.get("version")
+        ver_val = env.get("version")
+        if ver_val:
+            ver_val = re.sub(r"^(7\.\d+\.\d+)(?:\.0)?$", r"\1", str(ver_val))
+        fp_val = env.get("fix_pack")
+        if ver_val and fp_val and fp_val != "GA":
+            if str(fp_val).startswith(str(ver_val)):
+                a.qradar_version = fp_val
+            else:
+                a.qradar_version = f"{ver_val} {fp_val}"
+        elif ver_val:
+            a.qradar_version = ver_val
+        else:
+            a.qradar_version = None
         a.overall_score = (scores.get("overall") or {}).get("score")
         a.summary = {"overall": scores.get("overall"), "categories": scores.get("categories"), "headline": (summary or {}).get("headline"),
                      "findings": len(findings)}

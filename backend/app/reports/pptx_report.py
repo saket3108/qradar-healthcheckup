@@ -10,7 +10,7 @@ from typing import Any
 
 from app.analysis.storage_reco import plain
 from app.core.config import get_settings
-from app.reports import arch_diagram, charts, deploy_lic, hosts_report, perf_report, sizing_report
+from app.reports import app_rows, arch_diagram, charts, deploy_lic, hosts_report, offenses_report, dbstats_report, perf_report, refset_report, sizing_report
 
 GEN = Path(__file__).resolve().parents[2] / "pptx_gen" / "generate.js"
 
@@ -60,6 +60,15 @@ def build_payload(model: dict[str, Any]) -> dict[str, Any]:
     if wc.get("versions"):
         images["wc_versions"] = _b64(charts.bar([v["version"] for v in wc["versions"]][:10], [v["count"] for v in wc["versions"]][:10], "Agent versions",
                                                 color=charts.TEAL, horizontal=False, size=(6.2, 3.4)))
+    rs = model.get("referencesets") or {}
+    if refset_report.has_data(rs):
+        lbl, vals, risks = refset_report.chart_data(rs, 5)
+        images["refset_chart"] = _b64(charts.refset_chart(lbl, vals, risks, size=(6.0, 3.0)))
+    ds = model.get("dbstats") or {}
+    if dbstats_report.has_data(ds):
+        images["db_largest"] = _b64(charts.hbar([t["table"] for t in ds["top_tables"][:8]], [t["mb"] for t in ds["top_tables"][:8]], ["#4589ff"] * min(8, len(ds["top_tables"])), " MB", size=(6.0, 3.0)))
+        tb = ds["top_bloated"][:8]
+        images["db_bloat"] = _b64(charts.hbar([r["table"] for r in tb], [r["bloat_pct"] for r in tb], [charts.BLOAT_COLORS.get(r["rating"], "#4589ff") for r in tb], "%", size=(6.0, 3.0), fmt="{:.1f}"))
     picked = perf_report.pick_host(model)
     perf: dict[str, Any] = {"host": None, "verdict": perf_report.no_findings_text(model), "stats": [], "procs": [], "disks": [], "recos": [], "notes": []}
     if picked:
@@ -102,13 +111,16 @@ def build_payload(model: dict[str, Any]) -> dict[str, Any]:
                   "hidden": model["notifications"].get("hidden_duplicates", 0),
                   "top": [{**r, "title": r["notification"]} for r in model["notifications"].get("export_rows", [])
                           if r["severity"].lower() in ("critical", "high", "medium")][:10]},
+        "offenses": offenses_report.pptx_payload(model.get("offenses")) if offenses_report.has_data(model.get("offenses")) else {"has_data": False},
         "logsources": {**{k: ls.get(k) for k in ("total", "enabled", "disabled", "error", "silent_count", "total_eps", "top_eps", "healthy", "warning", "critical")},
                        "health_score": (ls.get("health_score") or {}).get("score"), "health_label": (ls.get("health_score") or {}).get("label"),
                        "critical_rows": [[i["name"], i["protocol"], i["issue"][:70], i["last_event"], i["recommendation"][:90]] for i in (model.get("logsource_report") or {}).get("top_problematic", [])[:8]],
                        "recommendations": (model.get("logsource_report") or {}).get("recommendations", [])[:4]},
         "wincollect": wc_slim,
-        "applications": {k: apps.get(k) for k in ("total", "running", "stopped", "degraded", "error")},
-        "app_rows": [[i["name"], i.get("version") or "-", i.get("host") or "-", i["status"], i["observation"][:120]] for i in sorted(apps.get("items", []), key=lambda x: (not x["issues"]))][:10],
+        "applications": {k: apps.get(k) for k in ("total", "running", "stopped", "degraded", "error", "high_risk")},
+        "app_rows": app_rows.rows(apps.get("items", []), 12), "app_summary": app_rows.summary_lines(apps), "app_assessment": (apps.get("assessment") or [])[:4],
+        "referencesets": refset_report.pptx_payload(rs) if refset_report.has_data(rs) else {"has_data": False},
+        "dbstats": dbstats_report.pptx_payload(ds) if dbstats_report.has_data(ds) else {"has_data": False},
         "perf_rows": perf_rows, "perf": perf,
         "sizing": sizing_report.pptx_payload(model["sizing"]) if sizing_report.has_data(model.get("sizing")) else {"has_data": False},
         "hosts": hosts_report.pptx_payload(model["hosts"]) if hosts_report.has_data(model.get("hosts")) else {"has_data": False},

@@ -1,6 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { del, get, patch, post, put } from "./api";
-import type { ArchScene, ArchiveDiagnostics, Assessment, AuditRow, ChatMsg, CommentRow, DeploymentCheck, ExportRow, HaAssessment, Finding, HealthResp, Licensing, NotificationsResp, NotificationView, Overview, Offenses, PerformanceResp, Sizing, Hosts, ReportConfig, ReportConfigResp, Topology, User, Environment, LogSourceSummary, WinCollectSummary, AppSummary } from "@/types";
+import type { ArchScene, ArchiveDiagnostics, Assessment, AuditRow, ChatMsg, CommentRow, DeploymentCheck, ExportRow, HaAssessment, Finding, HealthResp, Licensing, NotificationsResp, NotificationView, Overview, Offenses, PerformanceResp, Sizing, Hosts, ReportConfig, ReportConfigResp, Topology, User, Environment, LogSourceSummary, WinCollectSummary, AppSummary, RefSetSummary, DbStats } from "@/types";
 
 export const qk = {
   assessments: (q?: string, status?: string) => ["assessments", q ?? "", status ?? ""] as const,
@@ -44,6 +44,9 @@ export const useHosts = (id: string, ok: boolean) => useData<{ hosts: Hosts }>(i
 export const usePerformance = (id: string, ok: boolean) => useData<PerformanceResp>(id, "performance", ok);
 export const useHealth = (id: string, ok: boolean) => useData<HealthResp>(id, "health", ok);
 export const useApplications = (id: string, ok: boolean) => useData<AppSummary>(id, "applications", ok);
+export const useDbStats = (id: string, ok: boolean) => useData<DbStats>(id, "dbstats", ok);
+export const useReferenceSets = (id: string, ok: boolean) => useData<RefSetSummary>(id, "referencesets", ok);
+export const useOffenses = (id: string, ok: boolean) => useData<Offenses>(id, "offenses", ok);
 export const useNotifications = (id: string, ok: boolean, severity = "", q = "", view: NotificationView = "grouped") =>
   useQuery({ queryKey: qk.data(id, "notifications", `${severity}|${q}|${view}`), enabled: ok, placeholderData: keepPreviousData,
     queryFn: () => get<NotificationsResp>(`/api/assessments/${id}/notifications?${new URLSearchParams({ ...(severity ? { severity } : {}), ...(q ? { q } : {}), view })}`) });

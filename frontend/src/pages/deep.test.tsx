@@ -233,7 +233,7 @@ describe("deeper page behaviour", () => {
   it("applications expand a row and allow commenting", async () => {
     const { calls } = mockApi();
     open("applications");
-    await screen.findByText("Status distribution");
+    await screen.findByText("Installed Applications");
     const first = (fx.applications as { items: { name: string }[] }).items[0]!.name;
     await userEvent.click(screen.getAllByText(first)[0]!);
     expect(calls.some((c) => c.path.endsWith("/applications"))).toBe(true);

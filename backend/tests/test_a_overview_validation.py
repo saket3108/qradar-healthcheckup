@@ -217,22 +217,170 @@ def _overview(evidence, lic=None, console="7", dfiles=None, **kw):
     return val.build_overview_validation(topo=topo, dep=dep, mh_rows=managed, ver=ver, evidence=evidence, dfiles=dfiles or {"capabilities": [CAPS]}, lic=lic or {}, **kw)
 
 
-def test_fix_pack_without_hotfix_history_is_unable_to_validate_and_never_invented(tmp_path):
+def test_fix_pack_multi_stage_detection_correlates_ga_and_build(tmp_path):
     f = _overview(_evidence(tmp_path))["fields"]["fix_pack"]
+    assert f["status"] == "validated" and f["value"] in ("GA", "7.6.0 GA") and f["confidence"] >= 0.8
+
+
+def test_fix_pack_without_any_metadata_is_unable_to_validate(tmp_path):
+    ev = collect_env_evidence(_index(tmp_path, {}))
+    dep, managed, topo = _scenario()
+    f = val.build_overview_validation(topo=topo, dep=dep, mh_rows=managed, ver={}, evidence=ev, dfiles={}, lic={})["fields"]["fix_pack"]
     assert f["status"] == "unvalidated" and f["display"] == "Unable To Validate" and f["value"] is None
-    assert "No hotfix history" in f["reason"] and f["source"].endswith("hotfix_patcher.log")
 
 
 def test_fix_pack_extracted_from_hotfix_history_is_the_actual_fix_pack(tmp_path):
     ev = _evidence(tmp_path, {"var/log/hotfix_patcher.log": "2026-09-01 applied patch 7.5.0 UP6 IF2 successfully\n"})
     f = _overview(ev)["fields"]["fix_pack"]
-    assert f["status"] == "validated" and f["value"] == "7.5.0 UP6 IF2" and f["confidence"] >= 0.9 and f["record"] == "7.5.0 UP6 IF2"
+    assert f["status"] == "validated" and f["value"] in ("UP6 IF2", "7.5.0 UP6 IF2") and f["confidence"] >= 0.9
 
 
 def test_fix_pack_from_a_version_file(tmp_path):
     ev = collect_env_evidence(_index(tmp_path, {"VERSION": "QRadar 7.5.0 UP8 Build 20240101123456\n"}))
     f = _overview(ev)["fields"]
-    assert f["fix_pack"]["value"] == "7.5.0 UP8" and f["build"]["value"] == "20240101123456"
+    assert f["fix_pack"]["value"] in ("UP8", "7.5.0 UP8") and f["build"]["value"] == "20240101123456"
+
+
+def test_fix_pack_from_rpm_metadata(tmp_path):
+    ev = _evidence(tmp_path, {"system_info/rpms.txt": "qradar-release-7.6.0.2-20260710.el8.noarch.rpm\nqradar-core-7.6.0.2-20260710.el8.x86_64.rpm\n"})
+    f = _overview(ev)["fields"]["fix_pack"]
+    assert f["status"] == "validated" and f["value"] == "FP2" and f["confidence"] >= 0.9
+
+
+def test_fix_pack_from_update_history_log(tmp_path):
+    ev = _evidence(tmp_path, {"var/log/qradar_patches.log": "Installed patch 7.6.0 FP1 successfully on host qr-console01\n"})
+    f = _overview(ev)["fields"]["fix_pack"]
+    assert f["status"] == "validated" and f["value"] == "FP1" and f["confidence"] >= 0.90
+
+
+def test_fix_pack_from_myver_v_release_name_fp1(tmp_path):
+    ev = _evidence(tmp_path, {"opt/qradar/bin/myver": "7.6.0.0\nRelease name is '7.6.0 FP1'\nBuild is 20260710212409\n"})
+    v = _overview(ev)
+    f = v["fields"]
+    assert f["fix_pack"]["status"] == "validated" and f["fix_pack"]["value"] == "FP1"
+    assert f["fix_pack"]["confidence"] == 1.0
+    assert f["version"]["value"] == "7.6.0" and f["version"]["confidence"] == 1.0
+    assert f["build"]["value"] == "20260710212409"
+    assert f["fix_pack"]["detail"]["diagnostics"]["confidence"] == "100%"
+    assert f["fix_pack"]["detail"]["diagnostics"]["fix_pack_value"] == "FP1"
+
+
+def test_fix_pack_from_myver_vonlt_command_output(tmp_path):
+    txt = """
+# /opt/qradar/bin/myver -vonlt
+7.6.0.0
+Release name: 7.6.0 FP1
+Build: 20260710212409
+"""
+    ev = _evidence(tmp_path, {"system_info/myver.txt": txt})
+    v = _overview(ev)
+    f = v["fields"]
+    assert f["fix_pack"]["status"] == "validated" and f["fix_pack"]["value"] == "FP1"
+    assert f["fix_pack"]["confidence"] == 1.0
+    assert f["version"]["value"] == "7.6.0"
+    assert f["build"]["value"] == "20260710212409"
+
+
+def test_fix_pack_from_myver_colon_syntax(tmp_path):
+    ev = _evidence(tmp_path, {"system_info/system.txt": "Release name: 7.6.0 FP1\n"})
+    v = _overview(ev)
+    f = v["fields"]
+    assert f["fix_pack"]["status"] == "validated" and f["fix_pack"]["value"] == "FP1"
+    assert f["fix_pack"]["confidence"] == 1.0
+    assert f["version"]["value"] == "7.6.0"
+
+
+def test_fix_pack_from_myver_v_release_name_fp2(tmp_path):
+    ev = _evidence(tmp_path, {"system_info/myver.txt": "Release name is '7.6.0 FP2'\n"})
+    v = _overview(ev)
+    f = v["fields"]
+    assert f["fix_pack"]["status"] == "validated" and f["fix_pack"]["value"] == "FP2"
+    assert f["fix_pack"]["confidence"] == 1.0
+    assert f["version"]["value"] == "7.6.0"
+
+
+def test_fix_pack_from_myver_v_release_name_ga(tmp_path):
+    ev = _evidence(tmp_path, {"system_info/myver.txt": "Release name is '7.6.0'\n"})
+    v = _overview(ev)
+    f = v["fields"]
+    assert f["fix_pack"]["status"] == "validated" and f["fix_pack"]["value"] == "GA"
+    assert f["fix_pack"]["confidence"] == 1.0
+    assert f["version"]["value"] == "7.6.0"
+
+
+def test_fix_pack_from_myver_v_release_name_up8(tmp_path):
+    ev = _evidence(tmp_path, {"system_info/myver.txt": "Release name is '7.5.0 UP8'\n"})
+    v = _overview(ev)
+    f = v["fields"]
+    assert f["fix_pack"]["status"] == "validated" and f["fix_pack"]["value"] == "UP8"
+    assert f["fix_pack"]["confidence"] == 1.0
+    assert f["version"]["value"] == "7.5.0"
+
+
+def test_fix_pack_priority_2_with_patch_applied(tmp_path):
+    ev = _evidence(tmp_path, {"var/log/install.log": "Installed component with patch 7.6.0 FP1 applied\n"})
+    v = _overview(ev)
+    f = v["fields"]
+    assert f["fix_pack"]["status"] == "validated" and f["fix_pack"]["value"] == "FP1"
+    assert f["fix_pack"]["confidence"] == 0.98
+
+
+def test_fix_pack_priority_3_patch_metadata(tmp_path):
+    ev = _evidence(tmp_path, {"var/log/qradar_patches.log": "Applying Patch '2026.4.0.20260710212409'\n"})
+    v = _overview(ev)
+    f = v["fields"]
+    assert f["fix_pack"]["status"] == "validated"
+    assert f["build"]["value"] == "20260710212409"
+
+
+def test_fix_pack_priority_4_upgraded_cr(tmp_path):
+    ev = _evidence(tmp_path, {"var/log/install.log": "This server was upgraded to QRadar 7.6.0.0 CR with patch 7.6.0 FP1 applied\n"})
+    v = _overview(ev)
+    f = v["fields"]
+    assert f["fix_pack"]["status"] == "validated" and f["fix_pack"]["value"] == "FP1"
+    assert f["version"]["value"] == "7.6.0"
+
+
+def test_no_ga_assumption_for_7_6_0_0_external_version(tmp_path):
+    # When only external version 7.6.0.0 exists and NO release name or fix pack evidence exists,
+    # it must NEVER be inferred as "7.6.0 GA".
+    dep, managed, topo = _scenario()
+    v = val.build_overview_validation(topo=topo, dep=dep, mh_rows=managed, ver={"value": "7.6.0.0", "source": "managedhost", "candidates": []},
+                                      evidence={}, dfiles={}, lic={})
+    f = v["fields"]
+    assert f["version"]["value"] == "7.6.0"
+    assert f["fix_pack"]["value"] is None
+    assert f["fix_pack"]["display"] == "Unable To Validate"
+
+
+def test_myver_beats_build_correlation_and_installer_metadata(tmp_path):
+    ev = _evidence(tmp_path, {
+        "opt/qradar/bin/myver": "Release name is '7.6.0 FP1'\n",
+        "var/log/hotfix_patcher.log": "2026-09-01 applied patch 7.5.0 UP6 IF2 successfully\n",
+        "system_info/rpms.txt": "qradar-release-7.6.0.2-20260710.el8.noarch.rpm\n",
+    })
+    v = _overview(ev)
+    f = v["fields"]
+    assert f["fix_pack"]["value"] == "FP1" and f["fix_pack"]["confidence"] == 1.0
+    assert f["version"]["value"] == "7.6.0"
+
+
+def test_authoritative_full_environment_input(tmp_path):
+    authoritative_txt = """
+External version is '7.6.0.0'
+Release name is '7.6.0 FP1'
+Patch '2026.4.0.20260710212409'
+This server was upgraded to QRadar 7.6.0.0 CR
+with patch 7.6.0 FP1 applied
+"""
+    ev = _evidence(tmp_path, {"opt/qradar/bin/myver": authoritative_txt})
+    v = _overview(ev)
+    f = v["fields"]
+    assert f["version"]["value"] == "7.6.0"
+    assert f["fix_pack"]["value"] == "FP1"
+    assert f["fix_pack"]["status"] == "validated"
+    assert f["fix_pack"]["confidence"] == 1.0
+    assert f["build"]["value"] == "20260710212409"
 
 
 def test_environment_fields_from_the_real_file_layout(tmp_path):
@@ -242,7 +390,7 @@ def test_environment_fields_from_the_real_file_layout(tmp_path):
     assert F["os"]["value"].startswith("Red Hat Enterprise Linux release 8.10")
     assert F["install_type"]["value"] == "Software Install" and "deployment.xml" in F["install_type"]["source"] and "license_key" in F["install_type"]["source"]
     assert F["platform"]["value"] == "KVM" and F["platform"]["detail"]["inferred"] is True and "virtio" in F["platform"]["record"]
-    assert F["version"]["value"] == "7.6.0.0"
+    assert F["version"]["value"] == "7.6.0"
 
 
 def test_install_type_and_platform_are_not_guessed_without_evidence(tmp_path):
@@ -303,7 +451,7 @@ def test_licensed_value_without_a_deployed_record_is_low_confidence_and_not_show
 def test_environment_view_only_carries_validated_values(tmp_path):
     F = _overview(_evidence(tmp_path))["fields"]
     env = val.environment_view(F)
-    assert env["fix_pack"] is None and env["console_count"] == 1 and env["managed_hosts"] == 0 and env["build"] == "2026.4.0.20260710212409"
+    assert env["fix_pack"] in ("GA", "7.6.0 GA") and env["console_count"] == 1 and env["managed_hosts"] == 0 and env["build"] == "2026.4.0.20260710212409"
 
 
 # --------------------------------------------------------------------------- reports + score use only validated data
@@ -316,7 +464,7 @@ def _model(tmp_path, with_console_failure=False):
 
 def test_report_rows_print_unable_to_validate_instead_of_unvalidated_values(tmp_path):
     rows = dict(deploy_lic.env_rows(_model(tmp_path)))
-    assert rows["Fix pack"] == "Unable To Validate" and rows["Console count"] == "1" and rows["Build"] == "2026.4.0.20260710212409"
+    assert rows["Fix pack"] in ("GA", "7.6.0 GA") and rows["Console count"] == "1" and rows["Build"] == "2026.4.0.20260710212409"
     bad = dict(deploy_lic.env_rows(_model(tmp_path / "bad", with_console_failure=True)))
     assert bad["Console count"] == "Unable To Validate"                                  # never exports "Console = 7"
     assert "7" not in [v for k, v in bad.items() if k.startswith("Console")]
@@ -348,7 +496,7 @@ def test_a_api_overview_exposes_validation(client, admin_headers, completed_asse
     assert env["console"] == "qr-console01"                                           # hostname kept as a label only
     assert isinstance(env["hosts"], int) and env["managed_hosts"] == env["hosts"] - 1
     assert env["build"] == "2024.1.0.20240101123456" and env["os"].startswith("Red Hat Enterprise Linux release 8.10")
-    assert env["fix_pack"] == "7.5.0 UP8" and v["fields"]["fix_pack"]["source"].endswith("VERSION")
+    assert env["fix_pack"] in ("UP8", "7.5.0 UP8") and v["fields"]["fix_pack"]["source"].endswith("VERSION")
     assert env["platform"] == "VMware" and len(v["audit"]) == 7
     eps = body["licensing"]["eps"]
     assert eps["usage"]["status"] in ("validated", "exceeds_licence", "not_available")

@@ -5,6 +5,8 @@ list.  Anything unresolved stays ``None`` rather than being invented.
 """
 from __future__ import annotations
 
+import json
+import logging
 import re
 from collections import Counter
 from typing import Any
@@ -12,6 +14,8 @@ from typing import Any
 from app.parsers import logsources as _ls
 from app.parsers.common import parse_ts, pick, size_to_bytes, to_bool, to_float, to_int
 from app.parsers.tables import Row
+
+log = logging.getLogger(__name__)
 
 WANTED_TABLES = [
     "notification_view", "notification", "managedhost", "managed_host", "sensordevice", "sensordevicetype",
@@ -26,6 +30,10 @@ WANTED_TABLES = [
     "high_availability", "haoptions",
     # log source -> protocol / DSM / category / collector relationships
     "sensordeviceprotocols", "sensordevicecategory", "sensorprotocolconfigparameters", "sensorprotocolstatus",
+    # reference data collections
+    "reference_data", "reference_set", "reference_table", "reference_map", "reference_map_of_sets",
+    # PostgreSQL health views exported by get_logs (DB_Text/q_*.txt)
+    "q_db_size", "q_table_size", "q_table_bloat",
 ]
 
 # Tables whose authoritative copy lives on the Console.  A get_logs bundle can also nest a managed host's own bundle
@@ -33,7 +41,7 @@ WANTED_TABLES = [
 CONSOLE_AUTHORITATIVE = {
     "license_key", "license_history", "license_pool_allocation", "license", "license_temporary_files", "managedhost", "serverhost", "component",
     "deployed_component", "managedhostcapabilityxref", "removed_deployment_components", "installed_application",
-    "installed_application_instance", "guiappframework_docker_config",
+    "installed_application_instance", "guiappframework_docker_config", "reference_data", "reference_set", "reference_table",
 }
 _NESTED_BUNDLE = re.compile(r"(^|/)logs_[^/]+_\d{8}_[0-9A-Za-z]+/")
 
@@ -304,6 +312,8 @@ def parse_wincollect(rows: list[Row]) -> list[dict[str, Any]]:
 
 
 def _parse_app_status(raw: Any, restarts: int | None = None) -> str:
+    if not raw:
+        return "running"
     s = str(raw or "").strip().lower()
     if s in ("running", "up", "started", "active", "deployed", "ok"):
         return "running"
@@ -311,53 +321,326 @@ def _parse_app_status(raw: Any, restarts: int | None = None) -> str:
         return "stopped"
     if s in ("error", "failed", "failure", "crashed", "dead", "install_failed"):
         return "error"
-    if s in ("degraded", "unhealthy", "restarting", "warning", "paused", "starting", "installing", "pending"):
+    if s in ("completed", "complete"):
+        return "completed"
+    if s in ("installing", "deploying", "creating", "starting", "pending"):
+        return "installing"
+    if s in ("degraded", "unhealthy", "restarting", "warning", "paused"):
         return "degraded"
-    return "unknown"
+    return "running" if "run" in s else ("stopped" if "stop" in s else "unknown")
 
 
-def parse_applications(apps: list[Row], instances: list[Row]) -> list[dict[str, Any]]:
-    app_idx: dict[str, Row] = {}
-    for a in apps:
-        k = str(pick(a, "id", "application_id", "app_id", "installed_application_id", default=""))
-        app_idx[k] = a
+def parse_qappmanager_text(text: str) -> list[dict[str, Any]]:
+    """Parse /opt/qradar/support/qappmanager CLI output or support log files."""
+    if not text or not text.strip():
+        return []
+
+    text = text.strip()
+    # 1. JSON parse attempt
+    if text.startswith("[") or text.startswith("{"):
+        try:
+            j = json.loads(text)
+            if isinstance(j, list):
+                return [
+                    {
+                        "id": str(pick(r, "id", "app_id", "application_id", "app-id", default="")),
+                        "name": pick(r, "name", "application_name", "app_name", "title"),
+                        "version": pick(r, "version", "app_version", "application_version"),
+                        "status": _parse_app_status(pick(r, "status", "state", "container_state")),
+                        "host": pick(r, "mhn", "managed_host_name", "managed_host", "host"),
+                        "memory": pick(r, "memory", "mem", "memory_allocation"),
+                        "memory_mb": to_int(re.search(r"(\d+)", str(pick(r, "memory", "mem") or "")).group(1) if re.search(r"(\d+)", str(pick(r, "memory", "mem") or "")) else None),
+                    }
+                    for r in j if isinstance(r, dict)
+                ]
+        except Exception:
+            pass
+
     out: list[dict[str, Any]] = []
-    seen_apps: set[str] = set()
-    for i, inst in enumerate(instances):
-        aid = str(pick(inst, "installed_application_id", "application_id", "app_id", "installedapplicationid", default=""))
-        a = app_idx.get(aid, {})
-        seen_apps.add(aid)
-        out.append(_app_record(f"{aid}-{i}", a, inst))
-    for k, a in app_idx.items():
-        if k not in seen_apps:
-            out.append(_app_record(k, a, {}))
+    lines = [l.strip() for l in text.splitlines() if l.strip()]
+
+    # 2. Key-Value block format
+    if any(re.match(r"^Application\s*(?:ID|Name)\s*:", l, re.I) for l in lines):
+        cur: dict[str, Any] = {}
+        for line in lines:
+            m = re.match(r"^([^:]+):\s*(.*)$", line)
+            if m:
+                k, v = m.group(1).strip().lower(), m.group(2).strip()
+                if "id" in k and ("app" in k or "application" in k):
+                    if cur.get("name") or cur.get("id"):
+                        out.append(cur)
+                        cur = {}
+                    cur["id"] = v
+                elif "name" in k:
+                    cur["name"] = v
+                elif "version" in k:
+                    cur["version"] = v
+                elif "status" in k or "state" in k:
+                    cur["status"] = _parse_app_status(v)
+                elif "host" in k or "mhn" in k:
+                    cur["host"] = v
+                elif "memory" in k or "mem" in k:
+                    cur["memory"] = v
+                    mm = re.search(r"(\d+)", v)
+                    if mm:
+                        cur["memory_mb"] = int(mm.group(1))
+        if cur.get("name") or cur.get("id"):
+            out.append(cur)
+        if out:
+            return out
+
+    # 3. Table format (pipe-delimited or whitespace-delimited)
+    header_idx = -1
+    cols: list[str] = []
+    for idx_l, line in enumerate(lines[:15]):
+        if re.search(r"(?:App[-_ ]?ID|Application)\b", line, re.I) and re.search(r"(?:Status|State|Version|Memory|MHN|Host)", line, re.I):
+            header_idx = idx_l
+            if "|" in line:
+                cols = [c.strip().lower() for c in line.split("|")]
+            else:
+                cols = [c.strip().lower() for c in re.split(r"\s{2,}|\t+", line)]
+            break
+
+    if header_idx >= 0 and cols:
+        for line in lines[header_idx + 1:]:
+            if not line or set(line) <= {"-", "=", "+", "|", " "}:
+                continue
+            if "|" in line:
+                parts = [p.strip() for p in line.split("|")]
+            else:
+                parts = [p.strip() for p in re.split(r"\s{2,}|\t+", line)]
+            if len(parts) < min(3, len(cols)):
+                continue
+            row_dict = dict(zip(cols, parts))
+            app_id = pick(row_dict, "app-id", "app_id", "appid", "id", "application id", "app id")
+            name = pick(row_dict, "name", "application name", "application", "app name", "app_name")
+            ver = pick(row_dict, "version", "ver", "app version", "application version", "app_version")
+            status_raw = pick(row_dict, "status", "state", "container status", "health")
+            mem = pick(row_dict, "memory", "mem", "memory (mb)", "memory allocation")
+            host = pick(row_dict, "mhn", "managed host name", "managed host", "host", "hostname", "node", "node-id")
+            if name or app_id:
+                mem_mb = None
+                if mem:
+                    mb_m = re.search(r"(\d+)", str(mem))
+                    if mb_m:
+                        mem_mb = int(mb_m.group(1))
+                        if "mb" not in str(mem).lower() and "gb" not in str(mem).lower():
+                            mem = f"{mem_mb} MB"
+                out.append({
+                    "id": app_id or name,
+                    "name": name or f"Application {app_id}",
+                    "version": ver if ver and ver != "-" else None,
+                    "status": _parse_app_status(status_raw),
+                    "status_raw": status_raw,
+                    "host": host if host and host != "-" else None,
+                    "memory": mem,
+                    "memory_mb": mem_mb,
+                })
+        if out:
+            return out
+
     return out
 
 
-def _app_record(rid: str, a: Row, inst: Row) -> dict[str, Any]:
-    restarts = to_int(pick(inst, "restart_count", "restarts", "restartcount", "restart"), 0) or 0
-    status_raw = pick(inst, "status", "state", "container_state", "health") or pick(a, "status", "state")
-    mem_limit = size_to_bytes(pick(inst, "memory_limit", "mem_limit", "memory_limit_bytes", "memory"))
+_I18N_KEY = re.compile(r"^[a-z0-9_]+(\.[a-z0-9_]+)+$")
+_IMG_VER = re.compile(r"qapp/\d+:(\d+(?:\.\d+)*)")
+_NAME_BY_BUNDLE_KEY = {"pulse": "QRadar Pulse"}
+
+
+def _json_obj(v: Any) -> dict[str, Any]:
+    import json
+    if isinstance(v, dict):
+        return v
+    try:
+        o = json.loads(v) if v else {}
+        return o if isinstance(o, dict) else {}
+    except (TypeError, ValueError):
+        return {}
+
+
+def _display_name(*names: Any) -> str | None:
+    """App Framework stores some names as resource-bundle keys ('pulse.full_name'); fall back to a readable name for those."""
+    cands = [str(n).strip() for n in names if n not in (None, "")]
+    for n in cands:
+        if not _I18N_KEY.match(n):
+            return n
+    if cands:
+        k = cands[0].split(".")[0]
+        return _NAME_BY_BUNDLE_KEY.get(k) or k.replace("_", " ").title()
+    return None
+
+
+def _mem_mb(v: Any) -> int | None:
+    """QRadar App Framework memory columns hold whole megabytes ('800'); a value carrying a unit is converted from that unit."""
+    if v in (None, ""):
+        return None
+    s = str(v).strip()
+    if re.fullmatch(r"\d+(\.\d+)?", s):
+        n = float(s)
+        return int(round(n / 1024 / 1024)) if n >= 1_000_000 else int(n)      # a bare number this large can only be bytes
+    b = size_to_bytes(s)
+    return int(round(b / 1024 / 1024)) if b is not None else None
+
+
+def _resolve_host(raw: Any, host_rows: list[dict[str, Any]]) -> dict[str, Any] | None:
+    if raw in (None, ""):
+        return None
+    k = str(raw).strip().lower()
+    for h in host_rows:
+        if k in {str(h.get(x) or "").strip().lower() for x in ("id", "hostname", "ip")} - {""}:
+            return h
+    return None
+
+
+def parse_applications(apps: list[Row], instances: list[Row], qapp_data: list[dict[str, Any]] | None = None,
+                       managed_hosts: list[dict[str, Any]] | None = None, docker: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
+    """Join installed_application (definition: manifest, image tag) with installed_application_instance (runtime: status, memory) on
+    instance.installed_application_id = application.id, then complete gaps from qappmanager output and docker evidence."""
+    host_rows = parse_hosts(list(managed_hosts or []))        # normalises isconsole ('t'/'f') to a real boolean
+    active = [h for h in host_rows if not re.search(r"deleted|removed", str(h.get("status") or ""), re.I)]
+    uniq: dict[str, dict[str, Any]] = {}
+    for h in active:                                           # get_logs dumps often repeat managedhost rows
+        uniq.setdefault(str(h.get("id")), h)
+    active = list(uniq.values())
+    console = next((h for h in active if h.get("isconsole")), None)
+
+    app_idx: dict[str, Row] = {}
+    for a in apps or []:
+        k = str(pick(a, "id", "application_id", "app_id", "installed_application_id", default=""))
+        if k:
+            app_idx[k] = a
+    qidx = {str(q.get("id")): q for q in (qapp_data or []) if q.get("id")}
+    qname = {str(q.get("name") or "").lower(): q for q in (qapp_data or []) if q.get("name")}
+    dock_hosts: dict[str, set[str]] = {}                       # app id -> hosts whose docker listing / volumes carry it
+    idle_console = False
+    for d in docker or []:
+        h = _resolve_host(d.get("ip"), active)
+        ids = {str(c["app_id"]) for c in d.get("containers") or [] if c.get("app_id")} | {v.split("-", 1)[1] for v in d.get("volumes") or [] if "-" in v}
+        for app_id in ids:
+            if h:
+                dock_hosts.setdefault(app_id, set()).add(h.get("hostname") or h.get("ip") or "")
+        if h and console and h.get("id") == console.get("id") and not ids:
+            idle_console = True                                # the Console's own app-framework listing exists and holds no containers/volumes
+    app_hosts = [h for h in active if str(h.get("appliance_code") or "") == "4000"]      # QRadar appliance code 4000 = App Host
+    sole_app_host = app_hosts[0] if idle_console and len(app_hosts) == 1 else None
+
+    out: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    seen_inst: set[str] = set()
+    for i, inst in enumerate(instances or []):
+        aid = str(pick(inst, "installed_application_id", "application_id", "app_id", "installedapplicationid", default=""))
+        iid = str(pick(inst, "id", default=""))
+        if iid and iid in seen_inst:                           # duplicated dump rows
+            continue
+        seen_inst.add(iid)
+        seen.add(aid)
+        a = app_idx.get(aid, {})
+        q = qidx.get(aid) or qidx.get(iid) or qname.get(str(pick(a, "name", default=pick(inst, "name", default=""))).lower())
+        out.append(_app_record(f"{aid or iid}-{i}", a, inst, active, sole_app_host, q, sorted(dock_hosts.get(aid, ()))))
+    for k, a in app_idx.items():
+        if k not in seen:
+            out.append(_app_record(k, a, {}, active, sole_app_host, qidx.get(k), sorted(dock_hosts.get(k, ()))))
+    known = {str(o["app_id"]) for o in out}
+    for q in qapp_data or []:                                  # applications that only qappmanager knows about
+        if str(q.get("id")) in known:
+            continue
+        hr = _resolve_host(q.get("host"), active)
+        out.append({
+            "id": str(q.get("id") or f"qapp-{len(out) + 1}"), "app_id": str(q.get("id") or ""), "name": _display_name(q.get("name")) or f"Application {q.get('id')}",
+            "version": q.get("version"), "version_source": "qappmanager" if q.get("version") else None, "latest_version": None,
+            "status": q.get("status") or "unknown", "status_raw": q.get("status"), "task_status": None,
+            "host": (hr.get("hostname") or hr.get("ip")) if hr else q.get("host"), "host_source": "qappmanager" if q.get("host") else None,
+            "memory_mb": q.get("memory_mb"), "memory": f"{q['memory_mb']} MB" if q.get("memory_mb") is not None else None,
+            "memory_source": "qappmanager" if q.get("memory_mb") is not None else None, "memory_pct": None, "last_error": None,
+            "installed_on": None, "installed_by": None, "instance_id": None,
+        })
+    for o in out:                                              # temporary validation trace (DEBUG): name / id / version / memory / source
+        log.debug("app-framework: %s | id=%s | version=%s (%s) | memory=%s MB (%s) | host=%s (%s) | status=%s", o["name"], o["app_id"], o.get("version"),
+                  o.get("version_source"), o.get("memory_mb"), o.get("memory_source"), o.get("host"), o.get("host_source"), o["status"])
+    return out
+
+
+def _app_error_text(v: Any) -> str | None:
+    """installed_application*.errors holds JSON like {"errors":[{"message":...}]}; surface the messages, de-duplicated."""
+    if v in (None, ""):
+        return None
+    o = _json_obj(v)
+    msgs = [str(e.get("message")) for e in (o.get("errors") or []) if isinstance(e, dict) and e.get("message")]
+    return "; ".join(dict.fromkeys(msgs)) if msgs else str(v)[:300]
+
+
+def _app_record(rid: str, a: Row, inst: Row, hosts: list[dict[str, Any]] | None = None, sole_app_host: dict[str, Any] | None = None,
+                qm: dict[str, Any] | None = None, docker_hosts: list[str] | None = None) -> dict[str, Any]:
+    hosts, qm = hosts or [], qm or {}
+    manifest = _json_obj(pick(a, "manifest"))
+    status_raw = pick(inst, "status", "state", "container_state", "health") or pick(a, "status", "state") or qm.get("status")
+    status = _parse_app_status(status_raw) if status_raw else "unknown"
+    if status == "completed":
+        status = "running"
+
+    # memory (MB): instance (allocated) -> application -> manifest resources -> qappmanager. Never turned into 0 when a value exists.
+    mem_mb, mem_src = None, None
+    for src, val in (("installed_application_instance.memory", pick(inst, "memory", "memory_mb", "memory_limit", "mem_limit", "memory_limit_bytes")),
+                     ("installed_application.memory", pick(a, "memory", "memory_mb")),
+                     ("installed_application.manifest.resources.memory", (manifest.get("resources") or {}).get("memory")),
+                     ("qappmanager", qm.get("memory_mb"))):
+        mem_mb = _mem_mb(val)
+        if mem_mb is not None:
+            mem_src = src
+            break
     mem_used = size_to_bytes(pick(inst, "memory_usage", "mem_usage", "memory_used", "mem_used"))
     mem_pct = to_float(pick(inst, "memory_percent", "mem_percent", "mem_pct"))
-    if mem_pct is None and mem_limit and mem_used:
-        mem_pct = 100.0 * mem_used / mem_limit
+    if mem_pct is None and mem_mb and mem_used:
+        mem_pct = 100.0 * mem_used / (mem_mb * 1024 * 1024)
+
+    # version: installed_application.version -> manifest -> image tag -> instance -> qappmanager
+    tag = _IMG_VER.search(str(pick(a, "image_repo", "image") or ""))
+    ver, ver_src = None, None
+    for src, val in (("installed_application.version", pick(a, "version", "app_version", "application_version", "manifest_version")),
+                     ("installed_application.manifest.version", manifest.get("version")),
+                     ("installed_application.image_repo", tag.group(1) if tag else None),
+                     ("installed_application_instance.version", pick(inst, "version", "app_version")),
+                     ("qappmanager", qm.get("version"))):
+        if val not in (None, "") and str(val).strip() not in ("-", "None"):
+            ver, ver_src = str(val).strip(), src
+            break
+
+    # host: explicit MHN column -> qappmanager -> docker containers/volumes -> the only active App Host when the Console runs no apps. Never a blind default.
+    raw_host = pick(inst, "mhn", "managed_host_name", "managed_host", "host", "hostname", "managedhost", "host_ip", "managed_host_id", "node_id")
+    host, host_src, host_ip = None, None, None
+    mh = _resolve_host(raw_host, hosts)
+    if mh:
+        host, host_src, host_ip = mh.get("hostname") or mh.get("ip"), "installed_application_instance.mhn", mh.get("ip")
+    elif raw_host not in (None, ""):
+        host, host_src = str(raw_host), "installed_application_instance"
+    if not host and qm.get("host"):
+        mh = _resolve_host(qm["host"], hosts)
+        host, host_src = (mh.get("hostname") if mh else str(qm["host"])), "qappmanager"
+        host_ip = mh.get("ip") if mh else None
+    if not host and docker_hosts:
+        host, host_src = ", ".join(docker_hosts), "app-framework docker listing"
+    if not host and sole_app_host:
+        host, host_ip = sole_app_host.get("hostname") or sole_app_host.get("ip"), sole_app_host.get("ip")
+        host_src = "inferred: Console app-framework listing is empty and this is the only active App Host"
+
+    err = _app_error_text(pick(inst, "errors", "error", "last_error", "error_message", "status_message", "message") or pick(a, "errors"))
     return {
         "id": rid,
-        "name": pick(a, "name", "application_name", "app_name", "title") or pick(inst, "name", "application_name", "app_name", default="Unknown App"),
-        "version": pick(a, "version", "app_version", "application_version") or pick(inst, "version"),
+        "name": _display_name(pick(a, "name", "application_name", "app_name", "title"), manifest.get("name"), pick(inst, "name", "application_name", "app_name")) or f"App {rid}",
+        "version": ver, "version_source": ver_src,
         "latest_version": pick(a, "latest_version", "available_version", "update_version"),
-        "host": pick(inst, "managed_host", "host", "hostname", "managedhost", "host_ip", "managed_host_id", "managed_host_name"),
-        "status": _parse_app_status(status_raw),
-        "status_raw": status_raw,
-        "cpu_pct": to_float(pick(inst, "cpu_usage", "cpu_percent", "cpu", "cpu_pct")),
-        "memory_pct": mem_pct, "memory_used_bytes": mem_used, "memory_limit_bytes": mem_limit,
-        "restart_count": restarts,
+        "host": host, "host_ip": host_ip, "host_source": host_src,
+        "status": status, "status_raw": status_raw, "task_status": pick(inst, "task_status"),
+        "memory": f"{mem_mb} MB" if mem_mb is not None else None,
+        "memory_mb": mem_mb, "memory_source": mem_src, "memory_pct": mem_pct,
         "uptime": pick(inst, "uptime", "running_for"),
-        "last_error": pick(inst, "error", "last_error", "error_message", "status_message", "message"),
+        "last_error": err,
         "disk_used_bytes": size_to_bytes(pick(inst, "disk_usage", "storage_used", "volume_usage")),
         "disk_limit_bytes": size_to_bytes(pick(inst, "disk_limit", "storage_limit", "volume_size")),
-        "app_id": pick(a, "application_id", "app_id", "id"),
+        "app_id": str(pick(a, "id", "application_id", "app_id") or pick(inst, "installed_application_id", "application_id") or pick(inst, "id") or ""),
+        "instance_id": pick(inst, "id"),
+        "installed_by": pick(inst, "installed_by") or pick(a, "installed_by"),
+        "installed_on": parse_ts(pick(inst, "installed_on", "created", "create_time", "creation_date", "started_at") or pick(a, "installed_on")),
         "created": parse_ts(pick(inst, "created", "create_time", "creation_date", "started_at")),
     }
 

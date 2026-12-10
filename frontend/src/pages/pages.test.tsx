@@ -294,12 +294,193 @@ describe("analysis tabs render real assessment data", () => {
     expect(await screen.findByText(/Version distribution/i)).toBeInTheDocument();
   });
 
+  it("assessment navigation keeps every tab visible and wraps instead of scrolling", async () => {
+    mockApi(); open("referencesets");
+    const nav = await screen.findByTestId("assessment-nav");
+    const links = within(nav).getAllByRole("link");
+    for (const l of ["Dashboard", "Overview", "Deployment", "Notifications", "Offenses", "Log Sources", "Applications", "Reference Sets", "PSQL DB Stats", "Performance", "Infrastructure", "Host Health", "Licensing", "Health Score", "AI Assistant", "Report Builder"])
+      expect(within(nav).getByRole("link", { name: l })).toBeInTheDocument();
+    expect(links).toHaveLength(16);
+    expect(nav.className).not.toMatch(/overflow-x-(auto|scroll)/);
+    expect(nav.firstElementChild?.className).toMatch(/\bflex-wrap\b/);
+    expect(nav.firstElementChild?.className).not.toMatch(/min-w-max/);
+    expect(within(nav).getByRole("link", { name: "Reference Sets" })).toHaveAttribute("aria-current", "page");
+    expect(within(nav).getByRole("link", { name: "Applications" })).not.toHaveAttribute("aria-current");
+  });
+
+  it("reference sets: KPIs, consultant alert, correlation, top-risk table and expandable analysis", async () => {
+    mockApi(); open("referencesets");
+    expect(await screen.findByText("Over 500K (Critical)")).toBeInTheDocument();
+    expect(screen.getByText("Large Sets Without TTL")).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("Consultant Attention Required: Threat_IP_List exceeds 1,000,000 entries.");
+    expect(screen.getByTestId("refset-correlation")).toHaveTextContent("Several large reference sets were identified");
+    const table = screen.getByRole("table", { name: "Top risk reference sets" });
+    const rows = within(table).getAllByTestId("refset-row");
+    expect(rows).toHaveLength(10);
+    expect(rows[0]).toHaveTextContent("Threat_IP_List"); expect(rows[0]).toHaveTextContent("1,200,000"); expect(rows[0]).toHaveTextContent("No TTL"); expect(rows[0]).toHaveTextContent("Critical");
+    expect(rows[1]).toHaveTextContent("IOC_File_Hashes"); expect(rows[1]).toHaveTextContent("90 days");
+    expect(screen.queryByTestId("refset-detail")).toBeNull();
+    await userEvent.click(rows[0]);
+    const detail = screen.getByTestId("refset-detail");
+    for (const t of ["Observation", "Risk", "TTL review", "Recommendation", "No TTL configured. Entries may continue growing indefinitely."]) expect(detail).toHaveTextContent(t);
+    await userEvent.click(rows[1]);
+    expect(screen.getAllByTestId("refset-detail")[1]).toHaveTextContent("TTL is configured (90 days)");
+  });
+
+  it("reference sets: empty state when the bundle has no reference_data", async () => {
+    mockApi({ [`GET /api/assessments/${AID}/referencesets`]: { available: false, items: [] } }); open("referencesets");
+    expect(await screen.findByText("No reference set data")).toBeInTheDocument();
+  });
+
+  it("psql db stats: overview KPIs, charts, findings and never-executed notice", async () => {
+    mockApi(); open("dbstats");
+    expect(await screen.findByRole("heading", { name: "PSQL DB Stats" })).toBeInTheDocument();
+    for (const t of ["Total Tables", "Bloat Tables", "Top 15 Tables by Size", "Top 15 Bloated Tables (Bloat %)", "Database Growth Usage", "PSQL Database Analysis", "Suggested actions"])
+      expect((await screen.findAllByText(t)).length).toBeGreaterThan(0);
+    expect(screen.getByText(/The QRadar PostgreSQL database size is 8\.2 GB/)).toBeInTheDocument();
+    expect(screen.getByText(/never runs VACUUM or REINDEX/)).toBeInTheDocument();
+    expect(within(screen.getByRole("list", { name: "Suggested statements" })).getByText('VACUUM ANALYZE asset."user";')).toBeInTheDocument();
+    expect(within(screen.getByRole("list", { name: "Recommendations" })).getAllByText("Critical").length).toBeGreaterThan(0);
+    expect(screen.getByRole("tab", { name: "Overview" })).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("psql db stats: table sizes search, sort, filter, pagination and CSV export", async () => {
+    mockApi(); open("dbstats");
+    await userEvent.click(await screen.findByRole("tab", { name: /Table Sizes/ }));
+    const count = () => screen.getByTestId("table-sizes-count").textContent;
+    expect(count()).toContain("60 tables"); expect(count()).toContain("page 1 of 3");
+    expect(screen.getAllByTestId("table-sizes-row")).toHaveLength(25);
+    expect(screen.getAllByTestId("table-sizes-row")[0]).toHaveTextContent("public_vulnftindex");
+    await userEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(count()).toContain("page 2 of 3");
+    await userEvent.click(screen.getByRole("button", { name: "Previous" }));
+    const th = screen.getByRole("columnheader", { name: /Table/ });
+    await userEvent.click(within(th).getByRole("button")); await userEvent.click(within(th).getByRole("button"));
+    expect(th).toHaveAttribute("aria-sort", "ascending");
+    const names = screen.getAllByTestId("table-sizes-row").map((r) => r.querySelector("td")!.textContent!);
+    expect(names).toEqual([...names].sort((a, b) => a.localeCompare(b)));
+    await userEvent.type(screen.getByRole("textbox", { name: "Search Table sizes" }), "vulnftindex");
+    expect(count()).toContain("3 tables"); expect(count()).toContain("page 1 of 1");
+    await userEvent.clear(screen.getByRole("textbox", { name: "Search Table sizes" }));
+    await userEvent.click(within(screen.getByRole("group", { name: "Filter" })).getByRole("button", { name: /Over 500 MB/ }));
+    expect(count()).toContain("1 tables");
+    const create = vi.fn(() => "blob:x"); const revoke = vi.fn(); let blob: Blob | undefined;
+    vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: (b: Blob) => { blob = b; return create(); }, revokeObjectURL: revoke }));
+    await userEvent.click(screen.getByRole("button", { name: /Export CSV/ }));
+    expect(create).toHaveBeenCalled();
+    const csv = await blob!.text();
+    expect(csv.split("\n")[0]).toContain("Table"); expect(csv).toContain("public_vulnftindex"); expect(csv.trim().split("\n")).toHaveLength(2);
+  });
+
+  it("psql db stats: table bloat columns, colour-coded ratings, search, filter and sort", async () => {
+    mockApi(); open("dbstats");
+    await userEvent.click(await screen.findByRole("tab", { name: /Table Bloat/ }));
+    const table = screen.getByRole("table", { name: "Table bloat" });
+    for (const h of ["Live Tuples", "Dead Tuples", "Last Vacuum", "Last Analyze"]) expect(within(table).getByRole("columnheader", { name: new RegExp(h) })).toBeInTheDocument();
+    expect(within(table).getByRole("columnheader", { name: /Bloat/ })).toBeInTheDocument();
+    const rows = screen.getAllByTestId("table-bloat-row");
+    expect(rows).toHaveLength(25); expect(rows[0]).toHaveTextContent("%");
+    const bloatPct = rows.map((r) => parseFloat(r.querySelectorAll("td")[3]!.textContent!)); expect(bloatPct).toEqual([...bloatPct].sort((a, b) => b - a));   // default sort: Bloat % descending
+    await userEvent.click(within(screen.getByRole("group", { name: "Filter" })).getByRole("button", { name: /^Critical/ }));
+    const crit = screen.getAllByTestId("table-bloat-row"); expect(crit).toHaveLength(1); expect(crit[0]).toHaveTextContent("user"); expect(crit[0]).toHaveTextContent("Critical");
+    await userEvent.click(within(screen.getByRole("group", { name: "Filter" })).getByRole("button", { name: /^All/ }));
+    expect(screen.getByTestId("table-bloat-count").textContent).toContain("page 1 of 2");
+    await userEvent.click(within(screen.getByRole("group", { name: "Filter" })).getByRole("button", { name: /^High/ }));
+    const high = screen.getAllByTestId("table-bloat-row"); expect(high).toHaveLength(1); expect(high[0]).toHaveTextContent("ipaddress");
+    await userEvent.click(within(screen.getByRole("group", { name: "Filter" })).getByRole("button", { name: /^All/ }));
+    await userEvent.type(screen.getByRole("textbox", { name: "Search Table bloat" }), "zzz_no_such_table");
+    expect(await screen.findByText("No tables match.")).toBeInTheDocument();
+  });
+
+  it("psql db stats: empty state when the bundle has no q_db_size exports", async () => {
+    mockApi({ [`GET /api/assessments/${AID}/dbstats`]: { available: false, tables: [], bloat: [], findings: [] } }); open("dbstats");
+    expect(await screen.findByText("No PostgreSQL statistics")).toBeInTheDocument();
+  });
+
   it("applications list status, resource usage and findings", async () => {
     mockApi(); open("applications");
-    expect(await screen.findByText("Status distribution")).toBeInTheDocument();
+    expect(await screen.findByText("Installed Applications")).toBeInTheDocument();
     expect((fx.applications as { items: { name: string }[] }).items.length).toBeGreaterThan(0);
     const first = (fx.applications as { items: { name: string }[] }).items[0]!.name;
     expect(screen.getAllByText(first).length).toBeGreaterThan(0);
+  });
+
+  const realApps = () => {
+    const real = [
+      { name: "IBM QRadar Hub", app_id: "1053", version: "3.9.0", memory_mb: 600 },
+      { name: "QRadar Log Source Management", app_id: "1051", version: "7.0.14", memory_mb: 100 },
+      { name: "Threat Intelligence", app_id: "1401", version: "2.6.0", memory_mb: 800 },
+      { name: "QRadar Pulse", app_id: "1052", version: "2.2.14", memory_mb: 350 },
+      { name: "IBM QRadar Data Synchronization", app_id: "1000", version: "4.0.1", memory_mb: 200 },
+    ];
+    const base = fx.applications as unknown as { items: Record<string, unknown>[] } & Record<string, unknown>;
+    const payload = { ...base, total: 5, items: real.map((r, i) => ({ ...base.items[0], id: `${r.app_id}-${i}`, ...r, memory: `${r.memory_mb} MB`, host: "v1-8392554", status: "running", health: "healthy", issues: [] })) };
+    return { real, payload };
+  };
+  const names = () => screen.getAllByTestId("app-row").map((r) => within(r).getAllByRole("cell")[1]!.textContent);
+
+  it("applications render as a table with App ID, Version, Status, Host, Memory and Health columns holding the parsed values", async () => {
+    const { real, payload } = realApps();
+    mockApi({ [`GET /api/assessments/${AID}/applications`]: payload });
+    open("applications");
+    const table = await screen.findByRole("table", { name: "Installed applications" });
+    for (const h of ["Application", "App ID", "Version", "Status", "Host", "Memory", "Health"]) expect(within(table).getByRole("button", { name: `Sort by ${h}` })).toBeInTheDocument();
+    expect(table.textContent).not.toMatch(/\bCPU\b|restart/i);
+    const rows = screen.getAllByTestId("app-row");
+    expect(rows).toHaveLength(5);
+    for (const r of real) {
+      const row = rows.find((x) => x.textContent!.includes(r.name))!;
+      for (const v of [r.version, `${r.memory_mb} MB`, r.app_id, "v1-8392554", "Running", "Healthy"]) expect(row.textContent).toContain(v);
+      expect(row.textContent).not.toMatch(/Not reported|\b0 MB\b/);
+      expect(within(row).getByRole("progressbar")).toBeInTheDocument();                    // memory bar
+    }
+  });
+
+  it("applications table sorts, searches and filters", async () => {
+    const { payload } = realApps();
+    (payload.items[1] as Record<string, unknown>).status = "error"; (payload.items[1] as Record<string, unknown>).health = "critical"; (payload.items[1] as Record<string, unknown>).issues = [{ code: "X", severity: "high", observation: "boom" }];
+    mockApi({ [`GET /api/assessments/${AID}/applications`]: payload });
+    open("applications");
+    await screen.findByRole("table", { name: "Installed applications" });
+    expect(names()[0]).toBe("QRadar Log Source Management");                                // default: unhealthy first
+    await userEvent.click(screen.getByRole("button", { name: "Sort by Memory" }));          // memory defaults to largest first
+    expect(names()[0]).toBe("Threat Intelligence");
+    await userEvent.click(screen.getByRole("button", { name: "Sort by Memory" }));
+    expect(names()[0]).toBe("QRadar Log Source Management");
+    await userEvent.click(screen.getByRole("button", { name: "Sort by Version" }));
+    expect(names()[0]).toBe("QRadar Pulse");                                                // 2.2.14 is the lowest version
+    await userEvent.click(screen.getByRole("button", { name: "Sort by Version" }));
+    expect(names()[0]).toBe("QRadar Log Source Management");                                // 7.0.14 is the highest
+    await userEvent.click(screen.getByRole("button", { name: "Sort by Application" }));
+    expect(names()[0]).toBe("IBM QRadar Data Synchronization");
+    await userEvent.type(screen.getByLabelText("Search applications"), "pulse");
+    expect(names()).toEqual(["QRadar Pulse"]);
+    await userEvent.clear(screen.getByLabelText("Search applications")); await userEvent.type(screen.getByLabelText("Search applications"), "1401");
+    expect(names()).toEqual(["Threat Intelligence"]);
+    await userEvent.clear(screen.getByLabelText("Search applications"));
+    await userEvent.click(screen.getByRole("button", { name: /^Error/ }));
+    expect(names()).toEqual(["QRadar Log Source Management"]);
+    await userEvent.click(screen.getByRole("button", { name: /^Running/ }));
+    expect(names()).toHaveLength(4);
+  });
+
+  it("applications rows expand to details and density can be switched", async () => {
+    const { payload } = realApps();
+    mockApi({ [`GET /api/assessments/${AID}/applications`]: payload });
+    open("applications");
+    const table = await screen.findByRole("table", { name: "Installed applications" });
+    expect(table).toHaveAttribute("data-density", "compact");                              // compact is the default
+    expect(screen.queryByTestId("app-detail")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Expand Threat Intelligence" }));
+    const d = within(screen.getByTestId("app-detail"));
+    for (const k of ["Application ID", "Installed Date", "Task Status", "Host", "Memory", "Version"]) expect(d.getAllByText(k).length).toBeGreaterThan(0);
+    expect(d.getByText("1401")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Collapse Threat Intelligence" }));
+    expect(screen.queryByTestId("app-detail")).toBeNull();
+    await userEvent.click(screen.getByRole("tab", { name: "Comfortable" }));
+    expect(table).toHaveAttribute("data-density", "comfortable");
+    expect(screen.getByText("Total Application Memory")).toBeInTheDocument();
+    expect(screen.getByText("App Host Distribution")).toBeInTheDocument();
   });
 
   it("performance renders CPU, memory, disk, network, load and diagnostics views with AI assessment", async () => {

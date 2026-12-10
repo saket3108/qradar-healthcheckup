@@ -189,6 +189,30 @@ def build_findings(a: dict[str, Any]) -> list[dict[str, Any]]:
                                     observation=f"{it['name']} {it.get('version') or ''} on {it.get('host') or 'unknown host'}: {iss['observation']}", hosts=[str(it.get("host"))] if it.get("host") else [],
                                     category="applications", title=f"{kb.BY_CODE[iss['code']].title}: {it['name']}"))
 
+    # ---- reference sets ---------------------------------------------------------
+    rs = a.get("referencesets") or {}
+    if rs.get("total_reference_sets"):
+        for f in rs.get("findings", []):
+            code = f.get("code")
+            if code and code in kb.BY_CODE:
+                out.append(make_finding(
+                    code,
+                    source="reference_data",
+                    source_ref=f.get("source_ref"),
+                    severity=f.get("severity"),
+                    category=f.get("category") or "performance",
+                    title=f.get("title"),
+                    observation=f.get("observation"),
+                    evidence=f.get("evidence"),
+                    overrides=f.get("overrides"),
+                ))
+
+    # ---- PostgreSQL database health (q_db_size / q_table_size / q_table_bloat) -----------------
+    for f in (a.get("dbstats") or {}).get("findings", []):
+        if f["code"] in kb.BY_CODE and f["severity"] != "info":
+            out.append(make_finding(f["code"], source="dbstats", source_ref=f["code"], severity=f["severity"], category="performance", title=f["title"],
+                                    observation=f["observation"], evidence=f.get("evidence"), overrides={"recommendation": f["recommendation"]} if f.get("recommendation") else None))
+
     # ---- auto update ---------------------------------------------------------------
     au = a.get("autoupdate") or {}
     if au.get("errors") or au.get("repo_reachable") is False:
@@ -391,6 +415,9 @@ def executive_summary(a: dict[str, Any], score: dict[str, Any], cats: dict[str, 
     ap = a.get("applications") or {}
     if ap.get("total"):
         bullets.append(f"{ap['total']} applications ({ap['running']} running, {ap['error'] + ap['degraded'] + ap['stopped']} not healthy).")
+    db = a.get("dbstats") or {}
+    if db.get("available") and db.get("executive_summary"):
+        bullets.append("PSQL Database Analysis: " + " ".join(db["executive_summary"]))
     lic = a.get("licensing") or {}
     eu = (lic.get("eps") or {}).get("usage") or {}
     if eu.get("status") == "validated":

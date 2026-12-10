@@ -7,8 +7,13 @@ as a guessed value, a dash or a zero.  Exports and the health score read only th
 """
 from __future__ import annotations
 
+import logging
 import re
 from typing import Any
+
+from app.parsers import envinfo
+
+log = logging.getLogger(__name__)
 
 VALIDATED, UNVALIDATED, UNAVAILABLE = "validated", "unvalidated", "unavailable"
 UNABLE = "Unable To Validate"
@@ -104,10 +109,21 @@ def validate_hosts(topo: dict[str, Any], dep: dict[str, Any] | None, mh_rows: li
 # ------------------------------------------------------------------ evidence selection
 def _near(entries: list[dict[str, Any]], console: dict[str, Any] | None) -> list[dict[str, Any]]:
     """Evidence files that belong to the Console's tree (the bundle root, or a folder named for the Console)."""
+    if not entries:
+        return []
     keys = [k for k in (_norm((console or {}).get("hostname")), _norm((console or {}).get("ip"))) if k]
     root = [e for e in entries if not e.get("prefix")]
     named = [e for e in entries if e.get("prefix") and any(k in _norm(e["prefix"]) for k in keys)]
     return root + named
+
+
+def _all_entries(evidence: dict[str, Any], key: str, console: dict[str, Any] | None) -> list[dict[str, Any]]:
+    """Return console-near entries first, followed by any remaining entries without duplication."""
+    entries = evidence.get(key) or []
+    near = _near(entries, console)
+    seen = {id(e) for e in near}
+    rest = [e for e in entries if id(e) not in seen]
+    return near + rest
 
 
 def pick_hardware(evidence: dict[str, Any], console: dict[str, Any] | None) -> dict[str, Any]:
@@ -184,25 +200,123 @@ def build_overview_validation(*, topo: dict[str, Any], dep: dict[str, Any] | Non
     console = next((n for n in topo.get("nodes") or [] if n.get("id") == hosts["console_id"]), None) if hosts["console_id"] else None
     F: dict[str, dict[str, Any]] = {}
 
-    # QRadar version
+    # ------------------------------------------------------------------ QRadar Version & Fix Pack (Strict Priority Order)
+    # Search for Priority 1 (Authoritative): "Release name is '<version> <fixpack>'"
+    all_myver = _all_entries(evidence, "myver", console)
+    all_vf = _all_entries(evidence, "versionfile", console)
+    all_updates = _all_entries(evidence, "updates_log", console)
+    all_inst = _all_entries(evidence, "install", console)
+    all_rpms = _all_entries(evidence, "rpms", console)
+    all_nva = _all_entries(evidence, "nva", console)
+    all_hotfix = _all_entries(evidence, "hotfix", console)
+
+    p1_cand = None
+    # 1. First look for explicit FP / UP statement in Priority 1 Release Name evidence
+    for e in all_myver + all_vf + all_updates + all_inst + all_nva:
+        parsed = e.get("parsed") or {}
+        fp_dict = parsed.get("fix_pack") if isinstance(parsed.get("fix_pack"), dict) else {}
+        fp_val = parsed.get("fix_pack") or fp_dict.get("value")
+        if isinstance(fp_val, dict):
+            fp_val = fp_val.get("value")
+        if (
+            ((parsed.get("priority") == 1 or fp_dict.get("priority") == 1) and fp_val and fp_val != "GA")
+            or (parsed.get("release_name") and fp_val and fp_val != "GA")
+        ):
+            rel_name = parsed.get("release_name") or fp_dict.get("release_name")
+            ver_val = parsed.get("version") or fp_dict.get("version")
+            build_val = parsed.get("build") or fp_dict.get("build")
+            line_val = parsed.get("line") or fp_dict.get("line") or f"Release name is '{rel_name}'"
+
+            p1_cand = {
+                "priority": 1,
+                "method": "Release Name (Authoritative)",
+                "value": fp_val,
+                "version": ver_val,
+                "source": "Release Name",
+                "record": line_val,
+                "confidence": 1.0,
+                "build": build_val,
+                "path": e.get("path"),
+            }
+            break
+
+    # 2. If no explicit FP1/UP candidate, check for GA Priority 1 candidate
+    if not p1_cand:
+        for e in all_myver + all_vf + all_updates + all_inst + all_nva:
+            parsed = e.get("parsed") or {}
+            fp_dict = parsed.get("fix_pack") if isinstance(parsed.get("fix_pack"), dict) else {}
+            fp_val = parsed.get("fix_pack") or fp_dict.get("value")
+            if isinstance(fp_val, dict):
+                fp_val = fp_val.get("value")
+            if (parsed.get("priority") == 1 or fp_dict.get("priority") == 1 or parsed.get("release_name")) and fp_val:
+                rel_name = parsed.get("release_name") or fp_dict.get("release_name")
+                ver_val = parsed.get("version") or fp_dict.get("version")
+                build_val = parsed.get("build") or fp_dict.get("build")
+                line_val = parsed.get("line") or fp_dict.get("line") or f"Release name is '{rel_name}'"
+
+                p1_cand = {
+                    "priority": 1,
+                    "method": "Release Name (Authoritative)",
+                    "value": fp_val,
+                    "version": ver_val,
+                    "source": "Release Name",
+                    "record": line_val,
+                    "confidence": 1.0,
+                    "build": build_val,
+                    "path": e.get("path"),
+                }
+                break
+
+    # Check for external version metadata across all evidence (e.g. "External version is '7.6.0.0'" -> 7.6.0)
+    ext_ver = None
+    ext_src = None
+    ext_rec = None
+    for e in all_myver + all_vf + all_inst:
+        parsed = e.get("parsed") or {}
+        if parsed.get("external_version"):
+            ext_ver = parsed["external_version"]
+            ext_src = e.get("path")
+            ext_rec = f"External version is '{ext_ver}'"
+            break
+
+    # Resolve QRadar Version (normalized 3-digit: e.g. 7.6.0)
     v = ver.get("value")
     cands = ver.get("candidates") or []
     n_src = len({c["source"] for c in cands if c["version"] == v})
-    if v and _VER_OK.match(str(v)) and ver.get("consistent") is not False:
-        F["version"] = field("version", "QRadar Version", v, source=ver.get("source"), record=f"{n_src} source(s) agree" if n_src else None,
+    if p1_cand and p1_cand.get("version"):
+        norm_ver = re.sub(r"^(7\.\d+\.\d+)(?:\.0)?$", r"\1", str(p1_cand["version"]))
+        F["version"] = field("version", "QRadar Version", norm_ver, source="Release Name",
+                             record=p1_cand.get("record"),
+                             confidence=1.0)
+    elif ext_ver:
+        norm_ext = re.sub(r"^(7\.\d+\.\d+)(?:\.0)?$", r"\1", str(ext_ver))
+        F["version"] = field("version", "QRadar Version", norm_ext, source=ext_src or "External Version",
+                             record=ext_rec,
+                             confidence=0.98)
+    elif v and _VER_OK.match(str(v)) and ver.get("consistent") is not False:
+        norm_v = re.sub(r"^(7\.\d+\.\d+)(?:\.0)?$", r"\1", str(v))
+        F["version"] = field("version", "QRadar Version", norm_v, source=ver.get("source"), record=f"{n_src} source(s) agree" if n_src else None,
                              confidence=0.95 if n_src >= 2 else 0.8)
     else:
         F["version"] = field("version", "QRadar Version", None, source=ver.get("source"), confidence=0.5,
                              reason="sources report different versions" if ver.get("consistent") is False else "no structured version source in the bundle")
 
-    # build / fix pack / OS
-    nva = evidence.get("nva") or []
-    build, bpath = _first(nva, console, "build")
+    # Resolve Build
+    build, bpath = None, None
+    if p1_cand and p1_cand.get("build"):
+        build, bpath = p1_cand["build"], p1_cand.get("path")
+    if not build:
+        for e in all_myver:
+            if e.get("parsed", {}).get("build"):
+                build, bpath = e["parsed"]["build"], e["path"]
+                break
+    if not build:
+        build, bpath = _first(evidence.get("nva") or [], console, "build")
     iso, _ = _first(evidence.get("install") or [], console, "iso")
-    internal, _ = _first(nva, console, "internal_build")
+    internal, _ = _first(evidence.get("nva") or [], console, "internal_build")
     if build:
         agree = iso == build or internal == build
-        F["build"] = field("build", "Build", build, source=bpath + (" + install.log" if iso == build else ""), record="BUILD_VERSION",
+        F["build"] = field("build", "Build", build, source=bpath + (" + install.log" if iso == build else ""), record="BUILD_VERSION" if bpath and "nva" in bpath else "Build statement",
                            confidence=0.95 if agree else 0.8,
                            detail={"note": "Build/ISO number of the QRadar platform install; it is a different number from the product version"})
     else:
@@ -210,24 +324,127 @@ def build_overview_validation(*, topo: dict[str, Any], dep: dict[str, Any] | Non
         F["build"] = (field("build", "Build", build, source=bpath, record="Build <n> statement", confidence=0.8) if build else
                       field("build", "Build", None, reason="no BUILD_VERSION (nva.conf) or 'Build <n>' statement was found in the bundle"))
 
-    fp = fp_src = None
-    for kind in ("hotfix", "nva", "install", "versionfile"):
-        for e in _near(evidence.get(kind) or [], console):
-            if e["parsed"].get("fix_pack"):
-                fp, fp_src = e["parsed"]["fix_pack"], e["path"]
-                break
-        if fp:
-            break
-    hot = next(iter(_near(evidence.get("hotfix") or [], console)), None)
-    if fp:
-        F["fix_pack"] = field("fix_pack", "Fix Pack", fp["value"], source=fp_src, record=fp.get("line"), confidence=0.9)
-    elif hot and hot["parsed"].get("none"):
-        F["fix_pack"] = field("fix_pack", "Fix Pack", None, source=hot["path"], confidence=0.6,
-                              reason="hotfix_patcher.log reports 'No hotfix history available'; no fix pack is recorded in the bundle")
-    else:
-        F["fix_pack"] = field("fix_pack", "Fix Pack", None, reason="no hotfix history or fix pack statement was found in the bundle")
+    # ------------------------------------------------------------------ Fix pack (Strict Source Hierarchy)
+    candidates: list[dict[str, Any]] = []
 
-    os_v, os_src = _first(nva, console, "os")
+    # SOURCE PRIORITY #1: Release Name (e.g. "Release name is '7.6.0 FP1'")
+    # If this exists: STOP. Do not override. Do not transform. Do not map. Use directly.
+    if p1_cand and p1_cand.get("value"):
+        candidates.append(p1_cand)
+    else:
+        # SOURCE PRIORITY #2: Patch Information ("with patch 7.6.0 FP1 applied")
+        for e in all_myver + all_vf + all_updates + all_inst:
+            parsed = e.get("parsed") or {}
+            parsed_fp = parsed.get("fix_pack")
+            val = parsed_fp.get("value") if isinstance(parsed_fp, dict) else (parsed_fp if isinstance(parsed_fp, str) else None)
+            line = (parsed_fp.get("line") if isinstance(parsed_fp, dict) else parsed.get("line")) or ""
+            if (parsed.get("priority") == 2 or (isinstance(parsed_fp, dict) and parsed_fp.get("priority") == 2) or ("with patch" in line.lower())) and val:
+                candidates.append({
+                    "priority": 2,
+                    "method": "Patch Information",
+                    "value": val,
+                    "source": e["path"],
+                    "record": line or f"with patch {val} applied",
+                    "confidence": 0.98,
+                })
+                break
+
+        # SOURCE PRIORITY #3: Explicit Patch Metadata ("Patch '2026.4.0.20260710212409'")
+        if not candidates:
+            for e in all_myver + all_vf + all_updates:
+                parsed = e.get("parsed") or {}
+                parsed_fp = parsed.get("fix_pack")
+                val = parsed_fp.get("value") if isinstance(parsed_fp, dict) else (parsed_fp if isinstance(parsed_fp, str) else None)
+                line = (parsed_fp.get("line") if isinstance(parsed_fp, dict) else parsed.get("line")) or ""
+                if (parsed.get("priority") == 3 or (isinstance(parsed_fp, dict) and parsed_fp.get("priority") == 3) or ("patch '" in line.lower())) and val:
+                    candidates.append({
+                        "priority": 3,
+                        "method": "Patch Metadata",
+                        "value": val,
+                        "source": e["path"],
+                        "record": line or str(val),
+                        "confidence": 0.95,
+                    })
+                    break
+
+        # SOURCE PRIORITY #4: Upgrade History & Version Files & RPMs
+        if not candidates:
+            for kind, cat_entries in (
+                ("hotfix", all_hotfix),
+                ("versionfile", all_vf),
+                ("updates_log", all_updates),
+                ("nva", all_nva),
+                ("install", all_inst),
+            ):
+                for e in cat_entries:
+                    parsed = e.get("parsed") or {}
+                    parsed_fp = parsed.get("fix_pack")
+                    if parsed_fp and ((isinstance(parsed_fp, dict) and parsed_fp.get("value")) or isinstance(parsed_fp, str)):
+                        val = parsed_fp["value"] if isinstance(parsed_fp, dict) else parsed_fp
+                        line = (parsed_fp.get("line") if isinstance(parsed_fp, dict) else parsed.get("line")) or ""
+                        candidates.append({
+                            "priority": 4,
+                            "method": "Upgrade History" if kind in ("hotfix", "updates_log") else ("Version File" if kind == "versionfile" else "Installer Metadata"),
+                            "value": val,
+                            "source": e["path"],
+                            "record": line or str(val),
+                            "confidence": 0.95 if kind != "install" else 0.90,
+                        })
+                        break
+                if candidates:
+                    break
+
+            if not candidates:
+                for e in all_rpms:
+                    parsed_rpm = e.get("parsed", {}).get("fix_pack")
+                    if parsed_rpm and parsed_rpm.get("value"):
+                        candidates.append({
+                            "priority": 4,
+                            "method": "RPM Metadata",
+                            "value": parsed_rpm["value"],
+                            "source": e["path"],
+                            "record": parsed_rpm.get("line") or parsed_rpm.get("package"),
+                            "confidence": 0.90,
+                        })
+                        break
+
+        # SOURCE PRIORITY #5: Build Correlation (Use ONLY if everything else fails; NEVER infer 7.6.0.0 = GA)
+        if not candidates:
+            corr = envinfo.correlate_build_and_version(F["version"].get("value") or v, build)
+            if corr and corr.get("value"):
+                candidates.append({
+                    "priority": 5,
+                    "method": "Build Correlation",
+                    "value": corr["value"],
+                    "source": bpath or ver.get("source") or "Build & Version correlation",
+                    "record": corr.get("basis"),
+                    "confidence": corr.get("confidence", 0.80),
+                })
+
+    candidates.sort(key=lambda c: c["priority"])
+
+    if candidates:
+        chosen = candidates[0]
+        diag = {
+            "version_source": F["version"].get("source") or "External Version",
+            "version_value": F["version"].get("value") or v,
+            "fix_pack_source": chosen.get("method") or chosen.get("source"),
+            "fix_pack_value": chosen["value"],
+            "confidence": f"{int(chosen['confidence'] * 100)}%",
+        }
+        # Normalize fix pack value to clean token (e.g. FP1, UP8, GA) for field display
+        clean_fp = envinfo.extract_clean_fixpack(str(chosen["value"]), F["version"].get("value") or v) or chosen["value"]
+        F["fix_pack"] = field("fix_pack", "Fix Pack", clean_fp, source=chosen["source"], record=chosen["record"],
+                              confidence=chosen["confidence"], detail={"diagnostics": diag})
+    else:
+        hot = next(iter(all_hotfix), None)
+        if hot and hot["parsed"].get("none"):
+            F["fix_pack"] = field("fix_pack", "Fix Pack", None, source=hot["path"], confidence=0.6,
+                                  reason="hotfix_patcher.log reports 'No hotfix history available'; no fix pack or version metadata found")
+        else:
+            F["fix_pack"] = field("fix_pack", "Fix Pack", None, reason="no hotfix history, RPM metadata, or fix pack statement was found in the bundle")
+
+    os_v, os_src = _first(all_nva, console, "os")
     if not os_v:
         os_v, os_src = _first(evidence.get("os_release") or [], console, "pretty")
     F["os"] = field("os", "Operating System", os_v, source=os_src, confidence=0.9, reason="OS release text not found (nva.conf / os-release)")

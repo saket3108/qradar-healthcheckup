@@ -20,6 +20,8 @@ import hosts from "./fixtures/hosts.json";
 import performance from "./fixtures/performance.json";
 import health from "./fixtures/health.json";
 import applications from "./fixtures/applications.json";
+import referencesets from "./fixtures/referencesets.json";
+import dbstats from "./fixtures/dbstats.json";
 import notifications from "./fixtures/notifications.json";
 import findings from "./fixtures/findings.json";
 import reportconfig from "./fixtures/reportconfig.json";
@@ -27,7 +29,7 @@ import users from "./fixtures/users.json";
 import audit from "./fixtures/audit.json";
 
 export const AID = (assessment as { id: string }).id;
-export const fx = { assessment, assessments, overview, deployment, architecture, logsources, licensing, sizing, hosts, performance, health, applications, notifications, findings, reportconfig, users, audit };
+export const fx = { assessment, assessments, overview, deployment, architecture, logsources, licensing, sizing, hosts, performance, health, applications, referencesets, dbstats, notifications, findings, reportconfig, users, audit };
 
 export const mkUser = (role: Role): User => ({ id: "u1", email: `${role}@example.com`, full_name: `Test ${role}`, role, is_active: true, created_at: "2026-01-01T00:00:00", last_login: null });
 export const signIn = (role: Role = "administrator") => { act(() => { store.dispatch(loggedIn({ token: "tok", user: mkUser(role) })); }); };
@@ -41,6 +43,7 @@ export const defaultRoutes = (): Routes => ({
   "GET /api/assessments": assessments,
   [`GET ${A}`]: assessment,
   [`GET ${A}/overview`]: overview,
+  [`GET ${A}/offenses`]: (overview as unknown as Overview).offenses || {},
   [`GET ${A}/deployment`]: deployment,
   [`GET ${A}/deployment/architecture`]: architecture,
   [`GET ${A}/logsources-analysis`]: logsources,
@@ -50,6 +53,8 @@ export const defaultRoutes = (): Routes => ({
   [`GET ${A}/performance`]: performance,
   [`GET ${A}/health`]: health,
   [`GET ${A}/applications`]: applications,
+  [`GET ${A}/referencesets`]: referencesets,
+  [`GET ${A}/dbstats`]: dbstats,
   [`GET ${A}/notifications`]: notifications,
   [`GET ${A}/findings`]: findings,
   [`GET ${A}/comments`]: [],

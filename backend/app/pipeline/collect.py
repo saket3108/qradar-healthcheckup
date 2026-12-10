@@ -446,24 +446,28 @@ def collect_misc(idx: FileIndex) -> dict[str, Any]:
 
 
 _EVIDENCE_FILES: tuple[tuple[str, str, Any], ...] = (
+    ("myver", r"(^|/)(.*myver.*|opt/qradar/bin/myver.*|system_info/.*|.*qradar_version.*|.*about.*)$", envinfo.parse_myver_text),
     ("nva", r"(^|/)opt/qradar/conf/nva\.conf$", envinfo.parse_nva_conf),
-    ("install", r"(^|/)var/log/install\.log$", envinfo.parse_install_log),
-    ("versionfile", r"(^|/)(VERSION|qradar_version|build_info|qradar-release)$", envinfo.parse_version_file),
+    ("install", r"(^|/)var/log/(install\.log|qradar_setup\.log|qradar_netsetup\.log|setup-[^/]+/.*\.log)$", envinfo.parse_install_log),
+    ("versionfile", r"(^|/)(VERSION|qradar_version|build_info|buildinfo|qradar-release|version\.conf|etc/qradar-release|about\.txt|about\.log|system_info/about)$", envinfo.parse_version_file),
     ("hotfix", r"(^|/)var/log/hotfix_patcher\.log$", envinfo.parse_hotfix_log),
+    ("updates_log", r"(^|/)var/log/(qradar_patches\.log|qradar_updates\.log|installed_updates\.log|update_history\.log|autoupdate\.log|.*patch.*\.log)$", envinfo.parse_updates_log),
+    ("rpms", r"(^|/)(system_info/rpm.*\.txt|system_info/packages\.txt|installed-rpms|var/log/rpms\.log)$", envinfo.parse_rpms_text),
     ("pci", r"(^|/)var/log/setup-[^/]+/check-hardware\.log$", lambda t: envinfo.parse_hardware_text(t, "pci")),
     ("dmidecode", r"(^|/)([^/]*dmidecode[^/]*|lshw[^/]*|[^/]*hardware[_-]?info[^/]*)$", lambda t: envinfo.parse_hardware_text(t, "dmidecode")),
     ("os_release", r"(^|/)etc/(os-release|redhat-release)$", lambda t: {"pretty": sysp.parse_os_release(t)}),
 )
-_EVIDENCE_PREFIX = re.compile(r"^(?P<prefix>.*?)/?(?:opt/qradar/conf/|var/log/|etc/|system_info/)")
+_EVIDENCE_PREFIX = re.compile(r"^(?P<prefix>.*?)/?(?:opt/qradar/|var/log/|etc/|system_info/|VERSION|qradar_version|build_info|buildinfo|qradar-release|installed-rpms|myver)")
 
 
 def collect_env_evidence(idx: FileIndex) -> dict[str, list[dict[str, Any]]]:
     """Every environment-identifying file in the bundle, parsed, each tagged with the bundle prefix of the host tree it came from
     (``""`` = the Console's own tree).  The validation layer decides which of these may be shown."""
     out: dict[str, list[dict[str, Any]]] = {k: [] for k, _, _ in _EVIDENCE_FILES}
+    seen_myver_paths = set()
     for kind, rx, parse in _EVIDENCE_FILES:
-        for p in idx.find(rx)[:12]:
-            if p.endswith(".gz"):
+        for p in idx.find(rx)[:50]:
+            if p.endswith(".gz") or ".audit.log" in p.lower() or "backend.audit" in p.lower():
                 continue
             try:
                 t = idx.read(p, 4 * 1024 * 1024)
@@ -473,6 +477,28 @@ def collect_env_evidence(idx: FileIndex) -> dict[str, list[dict[str, Any]]]:
             parsed = parse(t)
             if parsed:
                 out[kind].append({"path": p, "prefix": (m.group("prefix") if m else posixpath.dirname(p)).strip("/"), "parsed": parsed})
+                if kind == "myver":
+                    seen_myver_paths.add(p)
+
+    # Search all extracted files for "Release name", "myver", "with patch ... applied", "upgraded to QRadar", or "Patch '..."
+    has_p1_fp = any(e.get("parsed", {}).get("priority") == 1 and e.get("parsed", {}).get("fix_pack") and e.get("parsed", {}).get("fix_pack") != "GA" for e in out.get("myver", []))
+    if not has_p1_fp:
+        for f in idx.files:
+            p = f["path"]
+            if p in seen_myver_paths or p.endswith(".gz") or p.endswith(".sql") or p.endswith(".csv") or p.endswith(".bin") or ".audit.log" in p.lower() or "backend.audit" in p.lower():
+                continue
+            try:
+                t = idx.read(p, 4 * 1024 * 1024)
+            except OSError:
+                continue
+            if re.search(r"Release\s+name|myver|with\s+patch\s+.*?applied|upgraded\s+to\s+QRadar|Patch\s+['\"]?\d{4}\.\d+|About\s+to\s+install\s+QRadar|releaseName|\?version=", t, re.I):
+                parsed = envinfo.parse_myver_text(t)
+                if parsed and (parsed.get("release_name") or parsed.get("fix_pack")):
+                    m = _EVIDENCE_PREFIX.match(p)
+                    out["myver"].append({"path": p, "prefix": (m.group("prefix") if m else posixpath.dirname(p)).strip("/"), "parsed": parsed})
+                    seen_myver_paths.add(p)
+                    if parsed.get("priority") == 1 and parsed.get("fix_pack") and parsed.get("fix_pack") != "GA":
+                        break
     return out
 
 
@@ -543,4 +569,16 @@ def collect_deploy_files(idx: FileIndex) -> dict[str, Any]:
             continue
         res = re.findall(r"^\s*resource\s+(\S+)", t, re.M)           # a stub drbd.conf holding only a global{} block is NOT an HA setup
         ha_files.append({"file": p, "resources": res, "configured": bool(res)})
-    return {"capabilities": caps, "docker": list(dock.values()), "ha_logs": ha_logs, "ha_files": ha_files}
+
+    qapp_data: list[dict[str, Any]] = []
+    for p in idx.find(r"(^|/)(.*qappmanager.*|.*installed_application.*|opt/qradar/support/qappmanager.*)$")[:10]:
+        try:
+            t = idx.read(p, 4 * 1024 * 1024)
+        except OSError:
+            continue
+        from app.parsers import domain as dom
+        parsed = dom.parse_qappmanager_text(t)
+        if parsed:
+            qapp_data.extend(parsed)
+
+    return {"capabilities": caps, "docker": list(dock.values()), "ha_logs": ha_logs, "ha_files": ha_files, "qappmanager": qapp_data}

@@ -1,5 +1,4 @@
 import { Background, BackgroundVariant, Controls, MarkerType, MiniMap, Position, ReactFlow, Handle, type Edge, type Node, type NodeProps } from "@xyflow/react";
-import dagre from "@dagrejs/dagre";
 import "@xyflow/react/dist/style.css";
 import { CheckCircle2, AlertTriangle, XCircle, X } from "lucide-react";
 import { useMemo, useState } from "react";
@@ -50,7 +49,7 @@ function HostNode({ data }: NodeProps<Node<NodeData>>) {
 }
 const nodeTypes = { host: HostNode };
 
-/** Automatic hierarchical layout (dagre).  The graph is built ONLY from the evidenced hierarchy edges; roles never decide the position.
+/** Automatic hierarchical layout. The graph is built ONLY from the evidenced hierarchy edges; roles never decide the position.
  *  Hosts without an evidenced relationship are placed on their own "unlinked" row and get no edge. */
 export function layoutTopology(topo: Topology, selected: string | null): { nodes: Node<NodeData>[]; edges: Edge[] } {
   const ids = new Set(topo.nodes.map((n) => n.id));
@@ -58,24 +57,99 @@ export function layoutTopology(topo: Topology, selected: string | null): { nodes
   const linked = new Set<string>();
   hier.forEach((e) => { linked.add(e.source); linked.add(e.target); });
   topo.nodes.filter((n) => n.role === "Console" && topo.nodes.length === 1).forEach((n) => linked.add(n.id));
-  const g = new dagre.graphlib.Graph();
-  g.setGraph({ rankdir: "TB", nodesep: GAP_X, ranksep: GAP_Y, marginx: 10, marginy: 10 });
-  g.setDefaultEdgeLabel(() => ({}));
-  topo.nodes.filter((n) => linked.has(n.id)).forEach((n) => g.setNode(n.id, { width: NODE_W, height: NODE_H }));
-  hier.forEach((e) => g.setEdge(e.source, e.target));
-  dagre.layout(g);
+
+  const childrenMap = new Map<string, string[]>();
+  const parentCount = new Map<string, number>();
+  hier.forEach((e) => {
+    childrenMap.set(e.source, [...(childrenMap.get(e.source) ?? []), e.target]);
+    parentCount.set(e.target, (parentCount.get(e.target) ?? 0) + 1);
+  });
+
+  const nodeMap = new Map(topo.nodes.map((n) => [n.id, n]));
+  const levels = new Map<string, number>();
+
+  const roots = topo.nodes.filter((n) => linked.has(n.id) && !parentCount.get(n.id));
+  if (roots.length === 0 && linked.size > 0) {
+    const consoleNode = topo.nodes.find((n) => linked.has(n.id) && n.role === "Console") || topo.nodes.find((n) => linked.has(n.id));
+    if (consoleNode) roots.push(consoleNode);
+  }
+
+  const queue: { id: string; depth: number }[] = roots.map((r) => ({ id: r.id, depth: (r.level != null ? r.level - 1 : 0) }));
+  queue.forEach((q) => levels.set(q.id, q.depth));
+
+  while (queue.length > 0) {
+    const { id, depth } = queue.shift()!;
+    const children = childrenMap.get(id) ?? [];
+    for (const childId of children) {
+      const childNode = nodeMap.get(childId);
+      const childDepth = childNode?.level != null ? childNode.level - 1 : depth + 1;
+      if (!levels.has(childId) || levels.get(childId)! < childDepth) {
+        levels.set(childId, childDepth);
+        queue.push({ id: childId, depth: childDepth });
+      }
+    }
+  }
+
+  topo.nodes.filter((n) => linked.has(n.id)).forEach((n) => {
+    if (!levels.has(n.id)) {
+      levels.set(n.id, n.level != null ? n.level - 1 : 0);
+    }
+  });
+
+  const rows = new Map<number, TopoNode[]>();
+  topo.nodes.filter((n) => linked.has(n.id)).forEach((n) => {
+    const lvl = levels.get(n.id) ?? 0;
+    rows.set(lvl, [...(rows.get(lvl) ?? []), n]);
+  });
+
+  const sortedLevels = [...rows.keys()].sort((a, b) => a - b);
+  const maxRowLen = Math.max(1, ...sortedLevels.map((lvl) => (rows.get(lvl) ?? []).length));
+  const fullWidth = maxRowLen * NODE_W + (maxRowLen - 1) * GAP_X;
+
   const pos = new Map<string, { x: number; y: number }>();
   let maxY = -NODE_H - GAP_Y;
-  g.nodes().forEach((id) => { const p = g.node(id); pos.set(id, { x: p.x - NODE_W / 2, y: p.y - NODE_H / 2 }); maxY = Math.max(maxY, p.y - NODE_H / 2); });
-  topo.nodes.filter((n) => !linked.has(n.id)).forEach((n, i) => pos.set(n.id, { x: i * (NODE_W + GAP_X), y: maxY + NODE_H + GAP_Y }));
-  const nodes: Node<NodeData>[] = topo.nodes.map((n) => ({ id: n.id, type: "host", position: pos.get(n.id) ?? { x: 0, y: 0 }, data: { node: n, selected: selected === n.id, unlinked: !linked.has(n.id) && topo.nodes.length > 1 }, draggable: true }));
+
+  sortedLevels.forEach((lvl) => {
+    const row = rows.get(lvl) ?? [];
+    const rowWidth = row.length * NODE_W + (row.length - 1) * GAP_X;
+    const startX = (fullWidth - rowWidth) / 2;
+    const y = lvl * (NODE_H + GAP_Y);
+    maxY = Math.max(maxY, y);
+    row.forEach((n, i) => {
+      pos.set(n.id, { x: startX + i * (NODE_W + GAP_X), y });
+    });
+  });
+
+  topo.nodes.filter((n) => !linked.has(n.id)).forEach((n, i) => {
+    pos.set(n.id, { x: i * (NODE_W + GAP_X), y: maxY + NODE_H + GAP_Y });
+  });
+
+  const nodes: Node<NodeData>[] = topo.nodes.map((n) => ({
+    id: n.id,
+    type: "host",
+    position: pos.get(n.id) ?? { x: 0, y: 0 },
+    data: { node: n, selected: selected === n.id, unlinked: !linked.has(n.id) && topo.nodes.length > 1 },
+    draggable: true,
+  }));
+
   const edges: Edge[] = topo.edges.filter((e) => ids.has(e.source) && ids.has(e.target)).map((e, i) => ({
-    id: e.id ?? `e${i}`, source: e.source, target: e.target, animated: false, type: "smoothstep",
-    style: { stroke: e.kind === "ha" ? "#f1c21b" : "hsl(var(--muted-foreground) / .7)", strokeWidth: e.kind === "ha" ? 2.5 : 1.6, strokeDasharray: e.kind === "ha" ? "6 4" : undefined },
-    markerEnd: { type: MarkerType.ArrowClosed, color: "hsl(var(--muted-foreground))" }, label: e.kind === "ha" ? "HA" : (e.label ?? e.relationship ?? undefined),
-    labelStyle: { fill: "hsl(var(--foreground))", fontSize: 10 }, labelBgStyle: { fill: "hsl(var(--card))" },
+    id: e.id ?? `e${i}`,
+    source: e.source,
+    target: e.target,
+    animated: false,
+    type: "smoothstep",
+    style: {
+      stroke: e.kind === "ha" ? "#f1c21b" : "hsl(var(--muted-foreground) / .7)",
+      strokeWidth: e.kind === "ha" ? 2.5 : 1.6,
+      strokeDasharray: e.kind === "ha" ? "6 4" : undefined,
+    },
+    markerEnd: { type: MarkerType.ArrowClosed, color: "hsl(var(--muted-foreground))" },
+    label: e.kind === "ha" ? "HA" : (e.label ?? e.relationship ?? undefined),
+    labelStyle: { fill: "hsl(var(--foreground))", fontSize: 10 },
+    labelBgStyle: { fill: "hsl(var(--card))" },
     data: { evidence_source: e.evidence_source, evidence: e.evidence, confidence: e.confidence_pct, relationship: e.relationship },
   }));
+
   return { nodes, edges };
 }
 

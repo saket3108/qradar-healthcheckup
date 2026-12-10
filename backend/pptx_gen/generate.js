@@ -141,6 +141,28 @@ if (sec("notifications")) {
   commentBox(s, cm("notifications"));
 }
 
+/* 5b Offenses */
+if (sec("offenses")) {
+  const s = slide("Offense Analysis");
+  const o = model.offenses || {};
+  if (o.has_data) {
+    kpi(s, 0.4, 1.2, 3.0, "Total", o.total || "n/a");
+    kpi(s, 3.55, 1.2, 3.0, "Active", o.active || "n/a", "24A148");
+    kpi(s, 6.7, 1.2, 3.0, "Inactive", o.inactive || "n/a");
+    kpi(s, 9.85, 1.2, 3.0, "Dormant", o.dormant || "n/a", "FF832B");
+    table(s, ["Metric", "Current Count", "IBM Limit", "Utilization", "Remaining", "Status"], o.matrix, { x: 0.4, y: 2.55, w: 6.2, fontSize: 9, colW: [1.7, 1.0, 1.0, 0.9, 0.8, 0.8] });
+    if (o.recommendations && o.recommendations.length) {
+      table(s, ["Level", "Title", "Recommendation"], o.recommendations, { x: 6.8, y: 2.55, w: 6.1, fontSize: 8, colW: [1.0, 1.8, 3.3] });
+    } else {
+      s.addText(o.intro || "Offense volume healthy. No offense threshold concerns detected.", { x: 6.8, y: 2.6, w: 6.1, h: 2.0, fontSize: 11, color: "1F2328" });
+    }
+    if (o.limits_note) s.addText(o.limits_note, { x: 0.4, y: 5.6, w: 12.5, h: 0.4, fontSize: 9, color: GREY });
+  } else {
+    s.addText("Offense counts are not included in a get_logs bundle. Counts can be entered manually from the QRadar Console or REST API.", { x: 0.5, y: 1.4, w: 12, h: 0.6, fontSize: 16, color: GREY });
+  }
+  commentBox(s, cm("offenses"));
+}
+
 /* 6 Log sources */
 if (sec("logsources")) {
   const s = slide("Log Source Analysis");
@@ -172,10 +194,47 @@ if (sec("applications")) {
   const s = slide("Applications");
   const a = model.applications;
   if (a.total) {
-    kpi(s, 0.4, 1.2, 3.0, "Running", a.running, "24A148"); kpi(s, 3.55, 1.2, 3.0, "Stopped", a.stopped); kpi(s, 6.7, 1.2, 3.0, "Degraded", a.degraded, "FF832B"); kpi(s, 9.85, 1.2, 3.0, "Error", a.error, "DA1E28");
-    table(s, ["Application", "Version", "Host", "Status", "Observation"], model.app_rows.slice(0, 8), { y: 2.55, fontSize: 9, colW: [2.4, 1.0, 1.8, 1.0, 6.3] });
+    kpi(s, 0.4, 1.2, 2.4, "Total", a.total); kpi(s, 2.85, 1.2, 2.4, "Running", a.running, "24A148"); kpi(s, 5.3, 1.2, 2.4, "Stopped", a.stopped); kpi(s, 7.75, 1.2, 2.4, "Error", a.error, "DA1E28"); kpi(s, 10.2, 1.2, 2.4, "High Risk", a.high_risk || 0, "DA1E28");
+    const sum = (model.app_summary || []).join("   |   ");
+    if (sum) s.addText(sum, { x: 0.4, y: 2.05, w: 12.5, h: 0.4, fontSize: 10, color: GREY });
+    table(s, ["Application", "App ID", "Version", "Status", "Host", "Memory", "Health"], model.app_rows.slice(0, 12), { y: 2.6, fontSize: 8.5, rowH: 0.28, colW: [3.3, 1.0, 1.2, 1.5, 2.4, 1.5, 1.6] });
+    if (a.total > 12) s.addText(`Showing 12 of ${a.total} applications (unhealthy first). The complete list with App ID, version, host and memory is in the PDF and Word report.`, { x: 0.4, y: 6.85, w: 12.5, h: 0.3, fontSize: 9, color: GREY, italic: true });
   } else s.addText("No application data was present in the collected bundle.", { x: 0.5, y: 1.4, w: 12, h: 0.6, fontSize: 16, color: GREY });
   commentBox(s, cm("applications"));
+}
+
+/* 8b Reference Set Assessment */
+if (sec("referencesets")) {
+  const s = slide("Reference Set Assessment");
+  const R = model.referencesets || {};
+  if (R.has_data) {
+    R.kpis.forEach(([label, value], i) => kpi(s, 0.4 + i * 3.15, 1.1, 3.0, label, value, i === 0 ? NAVY : value > 0 ? "DA1E28" : "24A148"));
+    if (img("refset_chart")) s.addImage({ data: img("refset_chart"), x: 0.4, y: 2.3, w: 6.0, h: 2.9, sizing: { type: "contain", w: 6.0, h: 2.9 } });
+    s.addText("Top 5 largest", { x: 6.6, y: 2.25, w: 6.3, h: 0.3, fontSize: 12, bold: true, color: NAVY });
+    table(s, ["Reference Set", "Entries", "TTL", "Risk", "Status"], R.top5, { x: 6.6, y: 2.6, w: 6.3, fontSize: 8.5, rowH: 0.28, colW: [2.5, 0.8, 1.0, 0.8, 1.2] });
+    s.addText(R.summary.slice(0, 4).map((t) => ({ text: t, options: { bullet: true, breakLine: true, paraSpaceAfter: 2 } })), { x: 6.6, y: 4.5, w: 6.3, h: 0.7, fontSize: 9, color: "1F2328", valign: "top", fit: "shrink" });
+    s.addText("Key findings", { x: 0.4, y: 5.25, w: 6.0, h: 0.28, fontSize: 11, bold: true, color: NAVY });
+    s.addText((R.attention.length ? R.attention : []).concat(R.findings).slice(0, 3).map((t) => ({ text: t, options: { bullet: true, breakLine: true, paraSpaceAfter: 2 } })), { x: 0.4, y: 5.5, w: 6.1, h: 1.5, fontSize: 9, color: "1F2328", valign: "top", fit: "shrink" });
+    s.addText("Recommendations", { x: 6.6, y: 5.25, w: 6.3, h: 0.28, fontSize: 11, bold: true, color: NAVY });
+    s.addText(R.recommendations.slice(0, 3).map((t) => ({ text: t, options: { bullet: true, breakLine: true, paraSpaceAfter: 2 } })), { x: 6.6, y: 5.5, w: 6.3, h: 1.5, fontSize: 9, color: "1F2328", valign: "top", fit: "shrink" });
+  } else s.addText("No reference set data was present in the collected bundle.", { x: 0.5, y: 1.4, w: 12, h: 0.6, fontSize: 16, color: GREY });
+  commentBox(s, cm("referencesets"), 6.75);
+}
+
+/* 8c PSQL Database Health */
+if (sec("dbstats")) {
+  const s = slide("PSQL Database Health");
+  const D = model.dbstats || {};
+  if (D.has_data) {
+    D.kpis.forEach(([label, value], i) => kpi(s, 0.4 + i * 3.15, 1.1, 3.0, label, value, i === 2 && value > 0 ? "DA1E28" : NAVY));
+    if (img("db_largest")) s.addImage({ data: img("db_largest"), x: 0.4, y: 2.3, w: 6.1, h: 2.5, sizing: { type: "contain", w: 6.1, h: 2.5 } });
+    if (img("db_bloat")) s.addImage({ data: img("db_bloat"), x: 6.8, y: 2.3, w: 6.1, h: 2.5, sizing: { type: "contain", w: 6.1, h: 2.5 } });
+    s.addText("Analysis", { x: 0.4, y: 4.85, w: 6.1, h: 0.28, fontSize: 11, bold: true, color: NAVY });
+    s.addText(D.summary.map((t) => ({ text: t, options: { bullet: true, breakLine: true, paraSpaceAfter: 2 } })), { x: 0.4, y: 5.12, w: 6.1, h: 1.7, fontSize: 9, color: "1F2328", valign: "top", fit: "shrink" });
+    s.addText("Recommendations (not executed)", { x: 6.8, y: 4.85, w: 6.1, h: 0.28, fontSize: 11, bold: true, color: NAVY });
+    s.addText(D.recommendations.concat(D.actions).map((t) => ({ text: t, options: { bullet: true, breakLine: true, paraSpaceAfter: 2 } })), { x: 6.8, y: 5.12, w: 6.1, h: 1.7, fontSize: 9, color: "1F2328", valign: "top", fit: "shrink" });
+  } else s.addText("No PostgreSQL statistics (q_db_size, q_table_size, q_table_bloat) were present in the collected bundle.", { x: 0.5, y: 1.4, w: 12, h: 0.6, fontSize: 16, color: GREY });
+  commentBox(s, cm("dbstats"), 6.75);
 }
 
 /* 9 Performance: charts are only drawn when their samples exist - never an empty placeholder */
