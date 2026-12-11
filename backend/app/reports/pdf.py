@@ -14,7 +14,8 @@ from reportlab.platypus import (BaseDocTemplate, Frame, Image, KeepTogether, Pag
 from reportlab.platypus.tableofcontents import TableOfContents
 from xml.sax.saxutils import escape
 
-from app.reports import app_rows, arch_diagram, charts, deploy_lic, hosts_report, offenses_report, dbstats_report, perf_report, refset_report, sizing_report
+from app.analysis.storage_reco import plain
+from app.reports import app_rows, arch_diagram, charts, coalescing_report, deploy_lic, hosts_report, offenses_report, dbstats_report, perf_report, refset_report, sizing_report
 from app.reports.model import SECTION_LABELS
 
 NAVY, BLUE = colors.HexColor("#0f2a4a"), colors.HexColor("#0f62fe")
@@ -187,6 +188,21 @@ def build_pdf(model: dict[str, Any]) -> bytes:
     S = model["scores"]
     cats, ov = S.get("categories") or {}, S.get("overall") or {}
 
+    # P0: every Critical / High finding is shown up-front, regardless of the selected sections
+    crit = model.get("critical_findings") or []
+    story.append(Paragraph("Critical Findings Summary", st["H1"]))
+    story.append(Paragraph(esc(coalescing_report.counts_line(crit)), st["B"]))
+    if crit:
+        story += [Spacer(1, 4), tbl([["#", "Risk", "Finding", "Module", "Recommended action"]] +
+                                    [[c["rank"], sev_pill(c["severity"], st), c["title"], ", ".join(c["modules"]), coalescing_report.clip(plain(c["recommendation"]), 200)] for c in crit],
+                                    [8 * mm, 17 * mm, 52 * mm, 28 * mm, 65 * mm], st)]
+        for b in coalescing_report.finding_blocks(crit):
+            ev = "<br/>".join(esc(e) for e in b["evidence"]) or "n/a"
+            story.append(KeepTogether([Paragraph(f'{b["rank"]}. <font color="{SEV[b["severity"]].hexval().replace("0x", "#")}"><b>[{esc(b["indicator"]).upper()}]</b></font> {esc(b["title"])}', st["H3"]),
+                                       Paragraph(f"<b>Finding:</b> {esc(b['finding'])}", st["B"]), Paragraph(f"<b>Evidence:</b><br/>{ev}", st["B"]),
+                                       Paragraph(f"<b>Impact:</b> {esc(b['impact'])}", st["B"]), Paragraph(f"<b>Recommendation:</b> {esc(b['recommendation'])}", st["B"])]))
+    story.append(PageBreak())
+
     if "executive_summary" in secs:
         story.append(Paragraph("Executive Summary", st["H1"]))
         story.append(Paragraph(esc(model["summary"].get("headline", "")), st["H2"]))
@@ -195,6 +211,9 @@ def build_pdf(model: dict[str, Any]) -> bytes:
         if model["summary"].get("highlights"):
             story.append(Paragraph("Key facts", st["H3"]))
             story += [Paragraph(esc(h), st["Bullet"], bulletText="\u2022") for h in model["summary"]["highlights"]]
+        if model.get("critical_lines"):
+            story.append(Paragraph("Critical Findings Requiring Attention", st["H3"]))
+            story += [Paragraph(esc(x), st["Bullet"], bulletText="\u2022") for x in model["critical_lines"]]
         hs = model.get("hosts") or {}
         if hosts_report.has_data(hs):
             story.append(Paragraph("Managed host environment", st["H3"]))
@@ -348,6 +367,20 @@ def build_pdf(model: dict[str, Any]) -> bytes:
             if l.get("unknown_protocols", {}).get("count"):
                 story.append(Paragraph(f"{l['unknown_protocols']['count']} log source(s) have a protocol that could not be determined from the collected data.", st["Small"]))
 
+            co = rv.get("coalescing") or {}
+            if coalescing_report.has_data(co):
+                story.append(Paragraph("Event Coalescing Assessment", st["H2"]))
+                story.append(tbl(coalescing_report.summary_rows(co), [30 * mm, 30 * mm, 30 * mm, 24 * mm, 56 * mm], st))
+                story += [Paragraph(esc(t), st["B"]) for t in coalescing_report.narrative(co)]
+                if coalescing_report.score_text(co):
+                    story.append(Paragraph(esc(coalescing_report.score_text(co)), st["Small"]))
+                if co.get("top_risk"):
+                    story += [Paragraph("High Volume Sources Without Coalescing", st["H3"]),
+                              tbl([["Log Source", "EPS", "Coalescing", "Risk"]] + coalescing_report.top_rows(co), [78 * mm, 30 * mm, 30 * mm, 32 * mm], st)]
+                if co.get("recommendations"):
+                    story += [Paragraph("Recommendations", st["H3"])] + [Paragraph(esc(r), st["Bullet"], bulletText="\u2022") for r in co["recommendations"]]
+                story.append(Paragraph(f"Source: {esc(co.get('source', ''))}.", st["Small"]))
+
             def findings_table(title: str, items: list[dict], total: int):
                 if not items:
                     return
@@ -369,8 +402,8 @@ def build_pdf(model: dict[str, Any]) -> bytes:
                               [30 * mm, 28 * mm, 22 * mm, 16 * mm, 16 * mm, 12 * mm, 46 * mm], st)]
             if rv.get("full_inventory"):
                 story += [Paragraph(f"Full log source inventory ({len(rv['inventory'])})", st["H2"]),
-                          tbl([["Name", "Type", "Protocol", "Status", "Severity", "EPS"]] + [[p["name"], p["type"], p["protocol"], p["status"], p["severity"], f"{p['eps']:.1f}"] for p in rv["inventory"]],
-                              [46 * mm, 44 * mm, 30 * mm, 16 * mm, 18 * mm, 16 * mm], st)]
+                          tbl([["Name", "Type", "Protocol", "Status", "Severity", "EPS", "Coalescing"]] + [[p["name"], p["type"], p["protocol"], p["status"], p["severity"], f"{p['eps']:.1f}", p.get("coalescing", "Unknown")] for p in rv["inventory"]],
+                              [38 * mm, 36 * mm, 26 * mm, 16 * mm, 16 * mm, 14 * mm, 24 * mm], st)]
             else:
                 story.append(Paragraph("Only critical, problematic, no-event, error, disabled, parsing and high-EPS sources are listed. Enable \u201cInclude Full Log Source Inventory\u201d in the report settings to append the complete inventory.", st["Small"]))
         else:

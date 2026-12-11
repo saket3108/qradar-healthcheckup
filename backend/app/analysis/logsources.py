@@ -7,6 +7,7 @@ from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from typing import Any
 
+from app.analysis import coalescing as co_an
 from app.analysis import kb
 from app.parsers.logsources import FAMILY_ORDER, UNKNOWN
 
@@ -212,7 +213,7 @@ def group_findings(sources: list[dict[str, Any]], total: int) -> list[dict[str, 
     return out
 
 
-def analyse_log_sources(sources: list[dict[str, Any]], now: datetime | None = None, silent_hours: int = 24) -> dict[str, Any]:
+def analyse_log_sources(sources: list[dict[str, Any]], now: datetime | None = None, silent_hours: int = 24, store_pct: float | None = None) -> dict[str, Any]:
     # Reference time: when the table was exported.  QRadar's own components update last-seen continuously, so the newest last-seen is
     # the collection moment; "now" would age every source by however long ago the bundle was captured.
     now = now or max((d for d in (_dt(s.get("last_event")) for s in sources) if d), default=datetime.now(timezone.utc))
@@ -229,6 +230,8 @@ def analyse_log_sources(sources: list[dict[str, Any]], now: datetime | None = No
         he = s["eps"] >= HIGH_EPS_ABS or (s["eps"] >= 100 and mean_eps > 0 and s["eps"] >= 4 * mean_eps)
         a = assess_source(s, now, he)
         row = {**s, **a, "high_eps": he}
+        row["coalescing"] = co_an.status_of(s).capitalize()
+        row["coalescing_risk"] = co_an.assess(s, store_pct)["risk"]
         if he:
             row["flags"] = sorted({*row["flags"], "high_eps"})
         rows.append(row)
@@ -266,9 +269,12 @@ def analyse_log_sources(sources: list[dict[str, Any]], now: datetime | None = No
                    "confidence": round(sum(c["confidences"]) / len(c["confidences"])), "protocol_id": c["protocol_id"],
                    "method": c["methods"].most_common(1)[0][0]} for c in catalog.values()), key=lambda x: -x["count"])
     hs = health_score(total, health.get("critical", 0), health.get("warning", 0), sev.get("low", 0))
+    coalescing = co_an.analyse_coalescing(rows, store_pct)
+    hs = co_an.apply_to_health(hs, coalescing)
     inv = [{k: r.get(k) for k in ("id", "name", "identifier", "sending_ip", "target_host", "type", "type_name", "category", "protocol", "protocol_group", "protocol_id",
                                   "protocol_method", "protocol_table", "protocol_source_file", "protocol_confidence", "status", "enabled", "eps", "peak_eps", "last_event", "host",
-                                  "severity", "health", "flags", "issue", "impact", "recommendation", "internal", "wincollect", "autodiscovered")} for r in
+                                  "severity", "health", "flags", "issue", "impact", "recommendation", "internal", "wincollect", "autodiscovered",
+                                  "coalescing", "coalescing_risk")} for r in
            sorted(rows, key=lambda r: (SEV_RANK[r["severity"]], -r["eps"], str(r["name"])))[:SOURCE_CAP]]
     return {
         "total": total, "enabled": st.get("enabled", 0), "disabled": st.get("disabled", 0), "error": st.get("error", 0),
@@ -279,7 +285,7 @@ def analyse_log_sources(sources: list[dict[str, Any]], now: datetime | None = No
         "counts": {"healthy": health.get("healthy", 0), "warning": health.get("warning", 0), "critical": health.get("critical", 0), "disabled": st.get("disabled", 0),
                    "no_events": flag.get("no_events", 0), "parsing_error": flag.get("parsing_error", 0), "unknown_status": st.get("unknown", 0),
                    "high_eps": flag.get("high_eps", 0), "status_error": flag.get("status_error", 0), "unknown_protocol": flag.get("unknown_protocol", 0)},
-        "health_score": hs, "as_of": now.isoformat(),
+        "health_score": hs, "as_of": now.isoformat(), "coalescing": coalescing,
         "top_eps": [{"name": s["name"], "type": s["type"], "eps": s["eps"], "protocol": s["protocol"]} for s in top],
         "protocols": protocols, "protocol_catalog": cat, "types": types_sorted[:40],
         "unknown_protocols": {"count": proto.get(UNKNOWN, {}).get("count", 0), "reasons": [{"reason": k, "count": v} for k, v in unknown_reasons.most_common(5)]},
@@ -346,7 +352,8 @@ def report_view(ls: dict[str, Any], full_inventory: bool = False) -> dict[str, A
         "critical_findings": crit[:TOP_N], "critical_total": len(crit), "high_findings": high[:TOP_N], "high_total": len(high),
         "recommendations": [g["recommendation"] for g in (ls.get("groups") or []) if g["severity"] in ("critical", "high")][:10],
         "top_problematic": ranked[:TOP_N], "problematic_total": len(ranked),
-        "inventory": [entry(s) for s in srcs] if full_inventory else [], "full_inventory": bool(full_inventory),
+        "inventory": [{**entry(s), "coalescing": s.get("coalescing", "Unknown")} for s in srcs] if full_inventory else [], "full_inventory": bool(full_inventory),
+        "coalescing": ls.get("coalescing") or {},
     }
 
 

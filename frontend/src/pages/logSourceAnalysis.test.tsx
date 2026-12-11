@@ -35,8 +35,8 @@ describe("log source search and filters (pure logic)", () => {
     expect(searchSources(sources, "problems").every((s) => ["critical", "high", "medium"].includes(s.severity))).toBe(true);
     expect(searchSources(sources, "error")).toHaveLength(0);
   });
-  it("the eight filters partition consistently with the backend counts", () => {
-    expect(FILTERS.map((f) => f.label)).toEqual(["All", "Healthy", "Warning", "Critical", "Disabled", "No Events", "Parsing Error", "Unknown Status"]);
+  it("the filters partition consistently with the backend counts", () => {
+    expect(FILTERS.map((f) => f.label)).toEqual(["All", "Healthy", "Warning", "Critical", "Disabled", "No Events", "Parsing Error", "Unknown Status", "Coalescing Disabled"]);
     expect(filterCount(sources, "all")).toBe(ls.total);
     expect(filterCount(sources, "healthy")).toBe(ls.healthy);
     expect(filterCount(sources, "critical")).toBe(ls.critical);
@@ -46,7 +46,41 @@ describe("log source search and filters (pure logic)", () => {
   });
 });
 
+describe("event coalescing (pure logic)", () => {
+  it("the Coalescing Disabled filter matches the backend count, and free-text 'disabled' still means a disabled log source", () => {
+    expect(filterCount(sources, "no_coalescing")).toBe(ls.coalescing!.disabled);
+    expect(applyFilter(sources, "no_coalescing").every((s) => s.coalescing === "Disabled")).toBe(true);
+    expect(searchSources(sources, "disabled").map((s) => s.name)).toEqual(["old syslog host"]);
+  });
+});
+
 describe("Log Source Analysis page", () => {
+  it("shows the Coalescing column, the summary cards and the top-risk table", async () => {
+    mockApi(); renderApp(`/assessments/${AID}/logsources`);
+    const table = await screen.findByRole("table", { name: "Log sources" });
+    expect(within(table).getByText("Coalescing")).toBeInTheDocument();
+    expect(within(table).getAllByText("Disabled").length).toBeGreaterThan(0);
+    const co = ls.coalescing!;
+    const cards = screen.getByTestId("coalescing-cards");
+    expect(within(cards).getByText("Coalescing Enabled")).toBeInTheDocument();
+    expect(within(cards).getByText("Coalescing Disabled")).toBeInTheDocument();
+    expect(within(cards).getByText("Unknown")).toBeInTheDocument();
+    expect(within(cards).getByText("High EPS Sources Without Coalescing")).toBeInTheDocument();
+    expect(screen.getByText("Event Coalescing Analysis")).toBeInTheDocument();
+    expect(screen.getByText(co.storage_correlation!)).toBeInTheDocument();
+    const top = screen.getByRole("table", { name: "High volume sources without coalescing" });
+    expect(within(top).getByText(co.top_risk[0]!.name)).toBeInTheDocument();
+    expect(within(top).getByText("High Risk")).toBeInTheDocument();
+  });
+
+  it("the Coalescing Disabled chip narrows the inventory", async () => {
+    mockApi(); renderApp(`/assessments/${AID}/logsources`);
+    const u = userEvent.setup();
+    await screen.findByRole("table", { name: "Log sources" });
+    await u.click(screen.getByRole("button", { name: /Coalescing Disabled/ }));
+    await waitFor(() => expect(within(screen.getByRole("table", { name: "Log sources" })).getAllByRole("row")).toHaveLength(ls.coalescing!.disabled + 1));
+  });
+
   it("shows the health score, protocols (not Unknown) and the search box", async () => {
     mockApi(); renderApp(`/assessments/${AID}/logsources`);
     expect(await screen.findByTestId("ls-health-score")).toHaveTextContent(String(ls.health_score!.score));

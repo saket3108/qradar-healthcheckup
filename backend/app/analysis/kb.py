@@ -209,6 +209,18 @@ ENTRIES: list[KBEntry] = [
        recommendation=["Filter or route low-value events before they reach the Event Processor.", "Enable event coalescing where the source repeats identical events.",
                        "Review the DSM and device logging level of the highest-volume sources."],
        best_practice="Review the top 10 EPS contributors quarterly."),
+    _e(code="LOGSOURCE_COALESCING_DISABLED", category="logsources", domain="EPS", priority="P2", severity="high",
+       title="High-volume log sources without event coalescing",
+       description="Event coalescing (the 'Coalescing Events' log source setting) bundles identical events that occur within a short interval into a single event with an "
+                   "increased event count. It is disabled on one or more log sources that produce a high event rate.",
+       impact="Increased event volume, Ariel storage consumption and retention utilisation; redundant events also add load to searches and rules.",
+       business_impact="Faster /store growth and shorter effective retention, with higher storage cost and slower searches.",
+       risk="Medium/High, rising with /store utilisation.",
+       recommendation=["Review business requirements for each high-volume log source and evaluate enabling event coalescing "
+                       "(Admin > Data Sources > Log Sources > Edit > Coalescing Events) to reduce redundant events and optimize storage utilization.",
+                       "Review the Coalescing Events default in Admin > System Settings: new and auto-discovered log sources inherit it.",
+                       "Keep coalescing disabled only where each individual event is required, for example for forensic or compliance use cases."],
+       best_practice="Review event coalescing for the top EPS contributors together with the retention and storage plan."),
     _e(code="LOGSOURCE_PROTOCOL_UNKNOWN", category="logsources", domain="DSM", priority="P4", severity="low",
        title="Log source protocol could not be determined",
        description="For some log sources the bundle holds no protocol configuration, DSM default or documented protocol, so the collection method is unknown.",

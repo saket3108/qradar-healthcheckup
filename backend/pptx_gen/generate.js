@@ -67,6 +67,20 @@ const ov = model.overall || {};
   s.addText(model.classification.toUpperCase(), { x: 0.7, y: 6.6, w: 6, h: 0.3, fontSize: 11, color: "C6D4F0" });
 }
 
+/* 1b Critical findings (P0): only Critical + High items, ranked, max 10 - always present, directly after the cover */
+{
+  const s = slide("Critical Findings");
+  const cf = model.critical_findings || [];
+  if (cf.length) {
+    s.addText(model.critical_counts, { x: 0.4, y: 1.05, w: 12.5, h: 0.4, fontSize: 14, bold: true, color: BLUE });
+    table(s, ["#", "Risk", "Finding", "Module", "Recommended action"], cf.map((c) => [c.rank, c.indicator, c.title, c.modules, c.action]),
+      { x: 0.4, y: 1.5, w: 12.5, fontSize: 9, colW: [0.4, 0.9, 3.6, 2.2, 5.4] });
+    if (model.critical_total > cf.length) s.addText(`Top ${cf.length} of ${model.critical_total} critical / high findings shown; see the Critical Findings Summary in the PDF and Word reports.`, { x: 0.4, y: 6.6, w: 12.5, h: 0.3, fontSize: 9, color: GREY });
+  } else {
+    s.addText("No critical or high-risk findings were identified.", { x: 0.5, y: 1.4, w: 12, h: 0.6, fontSize: 16, color: GREY });
+  }
+}
+
 /* 2 Executive summary */
 if (sec("executive_summary")) {
   const s = slide("Executive Summary");
@@ -74,8 +88,10 @@ if (sec("executive_summary")) {
   if (img("donut")) s.addImage({ data: img("donut"), x: 0.7, y: 3.6, w: 3.2, h: 2.7 });
   s.addText(model.summary.headline, { x: 4.4, y: 1.15, w: 8.5, h: 0.5, fontSize: 18, bold: true, color: BLUE });
   s.addText(model.summary.paragraphs.map((t) => ({ text: t, options: { breakLine: true, paraSpaceAfter: 8 } })), { x: 4.4, y: 1.7, w: 8.5, h: 3.4, fontSize: 12, color: "1F2328", valign: "top", fit: "shrink" });
-  if (model.summary.highlights.length)
-    s.addText(model.summary.highlights.slice(0, 4).map((t) => ({ text: t, options: { bullet: true, breakLine: true } })), { x: 4.4, y: 5.1, w: 8.5, h: 1.2, fontSize: 11, color: GREY, valign: "top", fit: "shrink" });
+  const cl = (model.summary.critical_findings || []).slice(0, 3).map((t) => ({ text: t, options: { bullet: true, breakLine: true, color: "DA1E28", bold: true } }));
+  const hl = model.summary.highlights.slice(0, cl.length ? 2 : 4).map((t) => ({ text: t, options: { bullet: true, breakLine: true } }));
+  if (cl.length) s.addText("Critical Findings Requiring Attention", { x: 4.4, y: 4.75, w: 8.5, h: 0.3, fontSize: 12, bold: true, color: "DA1E28" });
+  if (cl.length || hl.length) s.addText([...cl, ...hl], { x: 4.4, y: cl.length ? 5.05 : 5.1, w: 8.5, h: cl.length ? 1.3 : 1.2, fontSize: 10, color: GREY, valign: "top", fit: "shrink" });
   commentBox(s, cm("executive_summary"));
 }
 
@@ -174,6 +190,17 @@ if (sec("logsources")) {
   table(s, ["Top problematic source", "Protocol", "Issue", "Last event", "Recommendation"], (l.critical_rows || []).slice(0, 8),
     { x: 5.4, y: 2.55, w: 7.5, fontSize: 8, colW: [1.7, 1.0, 1.9, 0.9, 2.0] });
   commentBox(s, cm("logsources"));
+  const c = l.coalescing;
+  if (c && c.has_data) {
+    const s2 = slide("Event Coalescing Assessment");
+    kpi(s2, 0.4, 1.2, 2.4, "Total log sources", c.total); kpi(s2, 2.95, 1.2, 2.4, "Coalescing enabled", c.enabled, "24A148");
+    kpi(s2, 5.5, 1.2, 2.4, "Coalescing disabled", c.disabled, "FF832B"); kpi(s2, 8.05, 1.2, 2.4, "Unknown", c.unknown, "6F7782");
+    kpi(s2, 10.6, 1.2, 2.3, "High EPS, no coalescing", c.high_eps_disabled, "DA1E28");
+    s2.addText((c.narrative || []).map((t) => ({ text: t, options: { bullet: true, breakLine: true } })), { x: 0.4, y: 2.5, w: 5.6, h: 3.6, fontSize: 11, color: "1F2328", valign: "top", fit: "shrink" });
+    if ((c.top_rows || []).length) table(s2, ["High volume source", "EPS", "Coalescing", "Risk"], c.top_rows, { x: 6.2, y: 2.55, w: 6.7, fontSize: 9, colW: [3.2, 1.2, 1.2, 1.1] });
+    else s2.addText("No high-volume log sources without event coalescing.", { x: 6.2, y: 2.6, w: 6.7, h: 0.5, fontSize: 12, color: GREY });
+    if (c.score_text) s2.addText(c.score_text, { x: 0.4, y: 6.3, w: 12.5, h: 0.3, fontSize: 10, color: GREY });
+  }
 }
 
 /* 7 WinCollect */

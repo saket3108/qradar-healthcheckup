@@ -31,6 +31,7 @@ export const FILTERS = [
   { key: "no_events", label: "No Events", fn: (s: LogSourceRow) => has(s, "no_events") },
   { key: "parsing_error", label: "Parsing Error", fn: (s: LogSourceRow) => has(s, "parsing_error") },
   { key: "unknown_status", label: "Unknown Status", fn: (s: LogSourceRow) => s.status === "unknown" },
+  { key: "no_coalescing", label: "Coalescing Disabled", fn: (s: LogSourceRow) => s.coalescing === "Disabled" },
 ] as const;
 export type FilterKey = (typeof FILTERS)[number]["key"];
 

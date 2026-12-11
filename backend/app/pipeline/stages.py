@@ -455,7 +455,9 @@ def stage_findings(ctx: Ctx) -> str:
         log.info("deployment: excluded host=%s reason=%s", x["hostname"] or x["id"], x["reason"])
     checks = dep_an.validate_deployment(dep, topo, mh_rows, misc)
 
-    ls_res = ls_an.analyse_log_sources(logsrc)       # reference time = newest last-seen in the table (the bundle date stamp is end-of-day)
+    store_pcts = [s["use_pct"] for s in (sizing_an._store(p) for p in host_perf.values() if isinstance(p, dict)) if s and s.get("use_pct") is not None]
+    # reference time = newest last-seen in the table (the bundle date stamp is end-of-day); store_pct = fullest /store, used by the coalescing correlation
+    ls_res = ls_an.analyse_log_sources(logsrc, store_pct=max(store_pcts) if store_pcts else None)
     wc_res = ls_an.analyse_wincollect(ctx.load("wincollect_raw") or [], logsrc)
     app_res = ls_an.analyse_applications(ctx.load("applications_raw") or [], host_roles={n["hostname"]: n["role"] for n in topo["nodes"] if n.get("hostname")})
 

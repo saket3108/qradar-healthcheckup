@@ -13,7 +13,8 @@ from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Cm, Pt, RGBColor
 
-from app.reports import app_rows, arch_diagram, charts, deploy_lic, hosts_report, offenses_report, dbstats_report, perf_report, refset_report, sizing_report
+from app.analysis.storage_reco import plain
+from app.reports import app_rows, arch_diagram, charts, coalescing_report, deploy_lic, hosts_report, offenses_report, dbstats_report, perf_report, refset_report, sizing_report
 
 NAVY, BLUE, GREY = RGBColor(0x0F, 0x2A, 0x4A), RGBColor(0x0F, 0x62, 0xFE), RGBColor(0x6F, 0x77, 0x82)
 SEV_HEX = {"critical": "DA1E28", "high": "FF832B", "medium": "D2A106", "low": "24A148", "info": "0F62FE"}
@@ -204,12 +205,32 @@ def build_docx(model: dict[str, Any]) -> bytes:
 
     S = model["scores"]
     cats, ov = S.get("categories") or {}, S.get("overall") or {}
+    # P0: every Critical / High finding is shown up-front, regardless of the selected sections
+    crit = model.get("critical_findings") or []
+    doc.add_heading("Critical Findings Summary", 1)
+    _p(doc, coalescing_report.counts_line(crit), bold=True)
+    if crit:
+        _table(doc, [["#", "Risk", "Finding", "Module", "Recommended action"]] + [[c["rank"], c["indicator"], c["title"], ", ".join(c["modules"]), coalescing_report.clip(plain(c["recommendation"]), 200)] for c in crit],
+               [0.9, 1.7, 5.0, 3.0, 6.4], sev_col=1, hex_map={v.lower(): SEV_HEX[k] for k, v in __import__("app.analysis.critical", fromlist=["INDICATOR"]).INDICATOR.items()})
+        for b in coalescing_report.finding_blocks(crit):
+            doc.add_heading(f"{b['rank']}. [{b['indicator'].upper()}] {b['title']}", 3)
+            _p(doc, "Finding: " + b["finding"])
+            _p(doc, "Evidence: " + ("; ".join(b["evidence"]) or "n/a"))
+            _p(doc, "Impact: " + b["impact"])
+            _p(doc, "Recommendation: " + b["recommendation"])
+        doc.add_heading("Priority Remediation Actions", 2)
+        _table(doc, [["#", "Risk", "Action", "Finding"]] + [[a_["rank"], a_["severity"], coalescing_report.clip(plain(a_["action"]), 240), a_["title"]] for a_ in model.get("remediation_actions", [])],
+               [0.9, 1.7, 9.0, 5.4], sev_col=1, hex_map={v.lower(): SEV_HEX[k] for k, v in __import__("app.analysis.critical", fromlist=["INDICATOR"]).INDICATOR.items()})
+    pb()
     if "executive_summary" in secs:
         doc.add_heading("Executive Summary", 1)
         _p(doc, model["summary"].get("headline", ""), bold=True, size=12, color=BLUE)
         for t in model["summary"].get("paragraphs", []):
             _p(doc, t)
         _bullets(doc, model["summary"].get("highlights", []))
+        if model.get("critical_lines"):
+            doc.add_heading("Critical Findings Requiring Attention", 3)
+            _bullets(doc, model["critical_lines"])
         hs = model.get("hosts") or {}
         if hosts_report.has_data(hs):
             doc.add_heading("Managed host environment", 3)
@@ -326,6 +347,21 @@ def build_docx(model: dict[str, Any]) -> bytes:
             pr = l.get("protocols", [])
             _img(doc, charts.bar([p["name"] for p in pr], [p["count"] for p in pr], "Log sources by protocol"), 14)
             _img(doc, charts.pie([p["name"] for p in pr], [p["eps"] for p in pr], "EPS by protocol"), 10)
+            co = rv.get("coalescing") or {}
+            if coalescing_report.has_data(co):
+                doc.add_heading("Event Coalescing Assessment", 2)
+                _table(doc, coalescing_report.summary_rows(co))
+                for t in coalescing_report.narrative(co):
+                    _p(doc, t)
+                if coalescing_report.score_text(co):
+                    _p(doc, coalescing_report.score_text(co), size=9, color=GREY)
+                if co.get("top_risk"):
+                    doc.add_heading("High Volume Sources Without Coalescing", 3)
+                    _table(doc, [["Log Source", "EPS", "Coalescing", "Risk"]] + coalescing_report.top_rows(co), [8, 3, 3, 3])
+                if co.get("recommendations"):
+                    doc.add_heading("Coalescing recommendations", 3)
+                    _bullets(doc, co["recommendations"])
+                _p(doc, f"Source: {co.get('source', '')}.", size=8, color=GREY)
             for title, key, tot in (("Critical findings", "critical_findings", "critical_total"), ("High findings", "high_findings", "high_total")):
                 items = rv.get(key, [])
                 if items:
@@ -341,7 +377,7 @@ def build_docx(model: dict[str, Any]) -> bytes:
                 _table(doc, [["Name", "Type", "Protocol", "Severity", "Status", "EPS", "Issue"]] + [[p["name"], p["type"], p["protocol"], p["severity"], p["status"], f"{p['eps']:.1f}", p["issue"]] for p in top])
             if rv.get("full_inventory"):
                 doc.add_heading(f"Full log source inventory ({len(rv['inventory'])})", 2)
-                _table(doc, [["Name", "Type", "Protocol", "Status", "Severity", "EPS"]] + [[p["name"], p["type"], p["protocol"], p["status"], p["severity"], f"{p['eps']:.1f}"] for p in rv["inventory"]])
+                _table(doc, [["Name", "Type", "Protocol", "Status", "Severity", "EPS", "Coalescing"]] + [[p["name"], p["type"], p["protocol"], p["status"], p["severity"], f"{p['eps']:.1f}", p.get("coalescing", "Unknown")] for p in rv["inventory"]])
             else:
                 _p(doc, "Only critical, problematic, no-event, error, disabled, parsing and high-EPS sources are listed. Enable \u201cInclude Full Log Source Inventory\u201d in the report settings to append the complete inventory.", size=9, color=GREY)
         else:

@@ -10,7 +10,7 @@ from typing import Any
 
 from app.analysis.storage_reco import plain
 from app.core.config import get_settings
-from app.reports import app_rows, arch_diagram, charts, deploy_lic, hosts_report, offenses_report, dbstats_report, perf_report, refset_report, sizing_report
+from app.reports import app_rows, arch_diagram, charts, coalescing_report, deploy_lic, hosts_report, offenses_report, dbstats_report, perf_report, refset_report, sizing_report
 
 GEN = Path(__file__).resolve().parents[2] / "pptx_gen" / "generate.js"
 
@@ -98,7 +98,11 @@ def build_payload(model: dict[str, Any]) -> dict[str, Any]:
     return {"model": {
         "title": cfg["title"], "customer": a["customer"], "consultant": a["consultant"], "generated": a["generated"], "classification": cfg["classification"],
         "version": deploy_lic.vtext(model, "version") if deploy_lic.vtext(model, "version") != deploy_lic.UNABLE else "", "sections": cfg["sections"], "comments": model["comments"], "overall": ov, "logo": logo_b64,
-        "summary": {"headline": model["summary"].get("headline", ""), "paragraphs": model["summary"].get("paragraphs", []), "highlights": model["summary"].get("highlights", [])},
+        "summary": {"headline": model["summary"].get("headline", ""), "paragraphs": model["summary"].get("paragraphs", []), "highlights": model["summary"].get("highlights", []),
+                    "critical_findings": model.get("critical_lines", [])},
+        "critical_findings": [{"rank": c["rank"], "indicator": c["indicator"], "title": c["title"], "modules": ", ".join(c["modules"]), "action": coalescing_report.clip(plain(c["recommendation"]), 150)}
+                              for c in (model.get("critical_findings") or [])[:10]],
+        "critical_total": len(model.get("critical_findings") or []), "critical_counts": coalescing_report.counts_line(model.get("critical_findings") or []),
         "environment": {"rows": deploy_lic.env_rows(model), "version": deploy_lic.vtext(model, "version"), "deployment_type": deploy_lic.vtext(model, "deployment_type"),
                         "hosts": deploy_lic.vtext(model, "detected_hosts"), "install_type": deploy_lic.vtext(model, "install_type"),
                         "platform": deploy_lic.vtext(model, "platform"), "audit": deploy_lic.audit_rows(model)},
@@ -115,7 +119,10 @@ def build_payload(model: dict[str, Any]) -> dict[str, Any]:
         "logsources": {**{k: ls.get(k) for k in ("total", "enabled", "disabled", "error", "silent_count", "total_eps", "top_eps", "healthy", "warning", "critical")},
                        "health_score": (ls.get("health_score") or {}).get("score"), "health_label": (ls.get("health_score") or {}).get("label"),
                        "critical_rows": [[i["name"], i["protocol"], i["issue"][:70], i["last_event"], i["recommendation"][:90]] for i in (model.get("logsource_report") or {}).get("top_problematic", [])[:8]],
-                       "recommendations": (model.get("logsource_report") or {}).get("recommendations", [])[:4]},
+                       "recommendations": (model.get("logsource_report") or {}).get("recommendations", [])[:4],
+                       "coalescing": ({"has_data": True, **{k: ls["coalescing"][k] for k in ("total", "enabled", "disabled", "unknown", "high_eps_disabled")},
+                                       "narrative": coalescing_report.narrative(ls["coalescing"])[:5], "top_rows": coalescing_report.top_rows(ls["coalescing"], 8),
+                                       "score_text": coalescing_report.score_text(ls["coalescing"])} if coalescing_report.has_data(ls.get("coalescing")) else {"has_data": False})},
         "wincollect": wc_slim,
         "applications": {k: apps.get(k) for k in ("total", "running", "stopped", "degraded", "error", "high_risk")},
         "app_rows": app_rows.rows(apps.get("items", []), 12), "app_summary": app_rows.summary_lines(apps), "app_assessment": (apps.get("assessment") or [])[:4],

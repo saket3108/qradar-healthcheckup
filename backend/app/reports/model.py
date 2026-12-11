@@ -112,7 +112,9 @@ def build_report_model(db: Session, a: Assessment, include_all_findings: bool = 
         ap["comment"] = comments.get(f"application:{ap['id']}", "")
     scores = get_data(db, a.id, "scores") or {}
     from app.analysis.findings import top_recommendations
+    from app.analysis import critical as crit_an
     top = top_recommendations(findings, 10)
+    critical = crit_an.critical_findings(findings)
     ls_data = get_data(db, a.id, "a_logsources") or {}
     from app.analysis.logsources import report_view
     ls_report = report_view(ls_data, bool(cfg.get("full_log_source_inventory"))) if ls_data.get("total") else {}
@@ -137,6 +139,7 @@ def build_report_model(db: Session, a: Assessment, include_all_findings: bool = 
         "hosts": get_data(db, a.id, "a_hosts") or {},
         "licensing": get_data(db, a.id, "a_licensing") or {},
         "autoupdate": get_data(db, a.id, "a_autoupdate") or {}, "findings": findings, "top_recommendations": top,
+        "critical_findings": critical, "critical_lines": crit_an.executive_lines(critical), "remediation_actions": crit_an.remediation_actions(critical),
         "manifest": {k: v for k, v in (get_data(db, a.id, "manifest") or {}).items() if k != "entries"},
         "kb": {c: kb.BY_CODE[c].title for c in {f["code"] for f in findings}},
     }

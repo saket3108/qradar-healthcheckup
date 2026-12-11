@@ -10,7 +10,7 @@ import { FILTERS, applyFilter, filterCount, searchSources, type FilterKey } from
 import { useAssessmentCtx } from "@/pages/AssessmentLayout";
 import { useComments, useLogSourceAnalysis, useSaveComment } from "@/lib/queries";
 import { fmtDate, fmtNum, sevColor, timeAgo } from "@/lib/utils";
-import type { LogSourceRow, LogSourceSummary, WcAgent, WinCollectSummary } from "@/types";
+import type { CoalescingSummary, LogSourceRow, LogSourceSummary, WcAgent, WinCollectSummary } from "@/types";
 
 export const PROTOCOL_GROUPS = ["Syslog", "TCP Syslog", "UDP Syslog", "TLS Syslog", "WinCollect", "JDBC", "SNMP", "SMB", "SFTP", "FTP", "Log File", "LEEF", "CEF", "REST API", "AWS", "Amazon S3", "CloudWatch", "Azure", "Office365", "Microsoft Graph", "OPSEC", "Cisco eStreamer", "NetFlow", "sFlow", "JFlow", "Universal DSM", "Raw TCP/UDP", "Security Directory Server", "SEM"];
 
@@ -89,6 +89,40 @@ function ProtocolBadge({ s }: { s: LogSourceRow }) {
   return <span title={tip} className="cursor-help text-xs">{s.protocol}<span className="ml-1 text-[10px] text-muted-foreground">{s.protocol_confidence}%</span></span>;
 }
 
+const COAL_TONE: Record<string, string> = { Enabled: "ok", Disabled: "medium", Unknown: "neutral" };
+function CoalescingBadge({ value }: { value?: string }) { const v = value ?? "Unknown"; return <Badge tone={COAL_TONE[v] ?? "neutral"}>{v}</Badge>; }
+const RISK_TONE: Record<string, string> = { critical: "critical", high: "high", medium: "medium", low: "info", healthy: "ok" };
+
+function CoalescingSection({ co }: { co: CoalescingSummary }) {
+  return (
+    <Section title="Event Coalescing Analysis" description={`Source: ${co.source}`}>
+      <div className="space-y-4">
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-5" data-testid="coalescing-cards">
+          <Kpi label="Total Log Sources" value={fmtNum(co.total)} /><Kpi label="Coalescing Enabled" value={fmtNum(co.enabled)} tone="ok" />
+          <Kpi label="Coalescing Disabled" value={fmtNum(co.disabled)} tone="medium" /><Kpi label="Unknown" value={fmtNum(co.unknown)} />
+          <Kpi label="High EPS Sources Without Coalescing" value={fmtNum(co.high_eps_disabled)} tone={co.high_eps_disabled ? "critical" : "ok"} sub={`> ${co.high_eps_threshold} EPS`} />
+        </div>
+        {co.storage_optimization_score != null && <p className="text-xs text-muted-foreground">Storage Optimization Score: <span className="font-semibold tabular-nums text-foreground">{co.storage_optimization_score}/100</span></p>}
+        <div className="space-y-1.5 rounded-lg border bg-muted/30 p-3 text-sm" aria-label="Event coalescing assessment">
+          <p className="label-caps">Event Coalescing Assessment</p>
+          {co.ai_findings.map((t, i) => <p key={i}>{t}</p>)}
+          {co.storage_correlation && <p className="font-medium">{co.storage_correlation}</p>}
+          {co.retention_correlation && <p className="font-medium">{co.retention_correlation}</p>}
+        </div>
+        {co.top_risk.length > 0 && (
+          <div><p className="label-caps mb-2">High Volume Sources Without Coalescing</p>
+            <div className="overflow-x-auto rounded-lg border"><table className="w-full text-sm" aria-label="High volume sources without coalescing">
+              <thead><tr className="border-b text-left [&>th]:px-4 [&>th]:py-2">{["Log Source", "EPS", "Coalescing", "Risk"].map((h) => <th key={h} className="label-caps">{h}</th>)}</tr></thead>
+              <tbody>{co.top_risk.map((t) => <tr key={`${t.id}-${t.name}`} className="border-b last:border-0 [&>td]:px-4 [&>td]:py-2" title={t.recommendation}>
+                <td className="font-medium">{t.name}</td><td className="tabular-nums">{fmtNum(t.eps, 0)} EPS</td><td><CoalescingBadge value={t.coalescing} /></td>
+                <td><Badge tone={RISK_TONE[t.severity] ?? "neutral"}>{t.risk}</Badge></td></tr>)}</tbody></table></div></div>
+        )}
+        {co.recommendations.length > 0 && <ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">{co.recommendations.map((r, i) => <li key={i}>{r}</li>)}</ul>}
+      </div>
+    </Section>
+  );
+}
+
 const PAGE = 50;
 function Inventory({ sources, truncated }: { sources: LogSourceRow[]; truncated: boolean }) {
   const [q, setQ] = useState("");
@@ -108,12 +142,12 @@ function Inventory({ sources, truncated }: { sources: LogSourceRow[]; truncated:
             {f.label} <span className="tabular-nums opacity-70">{filterCount(sources, f.key)}</span></button>); })}
       </div>
       {rows.length === 0 ? <div className="p-4"><EmptyState title="No log sources match" description="Try a different search term or filter." /></div> : (
-        <div className="overflow-x-auto"><table className="w-full min-w-[980px] text-sm" aria-label="Log sources">
-          <thead><tr className="border-b text-left [&>th]:px-4 [&>th]:py-2.5">{["Name", "Identifier", "Type", "Protocol", "Status", "Severity", "EPS", "Last event", "Collector", "Issue"].map((h) => <th key={h} className="label-caps">{h}</th>)}</tr></thead>
+        <div className="overflow-x-auto"><table className="w-full min-w-[1060px] text-sm" aria-label="Log sources">
+          <thead><tr className="border-b text-left [&>th]:px-4 [&>th]:py-2.5">{["Name", "Identifier", "Type", "Protocol", "Status", "Severity", "EPS", "Coalescing", "Last event", "Collector", "Issue"].map((h) => <th key={h} className="label-caps">{h}</th>)}</tr></thead>
           <tbody>{shown.map((p) => <tr key={p.id} className="border-b last:border-0 [&>td]:px-4 [&>td]:py-2 hover:bg-accent/40">
             <td className="font-medium">{p.name}</td><td className="font-mono text-xs">{p.target_host ?? p.identifier ?? "—"}</td><td className="max-w-[200px] truncate text-muted-foreground" title={p.type}>{p.type}</td>
             <td><ProtocolBadge s={p} /></td><td><StatusBadge status={p.status} /></td><td><Badge tone={SEV_TONE[p.severity] ?? "neutral"}>{p.severity}</Badge></td>
-            <td className="tabular-nums">{fmtNum(p.eps, 1)}</td><td className="text-xs" title={fmtDate(p.last_event)}>{p.last_event ? timeAgo(p.last_event) : "never"}</td>
+            <td className="tabular-nums">{fmtNum(p.eps, 1)}</td><td><CoalescingBadge value={p.coalescing} /></td><td className="text-xs" title={fmtDate(p.last_event)}>{p.last_event ? timeAgo(p.last_event) : "never"}</td>
             <td className="text-xs">{p.host ?? "—"}</td><td className="max-w-[260px] text-xs text-muted-foreground">{p.issue || "—"}</td></tr>)}</tbody></table></div>
       )}
       {rows.length > shown.length && <div className="border-t p-3 text-center"><button type="button" className="text-xs font-medium text-primary hover:underline" onClick={() => setLimit((l) => l + PAGE * 4)}>Show more ({rows.length - shown.length} remaining)</button></div>}
@@ -146,6 +180,7 @@ function LogSourcePart({ ls, id, canEdit }: { ls: LogSourceSummary; id: string; 
         <Kpi label="Total EPS" value={fmtNum(ls.total_eps)} /><Kpi label="Average EPS" value={fmtNum(ls.average_eps, 1)} sub="per log source" />
       </div>
       {ls.unknown_protocols && ls.unknown_protocols.count > 0 && <p role="note" className="text-xs text-muted-foreground">{ls.unknown_protocols.count} log source(s) have a protocol that could not be determined: {ls.unknown_protocols.reasons.map((r) => r.reason).join(" | ")}</p>}
+      {ls.coalescing?.available && <CoalescingSection co={ls.coalescing} />}
       {ls.sources && <Inventory sources={ls.sources} truncated={!!ls.sources_truncated} />}
       <FindingGroups ls={ls} />
       <div className="grid gap-4 lg:grid-cols-2">

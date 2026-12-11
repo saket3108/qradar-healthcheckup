@@ -110,6 +110,14 @@ export interface LogSourceRow {
   protocol: string; protocol_group: string; protocol_id: string | null; protocol_method: string; protocol_table: string | null; protocol_source_file: string | null; protocol_confidence: number
   status: string; enabled: boolean | null; eps: number; peak_eps: number | null; last_event: string | null; host: string | null
   severity: LsSeverity; health: "healthy" | "warning" | "critical"; flags: string[]; issue: string; impact: string; recommendation: string; internal: boolean; wincollect: boolean; autodiscovered: boolean | null
+  coalescing?: "Enabled" | "Disabled" | "Unknown"; coalescing_risk?: string
+}
+export interface CoalescingRisk { id: string | null; name: string; type: string | null; protocol: string | null; eps: number; coalescing: string; risk: string; severity: string; recommendation: string }
+export interface CoalescingSummary {
+  available: boolean; source: string; total: number; enabled: number; disabled: number; unknown: number; assessed: number; disabled_active: number
+  high_eps_disabled: number; medium_eps_disabled: number; low_eps_disabled: number; high_eps_threshold: number; low_eps_threshold: number
+  severity: string; store_pct: number | null; storage_pressure: boolean; disabled_eps_share_pct: number; top_risk: CoalescingRisk[]; ai_findings: string[]
+  storage_correlation: string | null; retention_correlation: string | null; storage_optimization_score: number | null; recommendations: string[]; executive_summary: string | null
 }
 export interface LsGroup { key: string; kind: string; protocol: string; count: number; severity: LsSeverity; title: string; action: string; recommendation: string; pct: number; sources: string[] }
 export interface LogSourceSummary {
@@ -123,7 +131,7 @@ export interface LogSourceSummary {
   protocol_catalog?: { protocol: string; family: string; count: number; source_table: string | null; source_file: string | null; confidence: number; protocol_id: string | null; method: string }[]
   unknown_protocols?: { count: number; reasons: { reason: string; count: number }[] }
   problematic: { id: string; name: string; type: string; protocol: string; status: string; eps: number; last_event: string | null; reasons: string[]; severity: Severity; impact?: string; recommendation?: string; flags?: string[] }[]
-  groups?: LsGroup[]; sources?: LogSourceRow[]; sources_truncated?: boolean
+  groups?: LsGroup[]; sources?: LogSourceRow[]; sources_truncated?: boolean; coalescing?: CoalescingSummary
   silent_count: number; unparsed_types: number
 }
 export interface WcAgent { id: string; name: string; ip: string | null; version: string | null; managed?: boolean; mode: string; status: string; destination?: string | null; last_checkin: string | null; os?: string | null; config_error?: string | null; reason?: string | null; log_sources?: number | null }
@@ -234,7 +242,7 @@ export interface Finding {
   impact: string; business_impact: string; risk: string; recommendation: string[]; best_practice: string; hosts: string[]; evidence: Record<string, unknown>; status: string; comment: string
 }
 export interface TopRecommendation { code: string; title: string; category: string; severity: Severity; priority: string; count: number; recommendation: string[]; best_practice: string; impact: string; business_impact: string; observations: string[] }
-export interface ExecSummary { headline: string; paragraphs: string[]; highlights: string[] }
+export interface ExecSummary { headline: string; paragraphs: string[]; highlights: string[]; critical_findings?: string[] }
 export interface HealthResp { scores: Scores; summary: ExecSummary; top_recommendations: TopRecommendation[] }
 
 export type Num = number | null

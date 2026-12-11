@@ -151,6 +151,19 @@ def build_findings(a: dict[str, Any]) -> list[dict[str, Any]]:
             out.append(make_finding(code, source="logsource", source_ref=g["key"], severity=g["severity"], category="logsources", title=g["title"],
                                     observation=f"{g['title']} ({g['pct']:.1f}% of {total} log sources). Recommended action: {g['action']}.",
                                     evidence=g["sources"][:15], root_cause=""))
+        co = ls.get("coalescing") or {}
+        if co.get("high_eps_disabled") or (co.get("storage_pressure") and co.get("disabled_active")):
+            top = co.get("top_risk") or []
+            sev = "critical" if any(t["severity"] == "critical" for t in top) else "high"
+            obs = (f"{co['high_eps_disabled']} high-volume log source(s) (> {co['high_eps_threshold']:g} EPS) are operating with event coalescing disabled "
+                   f"({co['disabled_active']} of {co['assessed']} assessed sources have it disabled).")
+            if co.get("storage_correlation"):
+                obs += " " + co["storage_correlation"]
+            elif co.get("retention_correlation"):
+                obs += " " + co["retention_correlation"]
+            out.append(make_finding("LOGSOURCE_COALESCING_DISABLED", source="logsource", source_ref="coalescing", severity=sev, category="logsources",
+                                    observation=obs, evidence=[{"name": t["name"], "eps": t["eps"], "coalescing": t["coalescing"], "risk": t["risk"]} for t in top[:15]],
+                                    root_cause="Coalescing Events is cleared for these log sources (sensordevice.coalesce_events = false)."))
         up = (ls.get("unknown_protocols") or {}).get("count", 0)
         if up:
             out.append(make_finding("LOGSOURCE_PROTOCOL_UNKNOWN", source="logsource", source_ref="protocol", severity="low", category="logsources",
@@ -424,4 +437,10 @@ def executive_summary(a: dict[str, Any], score: dict[str, Any], cats: dict[str, 
         bullets.append(f"EPS licence consumption at {lic['eps']['consumption_pct']:.2f}% of {lic['eps']['licensed']:.0f} EPS ({eu.get('source') or 'measured rate'}).")
     elif (lic.get("eps") or {}).get("licensed"):
         bullets.append(f"EPS licensed: {lic['eps']['licensed']:.0f}; usage could not be validated ({eu.get('reason') or 'Usage Data Not Available'}).")
-    return {"headline": f"Overall health {score['score']}/100 - {score['risk_level']} risk", "paragraphs": [p1, p2, p3], "highlights": bullets}
+    co = ls.get("coalescing") or {}
+    if co.get("executive_summary"):
+        bullets.append("Event Coalescing: " + co["executive_summary"])
+    from app.analysis import critical as crit_an
+    crit = crit_an.critical_findings(findings)
+    return {"headline": f"Overall health {score['score']}/100 - {score['risk_level']} risk", "paragraphs": [p1, p2, p3], "highlights": bullets,
+            "critical_findings": crit_an.executive_lines(crit)}
