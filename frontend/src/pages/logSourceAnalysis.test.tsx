@@ -36,7 +36,7 @@ describe("log source search and filters (pure logic)", () => {
     expect(searchSources(sources, "error")).toHaveLength(0);
   });
   it("the filters partition consistently with the backend counts", () => {
-    expect(FILTERS.map((f) => f.label)).toEqual(["All", "Healthy", "Warning", "Critical", "Disabled", "No Events", "Parsing Error", "Unknown Status", "Coalescing Disabled"]);
+    expect(FILTERS.map((f) => f.label)).toEqual(["All", "Healthy", "Warning", "Critical", "Disabled", "No Events", "Parsing Error", "Unknown Status", "Coalescing Enabled", "Coalescing Disabled", "Coalescing Not Available"]);
     expect(filterCount(sources, "all")).toBe(ls.total);
     expect(filterCount(sources, "healthy")).toBe(ls.healthy);
     expect(filterCount(sources, "critical")).toBe(ls.critical);
@@ -49,8 +49,35 @@ describe("log source search and filters (pure logic)", () => {
 describe("event coalescing (pure logic)", () => {
   it("the Coalescing Disabled filter matches the backend count, and free-text 'disabled' still means a disabled log source", () => {
     expect(filterCount(sources, "no_coalescing")).toBe(ls.coalescing!.disabled);
-    expect(applyFilter(sources, "no_coalescing").every((s) => s.coalescing === "Disabled")).toBe(true);
+    expect(applyFilter(sources, "no_coalescing").every((s) => s.coalescing_status === "Disabled" && s.coalescing_enabled === false)).toBe(true);
     expect(searchSources(sources, "disabled").map((s) => s.name)).toEqual(["old syslog host"]);
+  });
+});
+
+describe("event coalescing filters and counters", () => {
+  it("Enabled + Disabled + Not Available add up to the total and each filter matches the backend counter", () => {
+    const co = ls.coalescing!;
+    expect(filterCount(sources, "coalescing_enabled")).toBe(co.enabled);
+    expect(filterCount(sources, "no_coalescing")).toBe(co.disabled);
+    expect(filterCount(sources, "coalescing_na")).toBe(co.not_available);
+    expect(co.enabled + co.disabled + co.not_available).toBe(co.total);
+    expect(co.total).toBe(sources.length);
+  });
+  it("every source falls in exactly one coalescing filter, and a missing value is never shown as Disabled", () => {
+    for (const s of sources) {
+      const hits = (["coalescing_enabled", "no_coalescing", "coalescing_na"] as const).filter((k) => applyFilter([s], k).length === 1);
+      expect(hits).toHaveLength(1);
+    }
+    const na = applyFilter(sources, "coalescing_na");
+    expect(na.length).toBeGreaterThan(0);
+    expect(na.every((s) => s.coalescing_enabled == null && s.coalescing_status === "Not Available")).toBe(true);
+    expect(applyFilter([{ ...sources[0]!, coalescing_status: undefined, coalescing_enabled: undefined }], "coalescing_na")).toHaveLength(1);
+  });
+  it("status and boolean agree for every source (true -> Enabled, false -> Disabled)", () => {
+    for (const s of sources) {
+      if (s.coalescing_enabled === true) expect(s.coalescing_status).toBe("Enabled");
+      if (s.coalescing_enabled === false) expect(s.coalescing_status).toBe("Disabled");
+    }
   });
 });
 
@@ -64,13 +91,36 @@ describe("Log Source Analysis page", () => {
     const cards = screen.getByTestId("coalescing-cards");
     expect(within(cards).getByText("Coalescing Enabled")).toBeInTheDocument();
     expect(within(cards).getByText("Coalescing Disabled")).toBeInTheDocument();
-    expect(within(cards).getByText("Unknown")).toBeInTheDocument();
+    expect(within(cards).getByText("Coalescing Not Available")).toBeInTheDocument();
+    expect(within(cards).queryByText("Unknown")).not.toBeInTheDocument();
     expect(within(cards).getByText("High EPS Sources Without Coalescing")).toBeInTheDocument();
     expect(screen.getByText("Event Coalescing Analysis")).toBeInTheDocument();
     expect(screen.getByText(co.storage_correlation!)).toBeInTheDocument();
     const top = screen.getByRole("table", { name: "High volume sources without coalescing" });
     expect(within(top).getByText(co.top_risk[0]!.name)).toBeInTheDocument();
     expect(within(top).getByText("High Risk")).toBeInTheDocument();
+  });
+
+  it("Enabled shows a green badge, Disabled amber, Not Available gray; Unknown is never shown", async () => {
+    mockApi(); renderApp(`/assessments/${AID}/logsources`);
+    const table = await screen.findByRole("table", { name: "Log sources" });
+    const cls = (t: string) => within(table).getAllByText(t).map((e) => e.className).join(" ");
+    expect(cls("Enabled")).toMatch(/emerald|green|ok/); expect(cls("Disabled")).toMatch(/amber|orange|yellow|medium/);
+    expect(within(table).getAllByText("Not Available").length).toBeGreaterThan(0);
+    expect(within(table).queryByText("Unknown", { selector: "span" })).toBeNull();
+  });
+
+  it("the Coalescing Enabled and Not Available chips narrow the inventory", async () => {
+    mockApi(); renderApp(`/assessments/${AID}/logsources`);
+    const u = userEvent.setup();
+    await screen.findByRole("table", { name: "Log sources" });
+    const rowsNow = () => within(screen.getByRole("table", { name: "Log sources" })).getAllByRole("row").length - 1;
+    await u.click(screen.getByRole("button", { name: /Coalescing Enabled/ }));
+    await waitFor(() => expect(rowsNow()).toBe(ls.coalescing!.enabled));
+    await u.click(screen.getByRole("button", { name: /Coalescing Not Available/ }));
+    await waitFor(() => expect(rowsNow()).toBe(ls.coalescing!.not_available));
+    await u.click(screen.getByRole("button", { name: /^All/ }));
+    await waitFor(() => expect(rowsNow()).toBe(ls.total));
   });
 
   it("the Coalescing Disabled chip narrows the inventory", async () => {

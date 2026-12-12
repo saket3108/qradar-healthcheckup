@@ -51,6 +51,21 @@ def to_bool(v: Any) -> bool | None:
     return None
 
 
+def normalize_coalescing(value: Any) -> bool | None:
+    """PostgreSQL boolean -> True / False / None.  ``t``, ``true``, ``1`` -> True; ``f``, ``false``, ``0`` -> False; NULL, empty or anything else -> None
+    (never False: a missing value is not a disabled setting, and ``bool("f")`` is True so a string is never passed to ``bool``)."""
+    if isinstance(value, bool):
+        return value
+    if value is None:
+        return None
+    s = str(value).strip().lower()
+    if s in ("t", "true", "1"):
+        return True
+    if s in ("f", "false", "0"):
+        return False
+    return None
+
+
 def size_to_bytes(v: Any) -> int | None:
     if v is None:
         return None

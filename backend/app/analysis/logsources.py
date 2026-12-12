@@ -230,7 +230,7 @@ def analyse_log_sources(sources: list[dict[str, Any]], now: datetime | None = No
         he = s["eps"] >= HIGH_EPS_ABS or (s["eps"] >= 100 and mean_eps > 0 and s["eps"] >= 4 * mean_eps)
         a = assess_source(s, now, he)
         row = {**s, **a, "high_eps": he}
-        row["coalescing"] = co_an.status_of(s).capitalize()
+        row["coalescing_status"] = co_an.status_of(s)
         row["coalescing_risk"] = co_an.assess(s, store_pct)["risk"]
         if he:
             row["flags"] = sorted({*row["flags"], "high_eps"})
@@ -274,7 +274,7 @@ def analyse_log_sources(sources: list[dict[str, Any]], now: datetime | None = No
     inv = [{k: r.get(k) for k in ("id", "name", "identifier", "sending_ip", "target_host", "type", "type_name", "category", "protocol", "protocol_group", "protocol_id",
                                   "protocol_method", "protocol_table", "protocol_source_file", "protocol_confidence", "status", "enabled", "eps", "peak_eps", "last_event", "host",
                                   "severity", "health", "flags", "issue", "impact", "recommendation", "internal", "wincollect", "autodiscovered",
-                                  "coalescing", "coalescing_risk")} for r in
+                                  "coalescing_enabled", "coalescing_status", "coalescing_risk")} for r in
            sorted(rows, key=lambda r: (SEV_RANK[r["severity"]], -r["eps"], str(r["name"])))[:SOURCE_CAP]]
     return {
         "total": total, "enabled": st.get("enabled", 0), "disabled": st.get("disabled", 0), "error": st.get("error", 0),
@@ -352,7 +352,7 @@ def report_view(ls: dict[str, Any], full_inventory: bool = False) -> dict[str, A
         "critical_findings": crit[:TOP_N], "critical_total": len(crit), "high_findings": high[:TOP_N], "high_total": len(high),
         "recommendations": [g["recommendation"] for g in (ls.get("groups") or []) if g["severity"] in ("critical", "high")][:10],
         "top_problematic": ranked[:TOP_N], "problematic_total": len(ranked),
-        "inventory": [{**entry(s), "coalescing": s.get("coalescing", "Unknown")} for s in srcs] if full_inventory else [], "full_inventory": bool(full_inventory),
+        "inventory": [{**entry(s), "coalescing_status": s.get("coalescing_status", "Not Available")} for s in srcs] if full_inventory else [], "full_inventory": bool(full_inventory),
         "coalescing": ls.get("coalescing") or {},
     }
 

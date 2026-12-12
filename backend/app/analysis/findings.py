@@ -162,7 +162,7 @@ def build_findings(a: dict[str, Any]) -> list[dict[str, Any]]:
             elif co.get("retention_correlation"):
                 obs += " " + co["retention_correlation"]
             out.append(make_finding("LOGSOURCE_COALESCING_DISABLED", source="logsource", source_ref="coalescing", severity=sev, category="logsources",
-                                    observation=obs, evidence=[{"name": t["name"], "eps": t["eps"], "coalescing": t["coalescing"], "risk": t["risk"]} for t in top[:15]],
+                                    observation=obs, evidence=[{"name": t["name"], "eps": t["eps"], "coalescing": t["coalescing_status"], "risk": t["risk"]} for t in top[:15]],
                                     root_cause="Coalescing Events is cleared for these log sources (sensordevice.coalesce_events = false)."))
         up = (ls.get("unknown_protocols") or {}).get("count", 0)
         if up:

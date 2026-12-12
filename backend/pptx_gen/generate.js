@@ -67,17 +67,19 @@ const ov = model.overall || {};
   s.addText(model.classification.toUpperCase(), { x: 0.7, y: 6.6, w: 6, h: 0.3, fontSize: 11, color: "C6D4F0" });
 }
 
-/* 1b Critical findings (P0): only Critical + High items, ranked, max 10 - always present, directly after the cover */
+/* 1b Critical findings (P0): every Critical + High item, ranked, 10 per slide - always present, directly after the cover; never truncated */
 {
-  const s = slide("Critical Findings");
   const cf = model.critical_findings || [];
-  if (cf.length) {
-    s.addText(model.critical_counts, { x: 0.4, y: 1.05, w: 12.5, h: 0.4, fontSize: 14, bold: true, color: BLUE });
-    table(s, ["#", "Risk", "Finding", "Module", "Recommended action"], cf.map((c) => [c.rank, c.indicator, c.title, c.modules, c.action]),
-      { x: 0.4, y: 1.5, w: 12.5, fontSize: 9, colW: [0.4, 0.9, 3.6, 2.2, 5.4] });
-    if (model.critical_total > cf.length) s.addText(`Top ${cf.length} of ${model.critical_total} critical / high findings shown; see the Critical Findings Summary in the PDF and Word reports.`, { x: 0.4, y: 6.6, w: 12.5, h: 0.3, fontSize: 9, color: GREY });
-  } else {
-    s.addText("No critical or high-risk findings were identified.", { x: 0.5, y: 1.4, w: 12, h: 0.6, fontSize: 16, color: GREY });
+  const PER = 10, pages = Math.max(1, Math.ceil(cf.length / PER));
+  for (let pg = 0; pg < pages; pg++) {
+    const s = slide(pages > 1 ? `Critical Findings (${pg + 1} of ${pages})` : "Critical Findings");
+    if (cf.length) {
+      s.addText(model.critical_counts, { x: 0.4, y: 1.05, w: 12.5, h: 0.4, fontSize: 14, bold: true, color: BLUE });
+      table(s, ["#", "Risk", "Finding", "Module", "Recommended action"], cf.slice(pg * PER, (pg + 1) * PER).map((c) => [c.rank, c.indicator, c.title, c.modules, c.action]),
+        { x: 0.4, y: 1.5, w: 12.5, fontSize: 9, colW: [0.4, 0.9, 3.6, 2.2, 5.4] });
+    } else {
+      s.addText("No critical or high-risk findings were identified.", { x: 0.5, y: 1.4, w: 12, h: 0.6, fontSize: 16, color: GREY });
+    }
   }
 }
 
@@ -194,10 +196,10 @@ if (sec("logsources")) {
   if (c && c.has_data) {
     const s2 = slide("Event Coalescing Assessment");
     kpi(s2, 0.4, 1.2, 2.4, "Total log sources", c.total); kpi(s2, 2.95, 1.2, 2.4, "Coalescing enabled", c.enabled, "24A148");
-    kpi(s2, 5.5, 1.2, 2.4, "Coalescing disabled", c.disabled, "FF832B"); kpi(s2, 8.05, 1.2, 2.4, "Unknown", c.unknown, "6F7782");
+    kpi(s2, 5.5, 1.2, 2.4, "Coalescing disabled", c.disabled, "FF832B"); kpi(s2, 8.05, 1.2, 2.4, "Not available", c.not_available, "6F7782");
     kpi(s2, 10.6, 1.2, 2.3, "High EPS, no coalescing", c.high_eps_disabled, "DA1E28");
     s2.addText((c.narrative || []).map((t) => ({ text: t, options: { bullet: true, breakLine: true } })), { x: 0.4, y: 2.5, w: 5.6, h: 3.6, fontSize: 11, color: "1F2328", valign: "top", fit: "shrink" });
-    if ((c.top_rows || []).length) table(s2, ["High volume source", "EPS", "Coalescing", "Risk"], c.top_rows, { x: 6.2, y: 2.55, w: 6.7, fontSize: 9, colW: [3.2, 1.2, 1.2, 1.1] });
+    if ((c.top_rows || []).length) table(s2, ["Log source", "EPS", "Coalescing", "Risk", "Recommendation"], c.top_rows, { x: 6.2, y: 2.55, w: 6.7, fontSize: 8, colW: [1.7, 0.7, 0.9, 0.8, 2.6] });
     else s2.addText("No high-volume log sources without event coalescing.", { x: 6.2, y: 2.6, w: 6.7, h: 0.5, fontSize: 12, color: GREY });
     if (c.score_text) s2.addText(c.score_text, { x: 0.4, y: 6.3, w: 12.5, h: 0.3, fontSize: 10, color: GREY });
   }

@@ -18,7 +18,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
-from app.parsers.common import parse_ts, pick, to_bool, to_float
+from app.parsers.common import normalize_coalescing, parse_ts, pick, to_bool, to_float
 from app.parsers.tables import Row
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -337,7 +337,7 @@ def parse_log_sources(rows: list[Row], types: dict[str, str] | None = None, prot
             "type": type_desc or type_name or UNKNOWN, "type_name": type_name, "type_id": tid or None, "category": category,
             **proto,
             "status": status, "status_raw": raw_status or None, "enabled": enabled, "eps": eps, "peak_eps": to_float(pick(r, "peakeps60s"), None),
-            "last_event": last_evt, "coalesce": to_bool(pick(r, "coalesce_events", "coalesce")),
+            "last_event": last_evt, "coalescing_enabled": normalize_coalescing(pick(r, "coalesce_events", "coalesce")),
             "store_payload": to_bool(pick(r, "store_event_payload", "storepayload")),
             "group": pick(r, "groups", "group", "group_name"), "wincollect": wc, "internal": internal,
             "autodiscovered": to_bool(pick(r, "autodiscovered")), "deployed": to_bool(pick(r, "deployed")),

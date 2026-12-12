@@ -110,11 +110,12 @@ export interface LogSourceRow {
   protocol: string; protocol_group: string; protocol_id: string | null; protocol_method: string; protocol_table: string | null; protocol_source_file: string | null; protocol_confidence: number
   status: string; enabled: boolean | null; eps: number; peak_eps: number | null; last_event: string | null; host: string | null
   severity: LsSeverity; health: "healthy" | "warning" | "critical"; flags: string[]; issue: string; impact: string; recommendation: string; internal: boolean; wincollect: boolean; autodiscovered: boolean | null
-  coalescing?: "Enabled" | "Disabled" | "Unknown"; coalescing_risk?: string
+  coalescing_enabled?: boolean | null; coalescing_status?: CoalescingStatus; coalescing_risk?: string
 }
-export interface CoalescingRisk { id: string | null; name: string; type: string | null; protocol: string | null; eps: number; coalescing: string; risk: string; severity: string; recommendation: string }
+export type CoalescingStatus = "Enabled" | "Disabled" | "Not Available"
+export interface CoalescingRisk { id: string | null; name: string; type: string | null; protocol: string | null; eps: number; coalescing_enabled: boolean | null; coalescing_status: CoalescingStatus; risk: string; severity: string; recommendation: string }
 export interface CoalescingSummary {
-  available: boolean; source: string; total: number; enabled: number; disabled: number; unknown: number; assessed: number; disabled_active: number
+  available: boolean; source: string; total: number; enabled: number; disabled: number; not_available: number; assessed: number; disabled_active: number
   high_eps_disabled: number; medium_eps_disabled: number; low_eps_disabled: number; high_eps_threshold: number; low_eps_threshold: number
   severity: string; store_pct: number | null; storage_pressure: boolean; disabled_eps_share_pct: number; top_risk: CoalescingRisk[]; ai_findings: string[]
   storage_correlation: string | null; retention_correlation: string | null; storage_optimization_score: number | null; recommendations: string[]; executive_summary: string | null

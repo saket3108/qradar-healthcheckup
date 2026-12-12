@@ -89,17 +89,17 @@ function ProtocolBadge({ s }: { s: LogSourceRow }) {
   return <span title={tip} className="cursor-help text-xs">{s.protocol}<span className="ml-1 text-[10px] text-muted-foreground">{s.protocol_confidence}%</span></span>;
 }
 
-const COAL_TONE: Record<string, string> = { Enabled: "ok", Disabled: "medium", Unknown: "neutral" };
-function CoalescingBadge({ value }: { value?: string }) { const v = value ?? "Unknown"; return <Badge tone={COAL_TONE[v] ?? "neutral"}>{v}</Badge>; }
+const COAL_TONE: Record<string, string> = { Enabled: "ok", Disabled: "medium", "Not Available": "neutral" };
+function CoalescingBadge({ value }: { value?: string }) { const v = value ?? "Not Available"; return <Badge tone={COAL_TONE[v] ?? "neutral"}>{v}</Badge>; }
 const RISK_TONE: Record<string, string> = { critical: "critical", high: "high", medium: "medium", low: "info", healthy: "ok" };
 
 function CoalescingSection({ co }: { co: CoalescingSummary }) {
   return (
     <Section title="Event Coalescing Analysis" description={`Source: ${co.source}`}>
       <div className="space-y-4">
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-5" data-testid="coalescing-cards">
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-6" data-testid="coalescing-cards">
           <Kpi label="Total Log Sources" value={fmtNum(co.total)} /><Kpi label="Coalescing Enabled" value={fmtNum(co.enabled)} tone="ok" />
-          <Kpi label="Coalescing Disabled" value={fmtNum(co.disabled)} tone="medium" /><Kpi label="Unknown" value={fmtNum(co.unknown)} />
+          <Kpi label="Coalescing Disabled" value={fmtNum(co.disabled)} tone="medium" /><Kpi label="Coalescing Not Available" value={fmtNum(co.not_available)} />
           <Kpi label="High EPS Sources Without Coalescing" value={fmtNum(co.high_eps_disabled)} tone={co.high_eps_disabled ? "critical" : "ok"} sub={`> ${co.high_eps_threshold} EPS`} />
         </div>
         {co.storage_optimization_score != null && <p className="text-xs text-muted-foreground">Storage Optimization Score: <span className="font-semibold tabular-nums text-foreground">{co.storage_optimization_score}/100</span></p>}
@@ -114,7 +114,7 @@ function CoalescingSection({ co }: { co: CoalescingSummary }) {
             <div className="overflow-x-auto rounded-lg border"><table className="w-full text-sm" aria-label="High volume sources without coalescing">
               <thead><tr className="border-b text-left [&>th]:px-4 [&>th]:py-2">{["Log Source", "EPS", "Coalescing", "Risk"].map((h) => <th key={h} className="label-caps">{h}</th>)}</tr></thead>
               <tbody>{co.top_risk.map((t) => <tr key={`${t.id}-${t.name}`} className="border-b last:border-0 [&>td]:px-4 [&>td]:py-2" title={t.recommendation}>
-                <td className="font-medium">{t.name}</td><td className="tabular-nums">{fmtNum(t.eps, 0)} EPS</td><td><CoalescingBadge value={t.coalescing} /></td>
+                <td className="font-medium">{t.name}</td><td className="tabular-nums">{fmtNum(t.eps, 0)} EPS</td><td><CoalescingBadge value={t.coalescing_status} /></td>
                 <td><Badge tone={RISK_TONE[t.severity] ?? "neutral"}>{t.risk}</Badge></td></tr>)}</tbody></table></div></div>
         )}
         {co.recommendations.length > 0 && <ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">{co.recommendations.map((r, i) => <li key={i}>{r}</li>)}</ul>}
@@ -147,7 +147,7 @@ function Inventory({ sources, truncated }: { sources: LogSourceRow[]; truncated:
           <tbody>{shown.map((p) => <tr key={p.id} className="border-b last:border-0 [&>td]:px-4 [&>td]:py-2 hover:bg-accent/40">
             <td className="font-medium">{p.name}</td><td className="font-mono text-xs">{p.target_host ?? p.identifier ?? "—"}</td><td className="max-w-[200px] truncate text-muted-foreground" title={p.type}>{p.type}</td>
             <td><ProtocolBadge s={p} /></td><td><StatusBadge status={p.status} /></td><td><Badge tone={SEV_TONE[p.severity] ?? "neutral"}>{p.severity}</Badge></td>
-            <td className="tabular-nums">{fmtNum(p.eps, 1)}</td><td><CoalescingBadge value={p.coalescing} /></td><td className="text-xs" title={fmtDate(p.last_event)}>{p.last_event ? timeAgo(p.last_event) : "never"}</td>
+            <td className="tabular-nums">{fmtNum(p.eps, 1)}</td><td><CoalescingBadge value={p.coalescing_status} /></td><td className="text-xs" title={fmtDate(p.last_event)}>{p.last_event ? timeAgo(p.last_event) : "never"}</td>
             <td className="text-xs">{p.host ?? "—"}</td><td className="max-w-[260px] text-xs text-muted-foreground">{p.issue || "—"}</td></tr>)}</tbody></table></div>
       )}
       {rows.length > shown.length && <div className="border-t p-3 text-center"><button type="button" className="text-xs font-medium text-primary hover:underline" onClick={() => setLimit((l) => l + PAGE * 4)}>Show more ({rows.length - shown.length} remaining)</button></div>}

@@ -19,12 +19,13 @@ def has_data(co: dict[str, Any] | None) -> bool:
 
 
 def summary_rows(co: dict[str, Any]) -> list[list[Any]]:
-    return [["Total Log Sources", "Coalescing Enabled", "Coalescing Disabled", "Unknown", "High EPS Sources Without Coalescing"],
-            [co["total"], co["enabled"], co["disabled"], co["unknown"], co["high_eps_disabled"]]]
+    return [["Total Log Sources", "Coalescing Enabled", "Coalescing Disabled", "Not Available", "High EPS Sources Without Coalescing"],
+            [co["total"], co["enabled"], co["disabled"], co["not_available"], co["high_eps_disabled"]]]
 
 
 def top_rows(co: dict[str, Any], n: int = 10) -> list[list[Any]]:
-    return [[t["name"], f"{t['eps']:g} EPS", t["coalescing"], t["risk"]] for t in (co.get("top_risk") or [])[:n]]
+    """Log Source, EPS, Coalescing Status, Risk, Recommendation (only sources that carry a risk, not the whole inventory)."""
+    return [[t["name"], f"{t['eps']:g} EPS", t["coalescing_status"], t["risk"], clip(t["recommendation"], 170)] for t in (co.get("top_risk") or [])[:n]]
 
 
 def narrative(co: dict[str, Any]) -> list[str]:

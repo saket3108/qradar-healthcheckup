@@ -357,7 +357,7 @@ def build_docx(model: dict[str, Any]) -> bytes:
                     _p(doc, coalescing_report.score_text(co), size=9, color=GREY)
                 if co.get("top_risk"):
                     doc.add_heading("High Volume Sources Without Coalescing", 3)
-                    _table(doc, [["Log Source", "EPS", "Coalescing", "Risk"]] + coalescing_report.top_rows(co), [8, 3, 3, 3])
+                    _table(doc, [["Log Source", "EPS", "Coalescing", "Risk", "Recommendation"]] + coalescing_report.top_rows(co), [4, 2, 2.2, 2, 7])
                 if co.get("recommendations"):
                     doc.add_heading("Coalescing recommendations", 3)
                     _bullets(doc, co["recommendations"])
@@ -377,7 +377,7 @@ def build_docx(model: dict[str, Any]) -> bytes:
                 _table(doc, [["Name", "Type", "Protocol", "Severity", "Status", "EPS", "Issue"]] + [[p["name"], p["type"], p["protocol"], p["severity"], p["status"], f"{p['eps']:.1f}", p["issue"]] for p in top])
             if rv.get("full_inventory"):
                 doc.add_heading(f"Full log source inventory ({len(rv['inventory'])})", 2)
-                _table(doc, [["Name", "Type", "Protocol", "Status", "Severity", "EPS", "Coalescing"]] + [[p["name"], p["type"], p["protocol"], p["status"], p["severity"], f"{p['eps']:.1f}", p.get("coalescing", "Unknown")] for p in rv["inventory"]])
+                _table(doc, [["Name", "Type", "Protocol", "Status", "Severity", "EPS", "Coalescing"]] + [[p["name"], p["type"], p["protocol"], p["status"], p["severity"], f"{p['eps']:.1f}", p.get("coalescing_status", "Not Available")] for p in rv["inventory"]])
             else:
                 _p(doc, "Only critical, problematic, no-event, error, disabled, parsing and high-EPS sources are listed. Enable \u201cInclude Full Log Source Inventory\u201d in the report settings to append the complete inventory.", size=9, color=GREY)
         else:

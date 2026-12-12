@@ -376,7 +376,7 @@ def build_pdf(model: dict[str, Any]) -> bytes:
                     story.append(Paragraph(esc(coalescing_report.score_text(co)), st["Small"]))
                 if co.get("top_risk"):
                     story += [Paragraph("High Volume Sources Without Coalescing", st["H3"]),
-                              tbl([["Log Source", "EPS", "Coalescing", "Risk"]] + coalescing_report.top_rows(co), [78 * mm, 30 * mm, 30 * mm, 32 * mm], st)]
+                              tbl([["Log Source", "EPS", "Coalescing", "Risk", "Recommendation"]] + coalescing_report.top_rows(co), [42 * mm, 18 * mm, 20 * mm, 18 * mm, 72 * mm], st)]
                 if co.get("recommendations"):
                     story += [Paragraph("Recommendations", st["H3"])] + [Paragraph(esc(r), st["Bullet"], bulletText="\u2022") for r in co["recommendations"]]
                 story.append(Paragraph(f"Source: {esc(co.get('source', ''))}.", st["Small"]))
@@ -402,7 +402,7 @@ def build_pdf(model: dict[str, Any]) -> bytes:
                               [30 * mm, 28 * mm, 22 * mm, 16 * mm, 16 * mm, 12 * mm, 46 * mm], st)]
             if rv.get("full_inventory"):
                 story += [Paragraph(f"Full log source inventory ({len(rv['inventory'])})", st["H2"]),
-                          tbl([["Name", "Type", "Protocol", "Status", "Severity", "EPS", "Coalescing"]] + [[p["name"], p["type"], p["protocol"], p["status"], p["severity"], f"{p['eps']:.1f}", p.get("coalescing", "Unknown")] for p in rv["inventory"]],
+                          tbl([["Name", "Type", "Protocol", "Status", "Severity", "EPS", "Coalescing"]] + [[p["name"], p["type"], p["protocol"], p["status"], p["severity"], f"{p['eps']:.1f}", p.get("coalescing_status", "Not Available")] for p in rv["inventory"]],
                               [38 * mm, 36 * mm, 26 * mm, 16 * mm, 16 * mm, 14 * mm, 24 * mm], st)]
             else:
                 story.append(Paragraph("Only critical, problematic, no-event, error, disabled, parsing and high-EPS sources are listed. Enable \u201cInclude Full Log Source Inventory\u201d in the report settings to append the complete inventory.", st["Small"]))
