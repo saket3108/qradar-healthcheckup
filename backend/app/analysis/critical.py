@@ -21,10 +21,12 @@ _TOPICS: list[tuple[str, Any]] = [
     ("ha", lambda f: f["code"] in ("HA_NOT_CONFIGURED", "HA_FAILOVER")),
     ("eps_volume", lambda f: f["code"] in ("LOGSOURCE_COALESCING_DISABLED", "LOGSOURCE_HIGH_EPS")),
 ]
-_TOPIC_TITLE = {"store": "Store (/store) utilisation", "ha": "High Availability", "eps_volume": "High-volume log sources without event coalescing"}
+_TOPIC_TITLE = {"store": "Store (/store) utilisation", "ha": "High Availability", "eps_volume": "Potential event storage optimization opportunity (event coalescing)"}
 
 
-def _topic(f: dict[str, Any]) -> str:
+def _topic(f: dict[str, Any], store_present: bool = False) -> str:
+    if store_present and f["code"] == "LOGSOURCE_COALESCING_DISABLED":
+        return "store"          # high /store + high event volume + coalescing disabled = ONE correlated storage assessment
     for key, pred in _TOPICS:
         if pred(f):
             return key
@@ -37,7 +39,8 @@ def _ev_lines(f: dict[str, Any], limit: int = 5) -> list[str]:
     if isinstance(ev, list):
         for e in ev:
             if isinstance(e, dict) and "name" in e and "eps" in e:
-                out.append(f"{e['name']}: EPS {e['eps']:g}, Coalescing {e.get('coalescing', 'n/a')}")
+                sp = f", /store {e['store_pct']:g}%" if e.get("store_pct") is not None else ""
+                out.append(f"{e['name']}: {e['eps']:g} average EPS, coalescing {str(e.get('coalescing', 'n/a')).lower()}{sp}")
             elif isinstance(e, str):
                 out.append(e)
     return out[:limit]
@@ -46,14 +49,14 @@ def _ev_lines(f: dict[str, Any], limit: int = 5) -> list[str]:
 def critical_findings(findings: list[dict[str, Any]], limit: int | None = None) -> list[dict[str, Any]]:
     """Critical + High findings, de-duplicated and ranked.  Each item: finding, evidence, impact, recommendation, modules, severity, count."""
     groups: dict[str, dict[str, Any]] = {}
-    for f in findings:
-        if f.get("status") in ("dismissed", "resolved") or f["severity"] not in ("critical", "high"):
-            continue
-        g = groups.setdefault(_topic(f), {"items": []})
+    live = [f for f in findings if f.get("status") not in ("dismissed", "resolved") and f["severity"] in ("critical", "high")]
+    store_present = any(_topic(f) == "store" for f in live)
+    for f in live:
+        g = groups.setdefault(_topic(f, store_present), {"items": []})
         g["items"].append(f)
     out = []
     for key, g in groups.items():
-        items = sorted(g["items"], key=lambda f: (SEV_RANK[f["severity"]], f.get("priority", "P9")))
+        items = sorted(g["items"], key=lambda f: (SEV_RANK[f["severity"]], f["code"] == "LOGSOURCE_COALESCING_DISABLED", f.get("priority", "P9")))   # a correlated storage item leads with the capacity finding
         lead = items[0]
         topic = key.split("|")[0]
         merged = len(items) > 1
@@ -62,8 +65,10 @@ def critical_findings(findings: list[dict[str, Any]], limit: int | None = None) 
         out.append({
             "key": key, "severity": lead["severity"], "indicator": INDICATOR[lead["severity"]], "priority": lead.get("priority"),
             "title": _TOPIC_TITLE.get(topic, lead["title"]) if merged or topic in _TOPIC_TITLE else lead["title"], "code": lead["code"],
+            "case_codes": sorted({f["code"] for f in items}),
             "finding": lead["observation"][:400], "evidence": evidence, "impact": lead["impact"], "business_impact": lead.get("business_impact", ""),
             "recommendation": (lead["recommendation"] or [""])[0] if isinstance(lead["recommendation"], list) else str(lead["recommendation"]),
+            "supporting": [f["observation"][:300] for f in items[1:]] if merged else [],
             "modules": modules, "count": len(items), "finding_ids": [f["id"] for f in items if "id" in f],
         })
     out.sort(key=lambda c: (SEV_RANK[c["severity"]], c.get("priority") or "P9", -c["count"], c["title"]))
@@ -72,10 +77,10 @@ def critical_findings(findings: list[dict[str, Any]], limit: int | None = None) 
     return out[:limit] if limit else out
 
 
-def executive_lines(crit: list[dict[str, Any]], limit: int = 10) -> list[str]:
+def executive_lines(crit: list[dict[str, Any]], limit: int | None = None) -> list[str]:
     """One plain-English line per critical / high finding for the Executive Summary ('Critical Findings Requiring Attention')."""
     return [f"{c['indicator']}: {c['title']} - {c['finding'][:200].rstrip('. ')}." for c in crit[:limit]]
 
 
-def remediation_actions(crit: list[dict[str, Any]], limit: int = 10) -> list[dict[str, str]]:
+def remediation_actions(crit: list[dict[str, Any]], limit: int | None = None) -> list[dict[str, str]]:
     return [{"rank": str(c["rank"]), "severity": c["indicator"], "action": c["recommendation"], "title": c["title"], "modules": ", ".join(c["modules"])} for c in crit[:limit]]

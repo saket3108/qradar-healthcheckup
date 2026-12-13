@@ -300,3 +300,20 @@ def db_pie(labels: list[str], values: list[float], size=(5.2, 3.4)) -> bytes:
     ax.legend([f"{l} ({v / sum(values) * 100:.0f}%)" for l, v in zip(labels, values)], loc="center left", bbox_to_anchor=(1.0, 0.5), fontsize=7.5, frameon=False)
     ax.axis("equal")
     return _png(fig)
+
+
+COALESCING_COLORS = {"Enabled": "#24a148", "Disabled": "#ff832b", "Not Available": "#a8a8a8"}
+
+
+def coalescing_status_donut(enabled: int, disabled: int, not_available: int, size=(3.4, 3.2)) -> bytes:
+    """Coalescing status of all log sources: enabled / disabled / not available."""
+    parts = [(k, v) for k, v in (("Enabled", enabled), ("Disabled", disabled), ("Not Available", not_available)) if v]
+    fig, ax = plt.subplots(figsize=size)
+    if not parts:
+        ax.text(0.5, 0.5, "No data", ha="center", va="center", color=GREY)
+        ax.axis("off")
+        return _png(fig)
+    ax.pie([v for _, v in parts], colors=[COALESCING_COLORS[k] for k, _ in parts], startangle=90, counterclock=False, wedgeprops={"width": 0.38, "edgecolor": "white"},
+           labels=[f"{k} ({v})" for k, v in parts], textprops={"fontsize": 8, "color": NAVY})
+    ax.text(0, 0, str(enabled + disabled + not_available), ha="center", va="center", fontsize=18, fontweight="bold", color=NAVY)
+    return _png(fig)

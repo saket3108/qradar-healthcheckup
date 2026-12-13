@@ -32,10 +32,10 @@ def test_parser_flag_values(raw, expected):
 
 
 @pytest.mark.parametrize("eps,enabled,risk,sev", [
-    (125, True, "Healthy", "healthy"),                 # case 1: enabled is healthy at any EPS
-    (2, False, "Informational", "low"),                # case 2: EPS < 5
-    (5, False, "Warning", "medium"), (50, False, "Warning", "medium"),      # case 3: 5-50 inclusive
-    (50.1, False, "High Risk", "high"), (250, False, "High Risk", "high"),  # case 4: > 50
+    (125, True, "Healthy", "healthy"),                 # case A: enabled is healthy at any EPS
+    (2, False, "Informational", "info"),               # case B: low volume
+    (5, False, "Medium", "medium"), (50, False, "Medium", "medium"),        # case C: moderate volume (5-50 inclusive), no storage evidence
+    (50.1, False, "Medium", "medium"), (250, False, "Medium", "medium"),    # high volume WITHOUT storage pressure stays Medium
 ])
 def test_risk_tiers(eps, enabled, risk, sev):
     a = co.assess(src("x", eps, enabled))
@@ -52,12 +52,15 @@ def test_disabled_and_internal_sources_are_not_assessed():
     assert not co.assess(src("x", 500, False, internal=True))["applies"]
 
 
-def test_store_pressure_escalates_severity():
+def test_store_pressure_escalates_only_high_volume_and_critical_needs_independent_evidence():
     assert co.assess(src("x", 80, False), 85.0)["severity"] == "high"
-    assert co.assess(src("x", 80, False), 91.0)["severity"] == "critical"
-    assert co.assess(src("x", 20, False), 85.0)["severity"] == "high"          # medium EPS + pressure
-    assert co.assess(src("x", 20, False), 40.0)["severity"] == "medium"
-    assert co.assess(src("x", 2, False), 95.0)["severity"] == "low"            # very low EPS is never escalated
+    assert co.assess(src("x", 80, False), 91.0)["severity"] == "high"          # 91% alone is not critical
+    assert co.assess(src("x", 80, False), 96.0)["severity"] == "critical"      # at / above the disk-sentry maximum
+    assert co.assess(src("x", 80, False), 85.0, {"use_pct": 85.0, "trend": {"days_to_full": 3.0}})["severity"] == "critical"   # filling within days
+    assert co.assess(src("x", 80, False), 85.0, {"use_pct": 85.0, "trend": {"days_to_full": 60.0}})["severity"] == "high"
+    assert co.assess(src("x", 20, False), 85.0)["severity"] == "medium"        # moderate volume is never escalated by pressure
+    assert co.assess(src("x", 2, False), 99.0)["severity"] == "info"
+    assert co.assess(src("x", 80, False), 40.0)["severity"] == "medium"
 
 
 # ---- aggregate -------------------------------------------------------------------------------------
@@ -70,7 +73,8 @@ def test_counts_and_top_risk():
     c = co.analyse_coalescing(ROWS)
     assert (c["total"], c["enabled"], c["disabled"], c["not_available"]) == (8, 2, 5, 1)
     assert c["high_eps_disabled"] == 3 and c["medium_eps_disabled"] == 1 and c["low_eps_disabled"] == 1
-    assert {t["name"] for t in c["top_risk"]} == {"Firewall01", "Linux01", "Proxy01"} and c["top_risk"][0]["eps"] == 450
+    assert c["top_risk"] == []                                                 # no storage pressure: nothing is High / Critical
+    assert [r["log_source"] for r in c["records"]] == ["Linux01", "Firewall01", "Proxy01", "Mid01"] and c["review_count"] == 4
     assert c["enabled"] + c["disabled"] + c["not_available"] == c["total"]
 
 
@@ -121,24 +125,26 @@ def test_analyse_log_sources_exposes_column_cards_and_inventory():
     assert r["coalescing"]["high_eps_disabled"] == 3
     inv = {s["name"]: s for s in r["sources"]}
     assert inv["Firewall01"]["coalescing_status"] == "Disabled" and inv["Ok01"]["coalescing_status"] == "Enabled" and inv["Mystery"]["coalescing_status"] == "Not Available"
-    assert inv["Firewall01"]["coalescing_risk"] == "High Risk"
+    assert inv["Firewall01"]["coalescing_risk"] == "High"
     assert la.report_view(r, True)["inventory"][0]["coalescing_status"] in ("Enabled", "Disabled", "Not Available")
 
 
 def test_log_source_finding_generated_with_evidence_and_severity():
-    r = la.analyse_log_sources([dict(s) for s in ROWS], store_pct=91.0)
+    r = la.analyse_log_sources([dict(s) for s in ROWS], store_pct=96.0)
     f = [x for x in fnd.build_findings({"logsources": r}) if x["code"] == "LOGSOURCE_COALESCING_DISABLED"]
-    assert len(f) == 1 and f[0]["severity"] == "critical" and f[0]["category"] == "logsources"
+    assert len(f) == 1 and f[0]["severity"] == "critical" and f[0]["category"] == "logsources"          # severe /store pressure is independent evidence
     assert any(e["name"] == "Firewall01" and e["eps"] == 250 for e in f[0]["evidence"])
-    r2 = la.analyse_log_sources([dict(s) for s in ROWS])
-    assert [x for x in fnd.build_findings({"logsources": r2}) if x["code"] == "LOGSOURCE_COALESCING_DISABLED"][0]["severity"] == "high"
+    r1 = la.analyse_log_sources([dict(s) for s in ROWS], store_pct=91.0)
+    assert [x for x in fnd.build_findings({"logsources": r1}) if x["code"] == "LOGSOURCE_COALESCING_DISABLED"][0]["severity"] == "high"
+    r2 = la.analyse_log_sources([dict(s) for s in ROWS])          # no storage evidence: Medium optimisation opportunity, never High
+    assert [x for x in fnd.build_findings({"logsources": r2}) if x["code"] == "LOGSOURCE_COALESCING_DISABLED"][0]["severity"] == "medium"
     ok = la.analyse_log_sources([src("a", 100, True)])
     assert not [x for x in fnd.build_findings({"logsources": ok}) if x["code"] == "LOGSOURCE_COALESCING_DISABLED"]
     assert kb.BY_CODE["LOGSOURCE_COALESCING_DISABLED"].recommendation
 
 
 def test_executive_summary_mentions_coalescing_and_lists_critical_findings():
-    ls = la.analyse_log_sources([dict(s) for s in ROWS], store_pct=91.0)
+    ls = la.analyse_log_sources([dict(s) for s in ROWS], store_pct=96.0)
     a = {"logsources": ls}
     fs = fnd.build_findings(a)
     s = fnd.executive_summary(a, {"score": 70, "risk_level": "Medium", "grade": "C", "maturity_level": "x",
@@ -190,7 +196,7 @@ def test_clip_never_cuts_mid_word():
 
 @pytest.fixture(scope="module")
 def model():
-    ls = la.analyse_log_sources([dict(s) for s in ROWS], store_pct=91.0)
+    ls = la.analyse_log_sources([dict(s) for s in ROWS], store_pct=96.0)
     fs = fnd.build_findings({"logsources": ls})
     for i, f in enumerate(fs):
         f["id"] = f"f{i}"
@@ -198,10 +204,10 @@ def model():
            dict(fnd.make_finding("LIC_EXPIRING", source="licensing", severity="high", observation="Licence expires in 10 days.", category="licensing"), id="l1")]
     c = crit.critical_findings(fs)
     m = _model({})
-    m.update(logsources={k: v for k, v in ls.items() if k != "sources"}, logsource_report=la.report_view(ls, True), findings=fs, critical_findings=c,
+    m.update(logsources={k: v for k, v in ls.items() if k != "sources"}, logsource_report=la.report_view(ls, True), coalescing=ls["coalescing"], findings=fs, critical_findings=c,
              critical_lines=crit.executive_lines(c), remediation_actions=crit.remediation_actions(c),
              summary={"headline": "Overall health 70/100", "paragraphs": ["p"], "highlights": ["h"], "critical_findings": crit.executive_lines(c)})
-    m["config"]["sections"] = ["cover", "executive_summary", "logsources"]
+    m["config"]["sections"] = ["cover", "executive_summary", "logsources", "coalescing"]
     m["config"]["full_log_source_inventory"] = True
     return m
 
@@ -215,8 +221,8 @@ def test_pdf_critical_summary_first_and_coalescing_section(model):
     t = _pdf_text(model)
     first = t.index("Critical Findings Summary", t.index("Contents") + 10)
     assert first < t.index("Executive Summary", first) < t.index("Log Source Analysis", first)
-    for n in ("Critical Findings Requiring Attention", "Event Coalescing Assessment", "High Volume Sources Without Coalescing", "Coalescing Disabled", "Not Available", "Recommendation", "Firewall01", "Linux01",
-              "Evidence:", "Impact:", "Recommendation:", "License", "Storage Optimization Score"):
+    for n in ("Critical Findings Requiring Attention", "Event Coalescing Assessment", "Detailed Analysis of High and Critical Findings", "Coalescing enabled", "Findings (", "Recommendation", "Firewall01", "Linux01",
+              "Evidence:", "Impact:", "Recommendation:", "License", "Storage Optimization Score", "Event repetition data not available"):
         assert n in t, n
     assert t.count("Store (/store) utilisation") >= 1
 
@@ -229,8 +235,8 @@ def test_pdf_shows_critical_findings_even_when_section_not_selected(model):
 def test_docx_contains_critical_summary_remediation_and_coalescing(model):
     z = zipfile.ZipFile(io.BytesIO(docx_report.build_docx(model)))
     t = re.sub(r"<[^>]+>", " ", z.read("word/document.xml").decode()).replace("&amp;", "&")
-    for n in ("Critical Findings Summary", "Priority Remediation Actions", "Critical Findings Requiring Attention", "Event Coalescing Assessment",
-              "High Volume Sources Without Coalescing", "Firewall01", "Coalescing"):
+    for n in ("Critical Findings Summary", "Priority Remediation Actions", "Critical Findings Requiring Attention",
+              "Event Coalescing Health Assessment", "Potential Impact", "Firewall01", "Coalescing"):
         assert n in t, n
     assert t.index("Critical Findings Summary") < t.index("Executive Summary")
 
@@ -239,8 +245,9 @@ def test_pptx_has_critical_findings_slide_after_cover_and_coalescing_slide(model
     z = zipfile.ZipFile(io.BytesIO(pptx_report.build_pptx(model)))
     names = sorted((n for n in z.namelist() if re.match(r"ppt/slides/slide\d+\.xml$", n)), key=lambda n: int(re.findall(r"\d+", n)[0]))
     text = [re.sub(r"<[^>]+>", " ", z.read(n).decode()) for n in names]
-    assert "Critical Findings" in text[1] and "2 critical and 1 high-risk" in text[1] and "License" in text[1] and "event coalescing" in text[1]
-    assert any("Event Coalescing Assessment" in t and "Firewall01" in t for t in text)
+    assert "Critical Findings" in text[1] and "1 critical and 1 high-risk" in text[1] and "License" in text[1] and "Store (/store) utilisation" in text[1]
+    assert "Log Sources, Performance" in text[1]           # coalescing evidence is merged into the one correlated storage finding
+    assert any("Event Coalescing &amp; Storage Optimization" in t and "Firewall01" in t for t in text)
     assert next(i for i, t in enumerate(text) if "Executive Summary" in t) > 1
 
 

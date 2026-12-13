@@ -152,18 +152,22 @@ def build_findings(a: dict[str, Any]) -> list[dict[str, Any]]:
                                     observation=f"{g['title']} ({g['pct']:.1f}% of {total} log sources). Recommended action: {g['action']}.",
                                     evidence=g["sources"][:15], root_cause=""))
         co = ls.get("coalescing") or {}
-        if co.get("high_eps_disabled") or (co.get("storage_pressure") and co.get("disabled_active")):
-            top = co.get("top_risk") or []
-            sev = "critical" if any(t["severity"] == "critical" for t in top) else "high"
-            obs = (f"{co['high_eps_disabled']} high-volume log source(s) (> {co['high_eps_threshold']:g} EPS) are operating with event coalescing disabled "
-                   f"({co['disabled_active']} of {co['assessed']} assessed sources have it disabled).")
+        review = [r for r in co.get("records") or [] if r["severity"] in ("critical", "high", "medium")]
+        if review:                                       # evidence-based: disabled alone with low volume is informational and raises no finding
+            sev = next(x for x in ("critical", "high", "medium") if any(r["severity"] == x for r in review))
+            n_hi = co.get("high_eps_disabled", 0)
+            obs = (f"{len(review)} log source(s) with event coalescing disabled warrant review ({n_hi} above {co['high_eps_threshold']:g} EPS; "
+                   f"{co['disabled_active']} of {co['assessed']} assessed sources have the setting disabled).")
             if co.get("storage_correlation"):
                 obs += " " + co["storage_correlation"]
             elif co.get("retention_correlation"):
                 obs += " " + co["retention_correlation"]
+            obs += " " + co["repetition_data"]
             out.append(make_finding("LOGSOURCE_COALESCING_DISABLED", source="logsource", source_ref="coalescing", severity=sev, category="logsources",
-                                    observation=obs, evidence=[{"name": t["name"], "eps": t["eps"], "coalescing": t["coalescing_status"], "risk": t["risk"]} for t in top[:15]],
-                                    root_cause="Coalescing Events is cleared for these log sources (sensordevice.coalesce_events = false)."))
+                                    observation=obs, evidence=[{"name": r["log_source"], "eps": r["average_eps"], "coalescing": r["coalescing"], "risk": r["severity_label"],
+                                                                "store_pct": r["storage_utilization"], "case": r["case"]} for r in review[:15]],
+                                    root_cause="Coalescing Events is cleared for these log sources (sensordevice.coalesce_events = false). This is a configuration observation; "
+                                               "the collected data does not show whether it contributes to storage consumption."))
         up = (ls.get("unknown_protocols") or {}).get("count", 0)
         if up:
             out.append(make_finding("LOGSOURCE_PROTOCOL_UNKNOWN", source="logsource", source_ref="protocol", severity="low", category="logsources",

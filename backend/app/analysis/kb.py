@@ -209,17 +209,19 @@ ENTRIES: list[KBEntry] = [
        recommendation=["Filter or route low-value events before they reach the Event Processor.", "Enable event coalescing where the source repeats identical events.",
                        "Review the DSM and device logging level of the highest-volume sources."],
        best_practice="Review the top 10 EPS contributors quarterly."),
-    _e(code="LOGSOURCE_COALESCING_DISABLED", category="logsources", domain="EPS", priority="P2", severity="high",
-       title="High-volume log sources without event coalescing",
+    _e(code="LOGSOURCE_COALESCING_DISABLED", category="logsources", domain="EPS", priority="P3", severity="medium",
+       title="Potential event storage optimization opportunity (event coalescing disabled)",
        description="Event coalescing (the 'Coalescing Events' log source setting) bundles identical events that occur within a short interval into a single event with an "
-                   "increased event count. It is disabled on one or more log sources that produce a high event rate.",
-       impact="Increased event volume, Ariel storage consumption and retention utilisation; redundant events also add load to searches and rules.",
-       business_impact="Faster /store growth and shorter effective retention, with higher storage cost and slower searches.",
-       risk="Medium/High, rising with /store utilisation.",
-       recommendation=["Review business requirements for each high-volume log source and evaluate enabling event coalescing "
-                       "(Admin > Data Sources > Log Sources > Edit > Coalescing Events) to reduce redundant events and optimize storage utilization.",
+                   "increased event count. It is disabled on one or more log sources with a moderate or high event rate. This is a configuration observation; the collected "
+                   "data contains no event repetition statistics, so the effect on storage is not measured.",
+       impact="Conditional: if these sources generate eligible repeated events, storing individual event records may increase Ariel storage consumption and retention utilisation.",
+       business_impact="Possible additional storage consumption. Coalescing can lose raw payload detail, so it must be balanced against investigation and compliance needs.",
+       risk="Medium; rises when /store utilisation is high.",
+       recommendation=["Review the repeated events of each source, validate whether individual event preservation is required, review the current Ariel storage consumption, "
+                       "and evaluate enabling event coalescing (Admin > Data Sources > Log Sources > Edit > Coalescing Events) if it is operationally appropriate.",
+                       "Monitor /store growth after any approved change.",
                        "Review the Coalescing Events default in Admin > System Settings: new and auto-discovered log sources inherit it.",
-                       "Keep coalescing disabled only where each individual event is required, for example for forensic or compliance use cases."],
+                       "If a source is kept for audit or compliance, confirm the requirement first; if individual event preservation is mandatory, keep coalescing disabled and review storage capacity planning."],
        best_practice="Review event coalescing for the top EPS contributors together with the retention and storage plan."),
     _e(code="LOGSOURCE_PROTOCOL_UNKNOWN", category="logsources", domain="DSM", priority="P4", severity="low",
        title="Log source protocol could not be determined",

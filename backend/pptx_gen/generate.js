@@ -192,16 +192,33 @@ if (sec("logsources")) {
   table(s, ["Top problematic source", "Protocol", "Issue", "Last event", "Recommendation"], (l.critical_rows || []).slice(0, 8),
     { x: 5.4, y: 2.55, w: 7.5, fontSize: 8, colW: [1.7, 1.0, 1.9, 0.9, 2.0] });
   commentBox(s, cm("logsources"));
-  const c = l.coalescing;
-  if (c && c.has_data) {
-    const s2 = slide("Event Coalescing Assessment");
-    kpi(s2, 0.4, 1.2, 2.4, "Total log sources", c.total); kpi(s2, 2.95, 1.2, 2.4, "Coalescing enabled", c.enabled, "24A148");
-    kpi(s2, 5.5, 1.2, 2.4, "Coalescing disabled", c.disabled, "FF832B"); kpi(s2, 8.05, 1.2, 2.4, "Not available", c.not_available, "6F7782");
-    kpi(s2, 10.6, 1.2, 2.3, "High EPS, no coalescing", c.high_eps_disabled, "DA1E28");
-    s2.addText((c.narrative || []).map((t) => ({ text: t, options: { bullet: true, breakLine: true } })), { x: 0.4, y: 2.5, w: 5.6, h: 3.6, fontSize: 11, color: "1F2328", valign: "top", fit: "shrink" });
-    if ((c.top_rows || []).length) table(s2, ["Log source", "EPS", "Coalescing", "Risk", "Recommendation"], c.top_rows, { x: 6.2, y: 2.55, w: 6.7, fontSize: 8, colW: [1.7, 0.7, 0.9, 0.8, 2.6] });
-    else s2.addText("No high-volume log sources without event coalescing.", { x: 6.2, y: 2.6, w: 6.7, h: 0.5, fontSize: 12, color: GREY });
-    if (c.score_text) s2.addText(c.score_text, { x: 0.4, y: 6.3, w: 12.5, h: 0.3, fontSize: 10, color: GREY });
+}
+
+/* 6b Event Coalescing & Storage Optimization */
+if (sec("coalescing") && model.coalescing && model.coalescing.has_data) {
+  const c = model.coalescing;
+  const s = slide("Event Coalescing & Storage Optimization");
+  c.kpis.forEach(([label, value], i) => kpi(s, 0.4 + i * 2.52, 1.1, 2.4, label, value, i === 3 && value > 0 ? "FF832B" : i === 4 && value > 0 ? "DA1E28" : NAVY));
+  if (img("co_status")) s.addImage({ data: img("co_status"), x: 0.4, y: 2.45, w: 3.3, h: 2.8, sizing: { type: "contain", w: 3.3, h: 2.8 } });
+  if (img("co_top")) { s.addText("Sources needing review (average EPS)", { x: 3.9, y: 2.4, w: 5.2, h: 0.3, fontSize: 11, bold: true, color: NAVY });
+    s.addImage({ data: img("co_top"), x: 3.9, y: 2.7, w: 5.2, h: 2.55, sizing: { type: "contain", w: 5.2, h: 2.55 } }); }
+  else s.addText("No log source with coalescing disabled needs review.", { x: 3.9, y: 2.7, w: 5.2, h: 0.6, fontSize: 12, color: GREY });
+  s.addText("Top findings", { x: 9.3, y: 2.4, w: 3.6, h: 0.3, fontSize: 11, bold: true, color: NAVY });
+  if (c.top.length) table(s, ["Log source", "EPS", "Risk"], c.top.map((r) => [r[0].slice(0, 26), r[2], r[3]]), { x: 9.3, y: 2.75, w: 3.6, fontSize: 8, colW: [2.0, 0.6, 1.0], rowH: 0.3 });
+  if (c.total_review > c.top.length) s.addText(`+ ${c.total_review - c.top.length} more - see the next slides and the report`, { x: 9.3, y: 4.95, w: 3.6, h: 0.3, fontSize: 8, color: GREY });
+  const recs = (c.recommendations || []).slice(0, 3);
+  if (recs.length) { s.addText("Key recommendations", { x: 0.4, y: 5.3, w: 12.5, h: 0.28, fontSize: 11, bold: true, color: NAVY });
+    s.addText(recs.map((t) => ({ text: t.length > 230 ? t.slice(0, t.lastIndexOf(" ", 227)) + "..." : t, options: { bullet: true, breakLine: true, paraSpaceAfter: 2 } })), { x: 0.4, y: 5.58, w: 12.5, h: 1.15, fontSize: 9, color: "1F2328", valign: "top", fit: "shrink" }); }
+  else if (c.narrative.length) s.addText(c.narrative[0], { x: 0.4, y: 5.4, w: 12.5, h: 0.9, fontSize: 10, color: "1F2328", valign: "top", fit: "shrink" });
+  s.addText(c.evidence, { x: 0.4, y: 6.8, w: 11.8, h: 0.25, fontSize: 7, color: GREY, italic: true, fit: "shrink" });
+  commentBox(s, cm("coalescing"), 6.1);
+  /* every High / Critical finding gets its own row, 5 per slide: never silently omitted */
+  const D = c.details || [], PER = 5, pages = Math.ceil(D.length / PER);
+  for (let pg = 0; pg < pages; pg++) {
+    const d = slide(pages > 1 ? `Event Coalescing - High-Risk Sources (${pg + 1} of ${pages})` : "Event Coalescing - High-Risk Sources");
+    d.addText(`${D.length} high or critical event coalescing finding(s). Impact is conditional: the collected data holds no event repetition statistics.`, { x: 0.4, y: 1.05, w: 12.5, h: 0.4, fontSize: 12, bold: true, color: BLUE });
+    table(d, ["Log source", "EPS", "Storage", "Risk", "Observation", "Recommendation"], D.slice(pg * PER, (pg + 1) * PER),
+      { x: 0.4, y: 1.55, w: 12.5, fontSize: 9, colW: [2.1, 1.1, 1.2, 0.9, 3.6, 3.6] });
   }
 }
 

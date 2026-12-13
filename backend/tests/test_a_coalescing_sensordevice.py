@@ -149,25 +149,27 @@ def src(name, eps, flag, **kw):
 
 def test_enabled_makes_no_savings_claim():
     a = co.assess(src("a", 500, True))
-    assert a["message"] == "Coalescing is enabled for this log source." and a["severity"] == "healthy"
+    assert a["message"] == "No configuration concern identified solely from the coalescing setting." and a["severity"] == "healthy"
     assert "saving" not in a["message"].lower() and "optimized" not in a["message"].lower()
 
 
-def test_disabled_recommendation_follows_ibm_guidance_and_is_not_critical():
-    for eps in (0.5, 10):
-        a = co.assess(src("a", eps, False))
-        assert a["coalescing_status"] == "Disabled" and a["severity"] in ("low", "medium")
-        assert "Event coalescing is disabled for this log source." in a["message"]
-        assert "individual event granularity is not required" in a["message"] and "consider enabling event coalescing" in a["message"]
+def test_disabled_recommendation_is_conditional_and_never_critical():
+    low = co.assess(src("a", 0.5, False))
+    assert low["coalescing_status"] == "Disabled" and low["severity"] == "info" and low["case"] == "B"
+    assert "Review whether individual event records are needed" in low["message"] and "limited" in low["message"]
+    mod = co.assess(src("a", 10, False))
+    assert mod["severity"] == "medium" and mod["case"] == "C"
+    assert "If the source generates eligible repeated events" in mod["message"] and "may increase Ariel storage" in mod["message"]
 
 
-def test_high_eps_without_coalescing_is_high_not_critical_unless_store_is_full():
+def test_high_eps_without_coalescing_is_medium_unless_store_is_under_pressure():
     a = co.assess(src("Firewall01", 250, False))
-    assert a["severity"] == "high" and "High-volume log source operating without event coalescing" in a["message"]
-    assert "Repeated eligible events may increase storage requirements" in a["message"]
+    assert a["severity"] == "medium" and "high-volume log source" in a["message"]
     assert "licens" not in a["message"].lower() and "EPS consumption" not in a["message"]        # no licensing claim
-    assert co.assess(src("Firewall01", 250, False), 60.0)["severity"] == "high"
-    assert co.assess(src("Firewall01", 250, False), 92.0)["severity"] == "critical"
+    assert co.assess(src("Firewall01", 250, False), 60.0)["severity"] == "medium"
+    d = co.assess(src("Firewall01", 250, False), 92.0)
+    assert d["severity"] == "high" and d["case"] == "D" and "Potential event storage optimization opportunity" in d["message"]
+    assert co.assess(src("Firewall01", 250, False), 96.0)["severity"] == "critical"            # only at the severe /store threshold
 
 
 def test_storage_correlation_wording_and_no_causal_claim():
@@ -181,7 +183,7 @@ def test_storage_correlation_wording_and_no_causal_claim():
 def test_disabled_alone_never_raises_a_finding():
     from app.analysis import findings as fnd
     from tests.test_coalescing import src as full_src
-    res = la.analyse_log_sources([full_src("a", 10, False), full_src("b", 2, False)])
+    res = la.analyse_log_sources([full_src("a", 3, False), full_src("b", 2, False)])
     assert not [f for f in fnd.build_findings({"logsources": res}) if f["code"] == "LOGSOURCE_COALESCING_DISABLED"]
 
 
@@ -193,16 +195,16 @@ def model():
     from app.analysis import findings as fnd
     from tests.test_coalescing import src as full_src
     rows = [full_src("Firewall01", 250, False), full_src("Proxy01", 20, False), full_src("Ok01", 90, True), full_src("NoData", 5, None)]
-    ls = la.analyse_log_sources([dict(r) for r in rows], store_pct=92.0)
+    ls = la.analyse_log_sources([dict(r) for r in rows], store_pct=96.0)
     fs = fnd.build_findings({"logsources": ls})
     for i, f in enumerate(fs):
         f["id"] = f"f{i}"
     c = crit.critical_findings(fs)
     m = _model({})
-    m.update(logsources={k: v for k, v in ls.items() if k != "sources"}, logsource_report=la.report_view(ls, True), findings=fs, critical_findings=c,
+    m.update(logsources={k: v for k, v in ls.items() if k != "sources"}, logsource_report=la.report_view(ls, True), coalescing=ls["coalescing"], findings=fs, critical_findings=c,
              critical_lines=crit.executive_lines(c), remediation_actions=crit.remediation_actions(c),
              summary={"headline": "h", "paragraphs": ["p"], "highlights": ["x"], "critical_findings": crit.executive_lines(c)})
-    m["config"]["sections"] = ["cover", "logsources"]
+    m["config"]["sections"] = ["cover", "logsources", "coalescing"]
     m["config"]["full_log_source_inventory"] = True
     return m
 
@@ -220,7 +222,7 @@ def test_report_summary_rows_use_the_new_counters(model):
 def test_pdf_shows_status_recommendation_and_not_available(model):
     fitz = pytest.importorskip("pymupdf")
     t = " ".join(" ".join(p.get_text().split()) for p in fitz.open(stream=pdf.build_pdf(model), filetype="pdf"))
-    for n in ("Event Coalescing Assessment", "Not Available", "Firewall01", "Disabled", "Recommendation", "High-volume log source operating without event coalescing"):
+    for n in ("Event Coalescing Assessment", "Firewall01", "Disabled", "Recommendation", "Event repetition data not available"):
         assert n in t, n
     assert "Coalescing Unknown" not in t
 
@@ -228,15 +230,15 @@ def test_pdf_shows_status_recommendation_and_not_available(model):
 def test_docx_shows_status_and_recommendation(model):
     z = zipfile.ZipFile(io.BytesIO(docx_report.build_docx(model)))
     t = re.sub(r"<[^>]+>", " ", z.read("word/document.xml").decode())
-    for n in ("Event Coalescing Assessment", "Not Available", "Firewall01", "Disabled", "Recommendation"):
+    for n in ("Event Coalescing Health Assessment", "Firewall01", "Disabled", "Recommendation"):
         assert n in t, n
 
 
 def test_pptx_shows_status_and_recommendation(model):
     z = zipfile.ZipFile(io.BytesIO(pptx_report.build_pptx(model)))
     text = [re.sub(r"<[^>]+>", " ", z.read(n).decode()) for n in z.namelist() if re.match(r"ppt/slides/slide\d+\.xml$", n)]
-    s = next(t for t in text if "Event Coalescing Assessment" in t)
-    for n in ("Not available", "Firewall01", "Disabled", "Recommendation"):
+    s = next(t for t in text if "Event Coalescing &amp; Storage Optimization" in t)
+    for n in ("Firewall01", "Coalescing disabled", "recommendations"):
         assert n in s, n
 
 

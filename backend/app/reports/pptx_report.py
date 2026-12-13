@@ -60,6 +60,12 @@ def build_payload(model: dict[str, Any]) -> dict[str, Any]:
     if wc.get("versions"):
         images["wc_versions"] = _b64(charts.bar([v["version"] for v in wc["versions"]][:10], [v["count"] for v in wc["versions"]][:10], "Agent versions",
                                                 color=charts.TEAL, horizontal=False, size=(6.2, 3.4)))
+    co = coalescing_report.of(model)
+    if coalescing_report.has_data(co):
+        images["co_status"] = _b64(charts.coalescing_status_donut(co["enabled"], co["disabled"], co["not_available"], size=(3.4, 3.0)))
+        lbl, vals, cols = coalescing_report.chart_data(co, 7)
+        if lbl:
+            images["co_top"] = _b64(charts.hbar(lbl, vals, cols, " EPS", size=(6.2, 3.0), fmt="{:,.0f}"))
     rs = model.get("referencesets") or {}
     if refset_report.has_data(rs):
         lbl, vals, risks = refset_report.chart_data(rs, 5)
@@ -119,10 +125,9 @@ def build_payload(model: dict[str, Any]) -> dict[str, Any]:
         "logsources": {**{k: ls.get(k) for k in ("total", "enabled", "disabled", "error", "silent_count", "total_eps", "top_eps", "healthy", "warning", "critical")},
                        "health_score": (ls.get("health_score") or {}).get("score"), "health_label": (ls.get("health_score") or {}).get("label"),
                        "critical_rows": [[i["name"], i["protocol"], i["issue"][:70], i["last_event"], i["recommendation"][:90]] for i in (model.get("logsource_report") or {}).get("top_problematic", [])[:8]],
-                       "recommendations": (model.get("logsource_report") or {}).get("recommendations", [])[:4],
-                       "coalescing": ({"has_data": True, **{k: ls["coalescing"][k] for k in ("total", "enabled", "disabled", "not_available", "high_eps_disabled")},
-                                       "narrative": coalescing_report.narrative(ls["coalescing"])[:5], "top_rows": coalescing_report.top_rows(ls["coalescing"], 8),
-                                       "score_text": coalescing_report.score_text(ls["coalescing"])} if coalescing_report.has_data(ls.get("coalescing")) else {"has_data": False})},
+                       "recommendations": (model.get("logsource_report") or {}).get("recommendations", [])[:4]
+                       },
+        "coalescing": coalescing_report.pptx_payload(co, coalescing_report.options(cfg)) if coalescing_report.has_data(co) else {"has_data": False},
         "wincollect": wc_slim,
         "applications": {k: apps.get(k) for k in ("total", "running", "stopped", "degraded", "error", "high_risk")},
         "app_rows": app_rows.rows(apps.get("items", []), 12), "app_summary": app_rows.summary_lines(apps), "app_assessment": (apps.get("assessment") or [])[:4],

@@ -25,7 +25,7 @@ from app.db.models import (Assessment, AssessmentData, ChatMessage, Comment, Exp
 from app.pipeline import dispatch
 from app.pipeline.runner import init_stages, purge_workdir
 from app.pipeline.stages import STAGE_NAMES
-from app.reports.model import ALL_SECTIONS, SECTION_LABELS, build_report_model, effective_sections, get_data
+from app.reports.model import ALL_SECTIONS, COALESCING_OPTIONS, SECTION_LABELS, build_report_model, effective_sections, get_data
 from app.services import audit
 
 router = APIRouter(prefix="/api", tags=["assessments"])
@@ -527,10 +527,12 @@ def get_report_config(aid: str, user: User = Depends(current_user), db: Session 
     cfg = cfg_row.config if cfg_row else {}
     model = build_report_model(db, a) if a.status in ("completed", "partial") else None
     return {"config": {"customer_name": cfg.get("customer_name") or a.customer_name, "consultant_name": cfg.get("consultant_name") or a.consultant_name,
-                       "title": cfg.get("title") or "QRadar Health Check Assessment", "sections": effective_sections(cfg.get("sections")), "notes": cfg.get("notes") or "",
+                       "title": cfg.get("title") or "QRadar Health Check Assessment", "sections": model["config"]["sections"] if model else effective_sections(cfg.get("sections")), "notes": cfg.get("notes") or "",
                        "classification": cfg.get("classification") or "Confidential", "next_steps": cfg.get("next_steps") or (model["config"]["next_steps"] if model else []),
-                       "comments": cfg.get("comments") or {}, "full_log_source_inventory": bool(cfg.get("full_log_source_inventory"))},
-            "has_logo": bool(cfg_row and cfg_row.logo_path), "available_sections": [{"key": k, "label": SECTION_LABELS[k]} for k in ALL_SECTIONS]}
+                       "comments": cfg.get("comments") or {}, "full_log_source_inventory": bool(cfg.get("full_log_source_inventory")),
+                       **{k: bool(cfg.get(k, True)) for k in COALESCING_OPTIONS}},
+            "has_logo": bool(cfg_row and cfg_row.logo_path), "available_sections": [{"key": k, "label": SECTION_LABELS[k]} for k in ALL_SECTIONS],
+            "protected_sections": model["protected_sections"] if model else {}}
 
 
 @router.put("/assessments/{aid}/report-config")

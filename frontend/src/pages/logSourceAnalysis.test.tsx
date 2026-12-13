@@ -165,4 +165,22 @@ describe("report builder", () => {
     const cb = await screen.findByRole("checkbox", { name: "Include Full Log Source Inventory" });
     expect(cb).toHaveAttribute("aria-checked", "false");
   });
+
+  it("offers the Event Coalescing Assessment section and its three options, all on by default", async () => {
+    mockApi(); renderApp(`/assessments/${AID}/report`);
+    const sec = await screen.findByRole("checkbox", { name: "Event Coalescing Assessment" });
+    expect(sec).toHaveAttribute("aria-checked", "true");
+    for (const n of ["Include Coalescing Summary", "Include High-Risk Sources", "Include Recommendations"])
+      expect(await screen.findByRole("checkbox", { name: n })).toHaveAttribute("aria-checked", "true");
+  });
+
+  it("warns when a section that holds Critical or High findings is switched off, never silently", async () => {
+    mockApi(); renderApp(`/assessments/${AID}/report`);
+    expect(screen.queryByRole("alert", { name: /Excluded sections contain critical or high findings/i })).toBeNull();
+    await userEvent.click(await screen.findByRole("checkbox", { name: "Event Coalescing Assessment" }));
+    const w = await screen.findByRole("alert", { name: /Excluded sections contain critical or high findings/i });
+    expect(w).toHaveTextContent("Event Coalescing Assessment (1)");
+    expect(w).toHaveTextContent("Critical Findings Summary still lists every Critical and High finding");
+    expect(screen.queryByRole("checkbox", { name: "Include High-Risk Sources" })).toBeNull();
+  });
 });

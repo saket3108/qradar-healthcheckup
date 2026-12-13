@@ -200,6 +200,7 @@ def build_pdf(model: dict[str, Any]) -> bytes:
             ev = "<br/>".join(esc(e) for e in b["evidence"]) or "n/a"
             story.append(KeepTogether([Paragraph(f'{b["rank"]}. <font color="{SEV[b["severity"]].hexval().replace("0x", "#")}"><b>[{esc(b["indicator"]).upper()}]</b></font> {esc(b["title"])}', st["H3"]),
                                        Paragraph(f"<b>Finding:</b> {esc(b['finding'])}", st["B"]), Paragraph(f"<b>Evidence:</b><br/>{ev}", st["B"]),
+                                       *([Paragraph("<b>Supporting evidence:</b> " + esc(" ".join(b["supporting"])), st["B"])] if b.get("supporting") else []),
                                        Paragraph(f"<b>Impact:</b> {esc(b['impact'])}", st["B"]), Paragraph(f"<b>Recommendation:</b> {esc(b['recommendation'])}", st["B"])]))
     story.append(PageBreak())
 
@@ -367,20 +368,6 @@ def build_pdf(model: dict[str, Any]) -> bytes:
             if l.get("unknown_protocols", {}).get("count"):
                 story.append(Paragraph(f"{l['unknown_protocols']['count']} log source(s) have a protocol that could not be determined from the collected data.", st["Small"]))
 
-            co = rv.get("coalescing") or {}
-            if coalescing_report.has_data(co):
-                story.append(Paragraph("Event Coalescing Assessment", st["H2"]))
-                story.append(tbl(coalescing_report.summary_rows(co), [30 * mm, 30 * mm, 30 * mm, 24 * mm, 56 * mm], st))
-                story += [Paragraph(esc(t), st["B"]) for t in coalescing_report.narrative(co)]
-                if coalescing_report.score_text(co):
-                    story.append(Paragraph(esc(coalescing_report.score_text(co)), st["Small"]))
-                if co.get("top_risk"):
-                    story += [Paragraph("High Volume Sources Without Coalescing", st["H3"]),
-                              tbl([["Log Source", "EPS", "Coalescing", "Risk", "Recommendation"]] + coalescing_report.top_rows(co), [42 * mm, 18 * mm, 20 * mm, 18 * mm, 72 * mm], st)]
-                if co.get("recommendations"):
-                    story += [Paragraph("Recommendations", st["H3"])] + [Paragraph(esc(r), st["Bullet"], bulletText="\u2022") for r in co["recommendations"]]
-                story.append(Paragraph(f"Source: {esc(co.get('source', ''))}.", st["Small"]))
-
             def findings_table(title: str, items: list[dict], total: int):
                 if not items:
                     return
@@ -409,6 +396,43 @@ def build_pdf(model: dict[str, Any]) -> bytes:
         else:
             story.append(Paragraph("No log source data was present in the collected bundle.", st["B"]))
         section_comment("logsources")
+        story.append(PageBreak())
+
+    co = coalescing_report.of(model)
+    if "coalescing" in secs and coalescing_report.has_data(co):
+        opt = coalescing_report.options(model["config"])
+        story.append(Paragraph("Event Coalescing Assessment", st["H1"]))
+        story.append(Paragraph("Executive Summary", st["H2"]))
+        story.append(tbl(coalescing_report.executive_rows(co), [34 * mm, 34 * mm, 34 * mm, 34 * mm, 34 * mm], st))
+        if opt["coalescing_summary"]:
+            story += [Spacer(1, 4)] + [Paragraph(esc(t), st["B"]) for t in coalescing_report.narrative(co)]
+            if coalescing_report.score_text(co):
+                story.append(Paragraph(esc(coalescing_report.score_text(co)), st["Small"]))
+        story.append(Paragraph(esc(coalescing_report.evidence_note(co)), st["Small"]))
+        rows = coalescing_report.findings_rows(co)
+        recs_ = coalescing_report.records(co)
+        if rows:
+            story.append(Paragraph(f"Findings ({len(rows)})", st["H2"]))
+            story.append(tbl([["Log Source", "Coalescing", "EPS", "Risk"]] + [[r[0], r[1], r[2], sev_pill(x["severity"], st) if x["severity"] in SEV else r[3]] for r, x in zip(rows, recs_)],
+                             [78 * mm, 30 * mm, 24 * mm, 38 * mm], st))
+        else:
+            story.append(Paragraph(esc(coalescing_report.A_TEXT_NONE), st["B"]))
+        blocks = coalescing_report.detail_blocks(co) if opt["coalescing_high_risk"] else []
+        if blocks:
+            for bi, b in enumerate(blocks):
+                col = SEV[b["severity"]].hexval().replace("0x", "#")
+                story.append(KeepTogether(([Paragraph("Detailed Analysis of High and Critical Findings", st["H2"])] if bi == 0 else []) + [
+                    Paragraph(f'{esc(b["name"])} <font color="{col}"><b>[{esc(b["severity_label"]).upper()}]</b></font>', st["H3"]),
+                    Paragraph(f"<b>Coalescing:</b> {esc(b['status'])} &nbsp; <b>EPS:</b> {esc(b['eps'])} &nbsp; <b>Priority:</b> {esc(b['priority'])}", st["B"]),
+                    Paragraph(f"<b>Storage:</b> {esc(b['storage'])}", st["B"]),
+                    Paragraph(f"<b>Observation:</b> {esc(b['observation'])}", st["B"]),
+                    Paragraph(f"<b>Potential impact:</b> {esc(b['impact'])}", st["B"]),
+                    Paragraph("<b>Recommendation:</b>", st["B"])] + [Paragraph(esc(r_), st["Bullet"], bulletText="\u2022") for r_ in b["recommendation"]]))
+        if opt["coalescing_recommendations"] and co.get("recommendations"):
+            story += [Paragraph("Recommendations", st["H2"])] + [Paragraph(esc(r_), st["Bullet"], bulletText="\u2022") for r_ in co["recommendations"]]
+        story.append(Paragraph(f"Source: {esc(co.get('source', ''))}. Thresholds: high volume above {co['high_eps_threshold']:g} EPS, low volume below {co['low_eps_threshold']:g} EPS, "
+                               f"storage pressure at {co['thresholds']['store_pressure_pct']:g}% /store.", st["Small"]))
+        section_comment("coalescing")
         story.append(PageBreak())
 
     if "wincollect" in secs:

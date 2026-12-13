@@ -216,6 +216,8 @@ def build_docx(model: dict[str, Any]) -> bytes:
             doc.add_heading(f"{b['rank']}. [{b['indicator'].upper()}] {b['title']}", 3)
             _p(doc, "Finding: " + b["finding"])
             _p(doc, "Evidence: " + ("; ".join(b["evidence"]) or "n/a"))
+            if b.get("supporting"):
+                _p(doc, "Supporting evidence: " + " ".join(b["supporting"]))
             _p(doc, "Impact: " + b["impact"])
             _p(doc, "Recommendation: " + b["recommendation"])
         doc.add_heading("Priority Remediation Actions", 2)
@@ -347,21 +349,6 @@ def build_docx(model: dict[str, Any]) -> bytes:
             pr = l.get("protocols", [])
             _img(doc, charts.bar([p["name"] for p in pr], [p["count"] for p in pr], "Log sources by protocol"), 14)
             _img(doc, charts.pie([p["name"] for p in pr], [p["eps"] for p in pr], "EPS by protocol"), 10)
-            co = rv.get("coalescing") or {}
-            if coalescing_report.has_data(co):
-                doc.add_heading("Event Coalescing Assessment", 2)
-                _table(doc, coalescing_report.summary_rows(co))
-                for t in coalescing_report.narrative(co):
-                    _p(doc, t)
-                if coalescing_report.score_text(co):
-                    _p(doc, coalescing_report.score_text(co), size=9, color=GREY)
-                if co.get("top_risk"):
-                    doc.add_heading("High Volume Sources Without Coalescing", 3)
-                    _table(doc, [["Log Source", "EPS", "Coalescing", "Risk", "Recommendation"]] + coalescing_report.top_rows(co), [4, 2, 2.2, 2, 7])
-                if co.get("recommendations"):
-                    doc.add_heading("Coalescing recommendations", 3)
-                    _bullets(doc, co["recommendations"])
-                _p(doc, f"Source: {co.get('source', '')}.", size=8, color=GREY)
             for title, key, tot in (("Critical findings", "critical_findings", "critical_total"), ("High findings", "high_findings", "high_total")):
                 items = rv.get(key, [])
                 if items:
@@ -383,6 +370,43 @@ def build_docx(model: dict[str, Any]) -> bytes:
         else:
             _p(doc, "No log source data was present in the collected bundle.")
         sc("logsources")
+        pb()
+    co = coalescing_report.of(model)
+    if "coalescing" in secs and coalescing_report.has_data(co):
+        opt = coalescing_report.options(model["config"])
+        doc.add_heading("Event Coalescing Health Assessment", 1)
+        doc.add_heading("Executive summary", 2)
+        _table(doc, coalescing_report.executive_rows(co))
+        if opt["coalescing_summary"]:
+            for t in coalescing_report.narrative(co):
+                _p(doc, t)
+            if coalescing_report.score_text(co):
+                _p(doc, coalescing_report.score_text(co), size=9, color=GREY)
+        _p(doc, coalescing_report.evidence_note(co), size=9, color=GREY)
+        rows = coalescing_report.findings_rows(co)
+        if rows:
+            doc.add_heading(f"Findings ({len(rows)})", 2)
+            _table(doc, [["Log Source", "Coalescing", "EPS", "Risk"]] + rows, [8, 3, 2.2, 3], sev_col=3,
+                   hex_map={"critical": SEV_HEX["critical"], "high": SEV_HEX["high"], "medium": SEV_HEX["medium"]})
+        else:
+            _p(doc, coalescing_report.A_TEXT_NONE)
+        blocks = coalescing_report.detail_blocks(co) if opt["coalescing_high_risk"] else []
+        if blocks:
+            doc.add_heading("Detailed findings", 2)
+            for b in blocks:
+                doc.add_heading(f"{b['name']} [{b['severity_label'].upper()}]", 3)
+                _p(doc, f"Coalescing: {b['status']}   |   {b['eps']}   |   Priority {b['priority']}", bold=True, size=9)
+                _p(doc, "Storage: " + b["storage"], size=9, color=GREY)
+                _p(doc, "Observation: " + b["observation"])
+                _p(doc, "Potential Impact: " + b["impact"])
+                _p(doc, "Recommendation:", bold=True)
+                _bullets(doc, b["recommendation"])
+        if opt["coalescing_recommendations"] and co.get("recommendations"):
+            doc.add_heading("Recommendations", 2)
+            _bullets(doc, co["recommendations"])
+        _p(doc, f"Source: {co.get('source', '')}. Thresholds: high volume above {co['high_eps_threshold']:g} EPS, low volume below {co['low_eps_threshold']:g} EPS, "
+                f"storage pressure at {co['thresholds']['store_pressure_pct']:g}% /store.", size=8, color=GREY)
+        sc("coalescing")
         pb()
     if "wincollect" in secs:
         w = model["wincollect"]

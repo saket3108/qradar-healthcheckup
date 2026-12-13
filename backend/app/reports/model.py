@@ -12,27 +12,53 @@ from app.analysis.ha_summary import clean_ha_finding, refresh_ha_check
 from app.analysis.storage_reco import plain
 from app.db.models import Assessment, AssessmentData, Comment, Finding, ReportConfig
 
-ALL_SECTIONS = ["cover", "executive_summary", "health_score", "environment", "deployment", "notifications", "offenses", "logsources", "wincollect",
+ALL_SECTIONS = ["cover", "executive_summary", "health_score", "environment", "deployment", "notifications", "offenses", "logsources", "coalescing", "wincollect",
                 "applications", "referencesets", "dbstats", "performance", "sizing", "hosts", "licensing", "recommendations", "next_steps", "appendix"]
 SECTION_LABELS = {
     "cover": "Cover Page", "executive_summary": "Executive Summary", "health_score": "Health Score", "environment": "Environment Overview",
-    "deployment": "Deployment", "notifications": "Notifications", "offenses": "Offense Analysis", "logsources": "Log Sources", "wincollect": "WinCollect",
+    "deployment": "Deployment", "notifications": "Notifications", "offenses": "Offense Analysis", "logsources": "Log Sources", "coalescing": "Event Coalescing Assessment", "wincollect": "WinCollect",
     "applications": "Applications", "referencesets": "Reference Set Assessment", "dbstats": "PSQL Database Health", "performance": "Performance", "sizing": "Infrastructure Assessment", "hosts": "Managed Host Health Assessment",
     "licensing": "Licensing", "recommendations": "Recommendations", "next_steps": "Next Steps", "appendix": "Appendix"}
 
-_ADDED_SECTIONS = {"sizing": "performance", "hosts": "sizing", "offenses": "notifications", "referencesets": "applications", "dbstats": "referencesets"}      # key -> section it follows; added to configs saved before the section existed
+_ADDED_SECTIONS = {"sizing": "performance", "hosts": "sizing", "offenses": "notifications", "referencesets": "applications", "dbstats": "referencesets", "coalescing": "logsources"}      # key -> section it follows; added to configs saved before the section existed
 
 
-def effective_sections(saved: list[str] | None) -> list[str]:
-    """Saved section list, upgraded when it is exactly the full set that pre-dates a newly added section (a custom selection is left untouched)."""
+COALESCING_OPTIONS = ("coalescing_summary", "coalescing_high_risk", "coalescing_recommendations")      # Report Builder options, all on by default
+# finding category -> report section that carries its detail (the Critical Findings roll-up always shows every Critical / High item regardless)
+_SECTION_OF = {"deployment": "deployment", "notifications": "notifications", "logsources": "logsources", "wincollect": "wincollect", "applications": "applications",
+               "performance": "performance", "licensing": "licensing", "infrastructure": "sizing", "referencesets": "referencesets", "hosts": "hosts",
+               "offenses": "offenses", "dbstats": "dbstats"}
+
+
+def effective_sections(saved: list[str] | None, coalescing_relevant: bool = True) -> list[str]:
+    """Saved section list, upgraded when it is exactly the full set that pre-dates a newly added section (a custom selection is left untouched).
+    The Event Coalescing Assessment is on by default only when the assessment holds relevant coalescing findings."""
+    default = [k for k in ALL_SECTIONS if coalescing_relevant or k != "coalescing"]
     if not saved:
-        return list(ALL_SECTIONS)
+        return default
     out = list(saved)
-    missing = {k for k in _ADDED_SECTIONS if k not in out}
-    if missing and set(out) == set(ALL_SECTIONS) - missing:
+    missing = {k for k in _ADDED_SECTIONS if k not in out and (k != "coalescing" or coalescing_relevant)}
+    if missing and set(out) == (set(ALL_SECTIONS) - {k for k in _ADDED_SECTIONS if k not in out}):
         for key, after in _ADDED_SECTIONS.items():          # insertion order: a section may follow another added section
             if key in missing:
                 out.insert(out.index(after) + 1, key)
+    return out
+
+
+def coalescing_relevant(ls: dict[str, Any] | None) -> bool:
+    """True when the log source analysis holds a coalescing finding that needs review (Medium or above)."""
+    return any(r.get("severity") in ("critical", "high", "medium") for r in ((ls or {}).get("coalescing") or {}).get("records") or [])
+
+
+def protected_sections(findings: list[dict[str, Any]]) -> dict[str, int]:
+    """Section key -> number of open Critical / High findings it carries.  Excluding such a section from the report shows a warning in the Report Builder."""
+    out: dict[str, int] = {}
+    for f in findings:
+        if f.get("status") in ("dismissed", "resolved") or f["severity"] not in ("critical", "high"):
+            continue
+        key = "coalescing" if f["code"] == "LOGSOURCE_COALESCING_DISABLED" else _SECTION_OF.get(f["category"])
+        if key:
+            out[key] = out.get(key, 0) + 1
     return out
 
 
@@ -125,7 +151,8 @@ def build_report_model(db: Session, a: Assessment, include_all_findings: bool = 
         "assessment": {"id": a.id, "name": a.name, "customer": cfg.get("customer_name") or a.customer_name or "Customer",
                        "consultant": cfg.get("consultant_name") or a.consultant_name or "", "source_filename": a.source_filename,
                        "generated": datetime.now(timezone.utc).strftime("%d %B %Y"), "version": a.qradar_version},
-        "config": {"title": cfg.get("title") or "QRadar Health Check Assessment", "sections": effective_sections(cfg.get("sections")),
+        "config": {"title": cfg.get("title") or "QRadar Health Check Assessment", "sections": effective_sections(cfg.get("sections"), coalescing_relevant(ls_data)),
+                   **{k: bool(cfg.get(k, True)) for k in COALESCING_OPTIONS},
                    "notes": cfg.get("notes") or "", "classification": cfg.get("classification") or "Confidential",
                    "next_steps": cfg.get("next_steps") or default_next_steps(findings), "logo_path": cfg_row.logo_path if cfg_row else None,
                    "full_log_source_inventory": bool(cfg.get("full_log_source_inventory"))},
@@ -139,6 +166,7 @@ def build_report_model(db: Session, a: Assessment, include_all_findings: bool = 
         "hosts": get_data(db, a.id, "a_hosts") or {},
         "licensing": get_data(db, a.id, "a_licensing") or {},
         "autoupdate": get_data(db, a.id, "a_autoupdate") or {}, "findings": findings, "top_recommendations": top,
+        "coalescing": ls_report.get("coalescing") or {}, "protected_sections": protected_sections(findings),
         "critical_findings": critical, "critical_lines": crit_an.executive_lines(critical), "remediation_actions": crit_an.remediation_actions(critical),
         "manifest": {k: v for k, v in (get_data(db, a.id, "manifest") or {}).items() if k != "entries"},
         "kb": {c: kb.BY_CODE[c].title for c in {f["code"] for f in findings}},

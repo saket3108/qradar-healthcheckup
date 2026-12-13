@@ -455,15 +455,17 @@ def stage_findings(ctx: Ctx) -> str:
         log.info("deployment: excluded host=%s reason=%s", x["hostname"] or x["id"], x["reason"])
     checks = dep_an.validate_deployment(dep, topo, mh_rows, misc)
 
-    store_pcts = [s["use_pct"] for s in (sizing_an._store(p) for p in host_perf.values() if isinstance(p, dict)) if s and s.get("use_pct") is not None]
-    # reference time = newest last-seen in the table (the bundle date stamp is end-of-day); store_pct = fullest /store, used by the coalescing correlation
-    ls_res = ls_an.analyse_log_sources(logsrc, store_pct=max(store_pcts) if store_pcts else None)
+    stores = [s for s in (sizing_an._store(p) for p in host_perf.values() if isinstance(p, dict)) if s and s.get("use_pct") is not None]
+    fullest = max(stores, key=lambda s: s["use_pct"]) if stores else None
+    role_of_key = {n.get("perf_key"): n.get("role") for n in topo["nodes"] if n.get("perf_key")}
+    retention = compute_retention(idx, t, host_perf, role_of_key)
+    # reference time = newest last-seen in the table (the bundle date stamp is end-of-day); the fullest /store and the configured retention feed the coalescing assessment
+    ls_res = ls_an.analyse_log_sources(logsrc, store_pct=fullest["use_pct"] if fullest else None, store=fullest, retention=retention)
     wc_res = ls_an.analyse_wincollect(ctx.load("wincollect_raw") or [], logsrc)
     app_res = ls_an.analyse_applications(ctx.load("applications_raw") or [], host_roles={n["hostname"]: n["role"] for n in topo["nodes"] if n.get("hostname")})
 
     perf_assess: list[dict] = []
     perf_hosts: dict[str, Any] = {}
-    role_of_key = {n.get("perf_key"): n.get("role") for n in topo["nodes"] if n.get("perf_key")}
     for key, p in host_perf.items():
         ident = p.get("identity", {})
         name = ident.get("hostname") or ident.get("ip") or key
@@ -530,7 +532,7 @@ def stage_findings(ctx: Ctx) -> str:
     analysis["referencesets"] = ref_res
     bd = lic_discovery.bundle_date(idx)
     analysis["dbstats"] = dbstats_an.analyse_dbstats(t.get("q_db_size"), t.get("q_table_size"), t.get("q_table_bloat"), as_of=bd)
-    analysis["retention"] = compute_retention(idx, t, host_perf, role_of_key)
+    analysis["retention"] = retention
     analysis["offense_log"] = offenses_an.scan_bundle(idx, lic_discovery.bundle_date(idx))
     # persist
     for k, v in analysis.items():

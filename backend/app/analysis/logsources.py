@@ -213,7 +213,8 @@ def group_findings(sources: list[dict[str, Any]], total: int) -> list[dict[str, 
     return out
 
 
-def analyse_log_sources(sources: list[dict[str, Any]], now: datetime | None = None, silent_hours: int = 24, store_pct: float | None = None) -> dict[str, Any]:
+def analyse_log_sources(sources: list[dict[str, Any]], now: datetime | None = None, silent_hours: int = 24, store_pct: float | None = None,
+                        store: dict[str, Any] | None = None, retention: dict[str, Any] | None = None) -> dict[str, Any]:
     # Reference time: when the table was exported.  QRadar's own components update last-seen continuously, so the newest last-seen is
     # the collection moment; "now" would age every source by however long ago the bundle was captured.
     now = now or max((d for d in (_dt(s.get("last_event")) for s in sources) if d), default=datetime.now(timezone.utc))
@@ -231,7 +232,7 @@ def analyse_log_sources(sources: list[dict[str, Any]], now: datetime | None = No
         a = assess_source(s, now, he)
         row = {**s, **a, "high_eps": he}
         row["coalescing_status"] = co_an.status_of(s)
-        row["coalescing_risk"] = co_an.assess(s, store_pct)["risk"]
+        row["coalescing_risk"] = co_an.assess(s, store_pct, store)["risk"]
         if he:
             row["flags"] = sorted({*row["flags"], "high_eps"})
         rows.append(row)
@@ -269,7 +270,7 @@ def analyse_log_sources(sources: list[dict[str, Any]], now: datetime | None = No
                    "confidence": round(sum(c["confidences"]) / len(c["confidences"])), "protocol_id": c["protocol_id"],
                    "method": c["methods"].most_common(1)[0][0]} for c in catalog.values()), key=lambda x: -x["count"])
     hs = health_score(total, health.get("critical", 0), health.get("warning", 0), sev.get("low", 0))
-    coalescing = co_an.analyse_coalescing(rows, store_pct)
+    coalescing = co_an.analyse_coalescing(rows, store_pct, store, retention)
     hs = co_an.apply_to_health(hs, coalescing)
     inv = [{k: r.get(k) for k in ("id", "name", "identifier", "sending_ip", "target_host", "type", "type_name", "category", "protocol", "protocol_group", "protocol_id",
                                   "protocol_method", "protocol_table", "protocol_source_file", "protocol_confidence", "status", "enabled", "eps", "peak_eps", "last_event", "host",

@@ -120,6 +120,9 @@ class ReportConfigIn(BaseModel):
     classification: str | None = Field(default=None, max_length=64)
     comments: dict[str, str] | None = None
     full_log_source_inventory: bool | None = None
+    coalescing_summary: bool | None = None
+    coalescing_high_risk: bool | None = None
+    coalescing_recommendations: bool | None = None
 
     @field_validator("sections")
     @classmethod

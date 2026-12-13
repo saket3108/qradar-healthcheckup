@@ -24,6 +24,9 @@ export const reportSchema = z.object({
   next_steps: z.string().max(20000),
   sections: z.array(z.string()).min(1, "Select at least one section"),
   full_log_source_inventory: z.boolean().optional(),
+  coalescing_summary: z.boolean().optional(),
+  coalescing_high_risk: z.boolean().optional(),
+  coalescing_recommendations: z.boolean().optional(),
 });
 export type ReportForm = z.infer<typeof reportSchema>;
 
@@ -146,7 +149,7 @@ function ExportsPanel({ id, canExport }: { id: string; canExport: boolean }) {
 function Editor({ id, data, canEdit }: { id: string; data: ReportConfigResp; canEdit: boolean }) {
   const save = useSaveReportConfig(id);
   const c = data.config;
-  const defaults: ReportForm = { customer_name: c.customer_name ?? "", consultant_name: c.consultant_name ?? "", title: c.title, classification: c.classification, notes: c.notes, next_steps: c.next_steps.join("\n"), sections: c.sections, full_log_source_inventory: !!c.full_log_source_inventory };
+  const defaults: ReportForm = { customer_name: c.customer_name ?? "", consultant_name: c.consultant_name ?? "", title: c.title, classification: c.classification, notes: c.notes, next_steps: c.next_steps.join("\n"), sections: c.sections, full_log_source_inventory: !!c.full_log_source_inventory, coalescing_summary: c.coalescing_summary !== false, coalescing_high_risk: c.coalescing_high_risk !== false, coalescing_recommendations: c.coalescing_recommendations !== false };
   const { register, handleSubmit, control, reset, formState: { errors, isDirty, isSubmitting } } = useForm<ReportForm>({ resolver: zodResolver(reportSchema), defaultValues: defaults });
   const [saved, setSaved] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -155,7 +158,7 @@ function Editor({ id, data, canEdit }: { id: string; data: ReportConfigResp; can
   const onSubmit = handleSubmit(async (v) => {
     setErr(null); setSaved(false);
     try {
-      await save.mutateAsync({ customer_name: v.customer_name, consultant_name: v.consultant_name, title: v.title, classification: v.classification, notes: v.notes, sections: v.sections, full_log_source_inventory: !!v.full_log_source_inventory, next_steps: v.next_steps.split("\n").map((s) => s.trim()).filter(Boolean) });
+      await save.mutateAsync({ customer_name: v.customer_name, consultant_name: v.consultant_name, title: v.title, classification: v.classification, notes: v.notes, sections: v.sections, full_log_source_inventory: !!v.full_log_source_inventory, coalescing_summary: v.coalescing_summary !== false, coalescing_high_risk: v.coalescing_high_risk !== false, coalescing_recommendations: v.coalescing_recommendations !== false, next_steps: v.next_steps.split("\n").map((s) => s.trim()).filter(Boolean) });
       setSaved(true); setTimeout(() => setSaved(false), 2200);
     } catch (e) { setErr(errMsg(e)); }
   });
@@ -180,6 +183,26 @@ function Editor({ id, data, canEdit }: { id: string; data: ReportConfigResp; can
                 <Checkbox aria-label={s.label} checked={on} onCheckedChange={(v) => field.onChange(v ? data.available_sections.map((x) => x.key).filter((k) => k === s.key || field.value.includes(k)) : field.value.filter((k) => k !== s.key))} />{s.label}</label>); })}
           </fieldset>)} />
         {errors.sections && <p role="alert" className="mt-2 text-xs text-sev-critical">{errors.sections.message}</p>}
+        <Controller control={control} name="sections" render={({ field }) => {
+          const prot = data.protected_sections ?? {};
+          const label = (k: string) => data.available_sections.find((x) => x.key === k)?.label ?? k;
+          const excluded = Object.entries(prot).filter(([k]) => !field.value.includes(k));
+          return excluded.length === 0 ? <></> : (
+            <div role="alert" aria-label="Excluded sections contain critical or high findings" className="mt-3 rounded-md border border-sev-high/50 bg-sev-high/10 p-3 text-xs">
+              <p className="font-semibold">Warning: excluded sections contain Critical or High findings</p>
+              <p className="text-muted-foreground">{excluded.map(([k, n]) => `${label(k)} (${n})`).join(", ")}. The Critical Findings Summary still lists every Critical and High finding, but the detailed section is left out of the report.</p>
+            </div>);
+        }} />
+        <Controller control={control} name="sections" render={({ field }) => !field.value.includes("coalescing") ? <></> : (
+          <fieldset className="mt-4 space-y-2 border-t pt-3" disabled={!canEdit}>
+            <legend className="text-sm font-medium">Event Coalescing Assessment options</legend>
+            {([["coalescing_summary", "Include Coalescing Summary", "Counts, evidence and the assessment narrative."],
+               ["coalescing_high_risk", "Include High-Risk Sources", "Detailed analysis of every High and Critical coalescing finding."],
+               ["coalescing_recommendations", "Include Recommendations", "Recommended review steps for the sources above."]] as const).map(([name, text, hint]) => (
+              <Controller key={name} control={control} name={name} render={({ field: f }) => (
+                <label className="flex items-start gap-2 text-sm"><Checkbox aria-label={text} checked={f.value !== false} onCheckedChange={f.onChange} />
+                  <span><span className="font-medium">{text}</span><span className="block text-xs text-muted-foreground">{hint}</span></span></label>)} />))}
+          </fieldset>)} />
         <Controller control={control} name="full_log_source_inventory" render={({ field }) => (
           <label className="mt-4 flex items-start gap-2 border-t pt-3 text-sm">
             <Checkbox aria-label="Include Full Log Source Inventory" checked={!!field.value} onCheckedChange={field.onChange} />
