@@ -359,7 +359,8 @@ def _environment(q: str, ctx: AssessmentContext) -> dict[str, Any]:
              f"{e.get('detected_hosts') if e.get('detected_hosts') is not None else 'host count Unable To Validate'} host(s) "
              f"(Console count {e.get('console_count') if e.get('console_count') is not None else 'Unable To Validate'}). "
              f"Fix pack: {e.get('fix_pack') or 'Unable To Validate'}; build: {e.get('build') or 'Unable To Validate'}; "
-             f"install type: {e.get('install_type') or 'Unable To Validate'}; platform: {e.get('platform') or 'Unable To Validate'}."]
+             f"install type: {e.get('install_type') or 'Unable To Validate'}; platform: {e.get('platform') or 'Unable To Validate'}; "
+             f"hypervisor: {e.get('hypervisor') or 'Unable to Determine'} (installation type, platform and hypervisor are separate facts)."]
     lines += s.get("paragraphs", [])
     return {"answer": "\n\n".join(lines), "references": []}
 

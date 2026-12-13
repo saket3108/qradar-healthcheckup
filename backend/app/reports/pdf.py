@@ -249,6 +249,11 @@ def build_pdf(model: dict[str, Any]) -> bytes:
         story.append(Paragraph("Environment Overview", st["H1"]))
         rows = [["Attribute", "Value"]] + deploy_lic.env_rows(model)
         story.append(tbl(rows, [55 * mm, 115 * mm], st))
+        vrows = deploy_lic.virt_host_rows(model)
+        if len(vrows) > 1 or (vrows and deploy_lic.virt_note(model)):
+            story += [Paragraph("Virtualization by host", st["H2"]), tbl([deploy_lic.VIRT_HEADER] + vrows, [34 * mm, 28 * mm, 28 * mm, 32 * mm, 48 * mm], st)]
+            if deploy_lic.virt_note(model):
+                story.append(Paragraph(esc(deploy_lic.virt_note(model)), st["B"]))
         nodes = model["topology"].get("nodes", [])
         if nodes:
             story.append(Paragraph("Appliance inventory", st["H2"]))
@@ -282,7 +287,8 @@ def build_pdf(model: dict[str, Any]) -> bytes:
         story += [Paragraph("High Availability Assessment", st["H2"]), tbl([["Item", "Assessment"]] + deploy_lic.ha_assessment_rows(topo), [38 * mm, 132 * mm], st)]
         hdr, host_rows = deploy_lic.host_table(topo)
         if host_rows:
-            w = [34, 26, 28, 22, 30, 30] if len(hdr) == 6 else [30, 24, 26, 18, 24, 24, 24]
+            wmap = {"Hostname": 30, "IP Address": 24, "Role": 26, "Version": 18, "Appliance Type": 22, "Platform": 24, "Hypervisor": 24, "HA Status": 26, "Health Status": 22}
+            w = [wmap.get(c, 24) for c in hdr]
             story += [Paragraph("Hosts", st["H2"]), tbl([hdr] + host_rows, [x * mm * 170 / sum(w) for x in w], st)]
         story.append(Paragraph("Key Observations", st["H2"]))
         for o in deploy_lic.deployment_observations(topo, model["deployment_checks"]):
@@ -608,6 +614,8 @@ def build_pdf(model: dict[str, Any]) -> bytes:
                 return Paragraph(f'<font color="#{col}"><b>{esc(txt)}</b></font>', st["Cell"])
             story.append(Paragraph(esc(sizing_report.intro_text(sz)), st["B"]))
             story.append(tbl([["Attribute", "Value"]] + sizing_report.summary_rows(sz), [90 * mm, 80 * mm], st))
+            story += [Paragraph("Platform and Installed Resources", st["H2"]),
+                      tbl([sizing_report.PLATFORM_HEADER] + sizing_report.platform_rows(sz), [30 * mm, 30 * mm, 28 * mm, 32 * mm, 25 * mm, 25 * mm], st)]
             story.append(Paragraph("Host Compliance Matrix", st["H2"]))
             mrows = sizing_report.matrix_rows(sz)
             story.append(tbl([sizing_report.MATRIX_HEADER] + [r[:-1] + [status_cell(r[-1])] for r in mrows],

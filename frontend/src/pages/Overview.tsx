@@ -12,7 +12,7 @@ import { Link } from "react-router-dom";
 import { useAssessmentCtx } from "@/pages/AssessmentLayout";
 import { useOverview, usePerformance } from "@/lib/queries";
 import { fmtBytes, fmtDate, fmtNum, scoreColor, sevColor, UNABLE } from "@/lib/utils";
-import type { Environment, OverviewValidation, PerfHost, TopoNode, ValidatedField } from "@/types";
+import type { Environment, OverviewValidation, PerfHost, TopoNode, ValidatedField, Virtualization } from "@/types";
 
 const Row = ({ k, v }: { k: string; v: React.ReactNode }) => (
   <div className="flex items-center justify-between gap-3 border-b py-2 text-sm last:border-0"><span className="text-muted-foreground">{k}</span><span className="text-right font-medium">{v ?? "—"}</span></div>
@@ -35,6 +35,61 @@ function VRow({ f, k }: { f?: ValidatedField; k: string }) {
   );
 }
 
+const VIRT_TONE: Record<string, "ok" | "medium" | "critical" | "neutral"> = { Confirmed: "ok", Inferred: "medium", "Insufficient Evidence": "neutral", "Conflicting Evidence": "critical" };
+
+/** Hypervisor row: same layout as the other rows, but the badge states how well the evidence supports it (no percentages). */
+function HypervisorRow({ f, v }: { f?: ValidatedField; v?: Virtualization }) {
+  const ok = f?.status === "validated";
+  const val = v?.summary.validation;
+  const tip = f ? `Source: ${f.source ?? "none"}${f.record ? `\nEvidence: ${f.record}` : ""}${f.reason ? `\nReason: ${f.reason}` : ""}` : "No validation data";
+  return (
+    <div className="flex items-center justify-between gap-3 border-b py-2 text-sm last:border-0" title={tip} data-testid="env-Hypervisor">
+      <span className="text-muted-foreground">Hypervisor</span>
+      <span className="flex items-center gap-2 text-right font-medium">
+        {ok ? f!.display : <span className="text-muted-foreground">{v?.summary.hypervisor ?? "Unable to Determine"}</span>}
+        {val && <Badge tone={VIRT_TONE[val] ?? "neutral"}>{val}</Badge>}
+      </span>
+    </div>
+  );
+}
+
+/** Collapsed by default so the Overview stays clean; shows each host's own platform, hypervisor and the evidence that was used. */
+function VirtualizationDetails({ v }: { v?: Virtualization }) {
+  if (!v || v.hosts.length === 0) return null;
+  const note = v.summary.hypervisor === "Unable to Determine" ? v.summary.reason : null;
+  return (
+    <details className="mt-3 rounded-md border px-3 py-2 text-sm" data-testid="virtualization-details">
+      <summary className="cursor-pointer text-xs font-medium text-muted-foreground">Virtualization by host ({v.hosts.length}) and evidence</summary>
+      <div className="mt-2 overflow-x-auto">
+        <table className="w-full text-xs" aria-label="Virtualization by host">
+          <thead><tr className="border-b text-left [&>th]:py-1.5 [&>th]:pr-3">{["Host", "Role", "Platform", "Hypervisor", "Validation"].map((x) => <th key={x} className="label-caps">{x}</th>)}</tr></thead>
+          <tbody>
+            {v.hosts.map((h) => (
+              <tr key={String(h.host_id ?? h.hostname)} className="border-b align-top last:border-0 [&>td]:py-1.5 [&>td]:pr-3" data-testid={`virt-${h.hostname}`}>
+                <td className="font-medium">{h.hostname}</td><td>{h.role ?? "-"}</td><td>{h.platform}</td><td>{h.hypervisor}</td>
+                <td><Badge tone={VIRT_TONE[h.validation] ?? "neutral"}>{h.validation}</Badge></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <ul className="mt-2 space-y-1 text-xs text-muted-foreground" aria-label="Virtualization evidence">
+          {v.hosts.map((h) => (
+            <li key={`e-${h.host_id ?? h.hostname}`}>
+              <span className="font-medium text-foreground">{h.hostname}</span>
+              {h.evidence.length ? h.evidence.map((x, i) => <span key={i} className="block pl-3">{x.method}: {x.record} <span className="opacity-70">({x.source})</span></span>)
+                : <span className="block pl-3">No virtualization evidence for this host was found in the bundle.</span>}
+              {h.conflicts.map((c, i) => <span key={`c${i}`} className="block pl-3 text-red-500">Conflict: {c}</span>)}
+              {h.reason && h.hypervisor === "Unable to Determine" && <span className="block pl-3">{h.reason}</span>}
+              {h.note && <span className="block pl-3">{h.note}</span>}
+            </li>
+          ))}
+        </ul>
+        {note && <p className="mt-2 text-xs text-muted-foreground">The hypervisor is only named when collected evidence names it. This is not a configuration finding.</p>}
+      </div>
+    </details>
+  );
+}
+
 function EnvCard({ e }: { e: Environment }) {
   const F = e.validation?.fields ?? {};
   const h = e.validation?.hosts;
@@ -43,12 +98,13 @@ function EnvCard({ e }: { e: Environment }) {
   return (
     <Section title="Environment information">
       <VRow k="QRadar version" f={ver} /><VRow k="Fix pack" f={F.fix_pack} /><VRow k="Build" f={F.build} /><VRow k="Operating system" f={F.os} />
-      <VRow k="Deployment type" f={F.deployment_type} /><VRow k="Installation type" f={F.install_type} /><VRow k="Platform" f={F.platform} />
+      <VRow k="Deployment type" f={F.deployment_type} /><VRow k="Installation type" f={F.install_type} /><VRow k="Platform" f={F.platform} /><HypervisorRow f={F.hypervisor} v={e.validation?.virtualization} />
       <VRow k="Console count" f={F.console_count} /><VRow k="Managed hosts" f={F.managed_hosts} /><VRow k="App hosts" f={F.app_hosts} />
       {h && <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted-foreground" data-testid="host-validation">
         <Badge tone={h.result === "PASS" ? "ok" : h.result === "WARN" ? "medium" : "critical"}>Validation {h.result}</Badge>
         <span>{detected}</span>{h.console_hostname && <span>· Console host: <span className="font-mono">{h.console_hostname}</span></span>}
       </div>}
+      <VirtualizationDetails v={e.validation?.virtualization} />
       {h?.corrections.map((c, i) => <div key={i} className="mt-1 text-xs text-muted-foreground">Auto-corrected: {c}</div>)}
       {e.supported_line === false && <div role="alert" className="mt-2"><Badge tone="critical">Version is outside the supported QRadar 7.4 or later line</Badge></div>}
     </Section>
@@ -74,8 +130,8 @@ function AuditPanel({ v }: { v?: OverviewValidation }) {
 function Appliances({ nodes, perf }: { nodes: TopoNode[]; perf?: Record<string, PerfHost> }) {
   return (
     <Section title="Appliance information" description="Per managed host" bodyClassName="overflow-x-auto p-0">
-      <table className="w-full min-w-[900px] text-sm">
-        <thead><tr className="border-b text-left [&>th]:px-4 [&>th]:py-2.5"><th className="label-caps">Hostname</th><th className="label-caps">IP address</th><th className="label-caps">Role</th><th className="label-caps">CPU</th><th className="label-caps">RAM</th><th className="label-caps">Disk</th><th className="label-caps">Managed host ID</th><th className="label-caps">Status</th></tr></thead>
+      <table className="w-full min-w-[1000px] text-sm">
+        <thead><tr className="border-b text-left [&>th]:px-4 [&>th]:py-2.5"><th className="label-caps">Hostname</th><th className="label-caps">IP address</th><th className="label-caps">Role</th><th className="label-caps">Platform</th><th className="label-caps">Hypervisor</th><th className="label-caps">CPU</th><th className="label-caps">RAM</th><th className="label-caps">Disk</th><th className="label-caps">Managed host ID</th><th className="label-caps">Status</th></tr></thead>
         <tbody>
           {nodes.map((n) => {
             const hw = Object.values(perf ?? {}).find((p) => p.identity.hostname === n.hostname)?.hardware;
@@ -83,6 +139,7 @@ function Appliances({ nodes, perf }: { nodes: TopoNode[]; perf?: Record<string, 
             return (
               <tr key={n.id} className="border-b last:border-0 [&>td]:px-4 [&>td]:py-2.5 hover:bg-accent/40">
                 <td className="font-medium">{n.hostname}</td><td className="font-mono text-xs">{n.ip ?? "—"}</td><td><Badge tone="primary">{n.role}</Badge></td>
+                <td>{n.virtualization?.platform ?? "—"}</td><td>{n.virtualization?.hypervisor ?? "—"}</td>
                 <td className="tabular-nums">{cpu ? `${cpu} cores` : "—"}</td><td className="tabular-nums">{fmtBytes(mem, 0)}</td><td className="tabular-nums">{fmtBytes(disk, 1)}</td>
                 <td className="font-mono text-xs">{n.id}</td><td><StatusBadge status={n.status} /></td>
               </tr>

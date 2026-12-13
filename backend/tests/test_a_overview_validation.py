@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 
 from app.analysis import deployment as dep_an
+from app.analysis import hypervisor as hv
 from app.analysis import licensing as lic_an
 from app.analysis import roles
 from app.analysis import scoring
@@ -389,7 +390,8 @@ def test_environment_fields_from_the_real_file_layout(tmp_path):
     assert F["build"]["value"] == "2026.4.0.20260710212409" and F["build"]["confidence"] >= 0.9 and "nva.conf" in F["build"]["source"]
     assert F["os"]["value"].startswith("Red Hat Enterprise Linux release 8.10")
     assert F["install_type"]["value"] == "Software Install" and "deployment.xml" in F["install_type"]["source"] and "license_key" in F["install_type"]["source"]
-    assert F["platform"]["value"] == "KVM" and F["platform"]["detail"]["inferred"] is True and "virtio" in F["platform"]["record"]
+    assert F["platform"]["value"] == "Virtual Machine" and "virtio" in F["platform"]["record"]
+    assert F["hypervisor"]["value"] is None and F["hypervisor"]["display"] == "Unable to Determine"       # QEMU-compatible hardware alone does not name KVM
     assert F["version"]["value"] == "7.6.0"
 
 
@@ -403,14 +405,18 @@ def test_install_type_and_platform_are_not_guessed_without_evidence(tmp_path):
 
 def test_dmidecode_wins_and_identifies_vmware_and_bare_metal(tmp_path):
     vm = _overview(_evidence(tmp_path, {"system_info/dmidecode.txt": "System Information\n\tManufacturer: VMware, Inc.\n\tProduct Name: VMware Virtual Platform\n"}))["fields"]["platform"]
-    assert vm["value"] == "VMware" and vm["confidence"] >= 0.9
+    assert vm["value"] == "Virtual Machine" and vm["confidence"] >= 0.9
+    assert _overview(_evidence(tmp_path / "v2", {"system_info/dmidecode.txt": "System Information\n\tManufacturer: VMware, Inc.\n\tProduct Name: VMware Virtual Platform\n"}))["fields"]["hypervisor"]["value"] == "VMware"
     hw = _overview(collect_env_evidence(_index(tmp_path / "hw", {"system_info/dmidecode.txt": "System Information\n\tManufacturer: Dell Inc.\n\tProduct Name: PowerEdge R640\n"})))
-    assert hw["fields"]["platform"]["value"] == "Bare Metal"
+    assert hw["fields"]["platform"]["value"] == "Physical Appliance" and hw["fields"]["hypervisor"]["value"] == "Not Applicable"
 
 
-def test_vm_serial_alone_is_a_low_confidence_virtual_machine_label():
-    v = val.platform({"capabilities": [CAPS]}, {"virtual": False, "hypervisor": None, "physical_vendor": None, "evidence": [], "source": None})
-    assert v["value"].startswith("Virtual machine") and v["confidence"] == 0.7
+def test_vm_serial_alone_is_a_virtual_machine_with_no_named_hypervisor():
+    dep, managed, topo = _scenario()
+    d = hv.discover(topo, {}, {"capabilities": [CAPS]}, "7")
+    plat, hyp = val.virtualization_fields(d)
+    assert plat["value"] == "Virtual Machine" and plat["confidence"] == 0.8
+    assert hyp["value"] is None and hyp["display"] == "Unable to Determine" and "does not name the hypervisor" in hyp["reason"]
 
 
 def test_conflicting_install_evidence_is_not_shown(tmp_path):
@@ -497,7 +503,7 @@ def test_a_api_overview_exposes_validation(client, admin_headers, completed_asse
     assert isinstance(env["hosts"], int) and env["managed_hosts"] == env["hosts"] - 1
     assert env["build"] == "2024.1.0.20240101123456" and env["os"].startswith("Red Hat Enterprise Linux release 8.10")
     assert env["fix_pack"] in ("UP8", "7.5.0 UP8") and v["fields"]["fix_pack"]["source"].endswith("VERSION")
-    assert env["platform"] == "VMware" and len(v["audit"]) == 7
+    assert env["platform"].startswith("Virtual Machine") and len(v["audit"]) == 7 and "hypervisor" in v["fields"]
     eps = body["licensing"]["eps"]
     assert eps["usage"]["status"] in ("validated", "exceeds_licence", "not_available")
     assert eps["usage"]["status"] != "validated" or eps["consumption_pct"] is not None

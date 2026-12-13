@@ -561,7 +561,8 @@ def analyse_hosts(*, topo: dict[str, Any] | None, perf_hosts: dict[str, Any] | N
         rec: dict[str, Any] = {
             "hostname": name, "ip": h["ip"], "role": h["role"], "role_name": h["role_name"], "host_id": h["host_id"], "managed_host_id": h["managed_host_id"],
             "version": h["version"], "appliance_type": h["appliance_type"], "components": h["components"], "console": h["console"],
-            "ha_role": h["ha_role"], "ha_peer": h["ha_peer"], "ha_status": h["ha_status"], "platform": (sz or {}).get("platform_label"),
+            "ha_role": h["ha_role"], "ha_peer": h["ha_peer"], "ha_status": h["ha_status"], "platform": (node.get("virtualization") or {}).get("platform") or (sz or {}).get("platform_label"),
+            "hypervisor": (node.get("virtualization") or {}).get("hypervisor") or "Unable to Determine", "virtualization": node.get("virtualization") or None,
             "bundle": h["bundle"], "hardware": {"cpu": node.get("cpu_cores"), "ram_gb": round(node["memory_bytes"] / 1e9, 1) if node.get("memory_bytes") else None,
                                                  "disk_gb": round(node["disk_bytes"] / 1e9, 1) if node.get("disk_bytes") else None},
             "dimensions": dims, "score": score, "status": status, "weakest": next((k for k, v in scored.items() if v is worst_dim), None),

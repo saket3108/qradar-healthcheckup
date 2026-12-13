@@ -39,6 +39,7 @@ from app.pipeline import lic_discovery
 from app.analysis import validation as validation_an
 from app.pipeline import usage as usage_mod
 from app.parsers import hostlogs
+from app.analysis import hypervisor as hv_an
 from app.pipeline.collect import FileIndex, _resolve_identity, collect_deploy_files, collect_env_evidence, collect_misc, collect_performance, host_identity
 
 log = logging.getLogger(__name__)
@@ -499,6 +500,10 @@ def stage_findings(ctx: Ctx) -> str:
     ov = validation_an.build_overview_validation(topo=topo, dep=dep, mh_rows=mh_rows, ver=ver, evidence=ctx.load("env_evidence") or {},
                                                  dfiles=dfiles, lic=lic_res)
     F = ov["fields"]
+    by_host = {h["host_id"]: h for h in ov["virtualization"]["hosts"]}
+    for n in topo["nodes"]:                                        # each host carries its own platform / hypervisor record
+        if n.get("id") in by_host:
+            n["virtualization"] = hv_an.node_view(by_host[n["id"]])
     version = F["version"]["value"]
     n_hosts = ov["hosts"]["detected"]
     for f in ov["audit"]:

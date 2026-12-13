@@ -18,14 +18,14 @@ export function ComplianceMatrix({ hosts }: { hosts: SizingHost[] }) {
     <div className="overflow-x-auto">
       <table className="w-full text-sm" aria-label="Host compliance matrix">
         <thead><tr className="border-b text-left [&>th]:py-2 [&>th]:pr-3">
-          {["Host", "Role", "Platform", "CPU", "IBM CPU", "RAM (GB)", "IBM RAM", "Storage", "Status"].map((h) => <th key={h} className="label-caps">{h}</th>)}
+          {["Host", "Role", "Platform", "Hypervisor", "CPU", "IBM CPU", "RAM (GB)", "IBM RAM", "Storage", "Status"].map((h) => <th key={h} className="label-caps">{h}</th>)}
         </tr></thead>
         <tbody>
           {hosts.map((h) => (
             <tr key={h.hostname} className="border-b last:border-0 align-top [&>td]:py-2.5 [&>td]:pr-3">
               <td className="font-medium">{h.hostname}</td>
               <td>{h.role_name}</td>
-              <td className="text-muted-foreground">{h.platform_label}</td>
+              <td className="text-muted-foreground">{h.platform_label}</td><td className="text-muted-foreground">{h.hypervisor ?? "Unable to Determine"}</td>
               <td><div className="flex items-center gap-1.5"><Cell m={h.cpu} /><SizingStatusBadge status={h.cpu.status} label="" /></div></td>
               <td className="tabular-nums">{n(h.cpu.rec)} <span className="text-xs text-muted-foreground">(min {n(h.cpu.min)})</span></td>
               <td><div className="flex items-center gap-1.5"><Cell m={h.ram} /><SizingStatusBadge status={h.ram.status} label="" /></div></td>

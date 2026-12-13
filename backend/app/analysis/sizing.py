@@ -20,6 +20,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from app.analysis import hypervisor as hv
 from app.analysis import storage_reco
 
 STATUS_LABEL = {"compliant": "Compliant", "below_recommendation": "Below Recommendation", "below_minimum": "Below IBM Minimum", "unknown": "Not Determined"}
@@ -220,12 +221,16 @@ def analyse_sizing(topo: dict[str, Any] | None, env: dict[str, Any] | None, perf
     detected = ver_info.get("value") or env.get("version")
     tkey, vnote = table_version(detected)
     plat = (((env.get("validation") or {}).get("fields") or {}).get("platform") or {}).get("value")
-    virt = None if not plat else (plat != "Bare Metal")
+    vz = [n.get("virtualization") or {} for n in nodes]
+    kinds = {v.get("platform") for v in vz if v.get("platform") in (hv.VM, hv.PHYSICAL)}
+    virt = None if not kinds else (hv.PHYSICAL not in kinds) if len(kinds) == 1 else None
     notes: list[str] = []
     if vnote:
         notes.append(vnote)
-    if plat:
-        notes.append(f"Platform '{plat}' was detected on the host that produced the bundle and is applied to every managed host." if len(nodes) > 1 else f"Platform detected: {plat}.")
+    if kinds:
+        hyps = sorted({v["hypervisor"] for v in vz if v.get("hypervisor") not in (None, hv.UNKNOWN, hv.NOT_APPLICABLE)})
+        notes.append(f"Platform was determined for each host from its own collected files ({', '.join(sorted(kinds))}"
+                     + (f"; hypervisor: {', '.join(hyps)}" if hyps else "; the hypervisor is not named in the collected evidence") + ").")
     else:
         notes.append("Physical / virtual platform could not be determined; the virtual-appliance table is used because IBM requires physical hardware to meet or exceed the same appliance specification.")
     peak_eps = ((lic.get("eps") or {}).get("peak"))
@@ -245,6 +250,8 @@ def analyse_sizing(topo: dict[str, Any] | None, env: dict[str, Any] | None, perf
         if not role:
             continue
         perf = _node_perf(n, perf_hosts)
+        hz = n.get("virtualization") or {}
+        hvirt = True if hz.get("platform") == hv.VM else False if hz.get("platform") == hv.PHYSICAL else None
         hw = perf.get("hardware") or {}
         cpus = n.get("cpu_cores") or hw.get("cpus")
         ram_b = n.get("memory_bytes") or hw.get("memory_bytes")
@@ -279,8 +286,8 @@ def analyse_sizing(topo: dict[str, Any] | None, env: dict[str, Any] | None, perf
         h: dict[str, Any] = {
             "hostname": n.get("hostname"), "ip": n.get("ip"), "role": n.get("role"), "role_name": role["name"], "model": role["model"],
             "model_source": "derived from the host role (no appliance type in the bundle)" if not n.get("appliance_type") else "bundle",
-            "appliance_type": n.get("appliance_type"), "platform": plat, "virtual": virt,
-            "platform_label": "Physical" if virt is False else "Virtual" if virt else "Unknown", "version": n.get("version") or detected,
+            "appliance_type": n.get("appliance_type"), "platform": hz.get("platform"), "hypervisor": hz.get("hypervisor") or hv.UNKNOWN, "virtual": hvirt,
+            "platform_label": "Physical" if hvirt is False else "Virtual" if hvirt else "Unknown", "version": n.get("version") or detected,
             "tier": {"label": label, "basis": basis, "eps": eps, "fpm": fpm, "ambiguous": amb},
             "actual": {"cpu": cpus, "ram_gb": ram_gb, "disk_gb": disk_gb}, "store": store, "utilisation": util,
             "cpu": {"status": cpu_status, "actual": cpus, "min": cmin, "rec": crec},
@@ -303,14 +310,14 @@ def analyse_sizing(topo: dict[str, Any] | None, env: dict[str, Any] | None, perf
             if m == "storage":
                 obs = f"{h['role_name']} '{h['hostname']}': {row['detail']}"
             else:
-                what = "vCPU" if (m == "cpu" and virt is not False) else "CPU cores" if m == "cpu" else "GB memory"
+                what = "vCPU" if (m == "cpu" and hvirt is not False) else "CPU cores" if m == "cpu" else "GB memory"
                 unit = "" if m == "cpu" else " GB"
                 obs = (f"{h['role_name']} '{h['hostname']}' has {_fmt(row['actual'])}{unit} {what if m == 'cpu' else 'memory'}; IBM QRadar {tkey} suggests {_fmt(row['rec'])}{unit} "
                        f"(minimum {_fmt(row['min'])}{unit}) for the {label} tier ({basis}).")
             corr = [c for c in h["correlations"] if c["metric"] == m]
             h["findings"].append({
                 "metric": m, "status": row["status"], "severity": _severity(m, row, util, m in corr_metrics), "observation": obs,
-                "impact": _impact(m, row["status"], util), "recommendation": _recommend(m, h, row, tkey, util, virt),
+                "impact": _impact(m, row["status"], util), "recommendation": _recommend(m, h, row, tkey, util, hvirt),
                 "correlation": corr[0]["text"] if corr else None, "evidence": corr[0]["evidence"] if corr else None,
                 "measured": (f"CPU averages {util['cpu_avg']:.0f}% (p95 {_fmt(util['cpu_p95'])}%)" if m == "cpu" and util["cpu_measured"] else
                              f"Memory averages {util['mem_avg']:.0f}%" if m == "ram" and util["mem_measured"] else None)})

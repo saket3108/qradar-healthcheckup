@@ -42,7 +42,7 @@ function HostDetail({ h }: { h: HostRecord }) {
   return (
     <div className="space-y-5" data-testid={`host-detail-${h.hostname}`}>
       <p className="text-xs text-muted-foreground">
-        {[["IP", h.ip], ["Host ID", h.host_id], ["Managed host ID", h.managed_host_id], ["Version", h.version], ["Appliance", h.appliance_type ?? h.platform]].filter(([, v]) => v != null && v !== "").map(([k, v]) => `${k} ${v}`).join(" · ")}
+        {[["IP", h.ip], ["Host ID", h.host_id], ["Managed host ID", h.managed_host_id], ["Version", h.version], ["Appliance", h.appliance_type], ["Platform", h.platform], ["Hypervisor", h.hypervisor], ["CPU", h.hardware.cpu != null ? `${h.hardware.cpu} ${h.platform === "Virtual Machine" ? "vCPU" : h.platform === "Physical Appliance" ? "cores" : "CPU"}` : null], ["RAM", h.hardware.ram_gb != null ? `${h.hardware.ram_gb} GB` : null]].filter(([, v]) => v != null && v !== "").map(([k, v]) => `${k} ${v}`).join(" · ")}
         {h.bundle === "not_collected" && " · No logs or performance data were collected from this host."}
       </p>
       {h.correlations.length > 0 && <div className="space-y-2">{h.correlations.map((x, i) => (

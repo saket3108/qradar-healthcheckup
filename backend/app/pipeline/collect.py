@@ -7,6 +7,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Any
 
+from app.analysis import hypervisor as hypervisor_an
 from app.parsers import envinfo
 from app.parsers import perfdata as pd
 from app.parsers import system as sysp
@@ -456,8 +457,9 @@ _EVIDENCE_FILES: tuple[tuple[str, str, Any], ...] = (
     ("pci", r"(^|/)var/log/setup-[^/]+/check-hardware\.log$", lambda t: envinfo.parse_hardware_text(t, "pci")),
     ("dmidecode", r"(^|/)([^/]*dmidecode[^/]*|lshw[^/]*|[^/]*hardware[_-]?info[^/]*)$", lambda t: envinfo.parse_hardware_text(t, "dmidecode")),
     ("os_release", r"(^|/)etc/(os-release|redhat-release)$", lambda t: {"pretty": sysp.parse_os_release(t)}),
+    *hypervisor_an.EVIDENCE_FILES,
 )
-_EVIDENCE_PREFIX = re.compile(r"^(?P<prefix>.*?)/?(?:opt/qradar/|var/log/|etc/|system_info/|VERSION|qradar_version|build_info|buildinfo|qradar-release|installed-rpms|myver)")
+_EVIDENCE_PREFIX = re.compile(r"^(?P<prefix>.*?)/?(?:opt/qradar/|var/log/|etc/|system_info/|proc/|sys/class/|VERSION|qradar_version|build_info|buildinfo|qradar-release|installed-rpms|myver)")
 
 
 def collect_env_evidence(idx: FileIndex) -> dict[str, list[dict[str, Any]]]:

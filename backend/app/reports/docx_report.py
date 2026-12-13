@@ -260,6 +260,12 @@ def build_docx(model: dict[str, Any]) -> bytes:
         e = model["environment"]
         doc.add_heading("Environment Overview", 1)
         _table(doc, [["Attribute", "Value"]] + deploy_lic.env_rows(model), [5, 11])
+        vrows = deploy_lic.virt_host_rows(model)
+        if len(vrows) > 1 or (vrows and deploy_lic.virt_note(model)):
+            doc.add_heading("Virtualization by host", 2)
+            _table(doc, [deploy_lic.VIRT_HEADER] + vrows, [3, 2.6, 3, 3.2, 5.2])
+            if deploy_lic.virt_note(model):
+                _p(doc, deploy_lic.virt_note(model), size=9.5)
         nodes = model["topology"].get("nodes", [])
         if nodes:
             doc.add_heading("Appliance inventory", 2)
@@ -283,7 +289,8 @@ def build_docx(model: dict[str, Any]) -> bytes:
         hdr, host_rows = deploy_lic.host_table(topo)
         if host_rows:
             doc.add_heading("Hosts", 2)
-            _table(doc, [hdr] + host_rows, [3.2, 2.6, 2.8, 2, 2.6, 2.8] if len(hdr) == 6 else [2.8, 2.4, 2.6, 1.8, 2.4, 2.4, 2.4])
+            wm = {"Hostname": 2.6, "IP Address": 2.2, "Role": 2.4, "Version": 1.6, "Appliance Type": 2.0, "Platform": 2.2, "Hypervisor": 2.2, "HA Status": 2.4, "Health Status": 2.0}
+            _table(doc, [hdr] + host_rows, [wm.get(c, 2.2) * 16.5 / sum(wm.get(x, 2.2) for x in hdr) for c in hdr])
         doc.add_heading("Key Observations", 2)
         _bullets(doc, deploy_lic.deployment_observations(topo, model["deployment_checks"]))
         doc.add_heading("Recommendations", 2)
@@ -563,6 +570,8 @@ def build_docx(model: dict[str, Any]) -> bytes:
         if sizing_report.has_data(sz):
             _p(doc, sizing_report.intro_text(sz), size=9.5)
             _table(doc, [["Attribute", "Value"]] + sizing_report.summary_rows(sz), [9, 8])
+            doc.add_heading("Platform and Installed Resources", 2)
+            _table(doc, [sizing_report.PLATFORM_HEADER] + sizing_report.platform_rows(sz), [3, 3, 3, 3.4, 2.1, 2])
             doc.add_heading("Host Compliance Matrix", 2)
             _table(doc, [sizing_report.MATRIX_HEADER] + sizing_report.matrix_rows(sz), [2.2, 2.4, 1.1, 2.4, 1.5, 2.6, 2.4, 2.6], sev_col=7, hex_map=sizing_report.STATUS_HEX)
             doc.add_heading("Non-Compliant Systems", 2)

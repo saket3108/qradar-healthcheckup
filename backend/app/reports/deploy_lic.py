@@ -116,16 +116,23 @@ def _node_ha(n: dict[str, Any], topo: dict[str, Any]) -> str:
     return {"not_configured": "Not Configured", "unknown": "Not Determined"}.get(ha.get("conclusion") or "unknown", "Not Determined")
 
 
+def _virt(n: dict[str, Any]) -> tuple[str, str]:
+    v = n.get("virtualization") or {}
+    return v.get("platform") or "Unable to Determine", v.get("hypervisor") or "Unable to Determine"
+
+
 def host_table(topo: dict[str, Any]) -> tuple[list[str], list[list[str]]]:
     """Customer host table: Hostname, IP Address, Role, Version, [Appliance Type], HA Status, Health Status.
     The Appliance Type column only appears when the bundle actually provides it."""
     nodes = sorted(topo.get("nodes") or [], key=lambda n: (n.get("level") or 99, n.get("hostname") or ""))
     has_app = any(n.get("appliance_type") or n.get("appliance") for n in nodes)
-    header = ["Hostname", "IP Address", "Role", "Version"] + (["Appliance Type"] if has_app else []) + ["HA Status", "Health Status"]
+    has_virt = any(n.get("virtualization") for n in nodes)
+    header = ["Hostname", "IP Address", "Role", "Version"] + (["Appliance Type"] if has_app else []) + (["Platform", "Hypervisor"] if has_virt else []) + ["HA Status", "Health Status"]
     rows = []
     for n in nodes:
         rows.append([n.get("hostname") or "-", n.get("ip") or "-", role_name(n.get("role")), str(n.get("version") or "-")]
                     + ([str(n.get("appliance_type") or n.get("appliance") or "-")] if has_app else [])
+                    + (list(_virt(n)) if has_virt else [])
                     + [_node_ha(n, topo), _HEALTH.get(n.get("status"), "Not reported")])
     return header, rows
 
@@ -238,6 +245,40 @@ def vtext(model: dict[str, Any], key: str) -> str:
     return f["display"] if f and f.get("status") == "validated" else UNABLE
 
 
+def hypervisor_text(model: dict[str, Any]) -> str:
+    """Validated hypervisor of the environment; "Unable to Determine" (never a guess) when no collected file names it."""
+    f = _fields(model).get("hypervisor")
+    return f["display"] if f and f.get("status") == "validated" else "Unable to Determine"
+
+
+def virtualization(model: dict[str, Any]) -> dict[str, Any]:
+    return ((model.get("environment") or {}).get("validation") or {}).get("virtualization") or {}
+
+
+def virt_host_rows(model: dict[str, Any]) -> list[list[str]]:
+    """Compact per-host table (Host, Role, Platform, Hypervisor, Evidence) - every host is reported on its own evidence."""
+    rows = []
+    for h in virtualization(model).get("hosts") or []:
+        ev = f"{h['method']}: {h['record']}"[:90] if h.get("method") and h.get("record") else "No hypervisor evidence in the bundle"
+        rows.append([str(h.get("hostname") or "-"), role_name(h.get("role")), h.get("platform") or "Unable to Determine", h.get("hypervisor") or "Unable to Determine", ev])
+    return rows
+
+
+VIRT_HEADER = ["Host", "Role", "Platform", "Hypervisor", "Evidence"]
+
+
+def virt_note(model: dict[str, Any]) -> str | None:
+    """One sentence explaining an undetermined hypervisor, so a blank is never read as a fault."""
+    d = virtualization(model)
+    s = d.get("summary") or {}
+    if not d or s.get("hypervisor") not in ("Unable to Determine",):
+        return None
+    return ("The collected files show " + ("a virtual machine" if s.get("platform", "").startswith("Virtual") else "the platform") +
+            " but do not name the hypervisor; this is not a configuration finding. Collect 'dmidecode -t system' or 'systemd-detect-virt' on each host to identify it.") \
+        if s.get("platform") not in (None, "Unable to Determine") else \
+        "No SMBIOS, systemd-detect-virt, virt-what, lscpu or dmesg output was found for these hosts, so the hypervisor is not reported."
+
+
 def version_text(model: dict[str, Any]) -> str:
     e = model.get("environment") or {}
     v = vtext(model, "version")
@@ -250,7 +291,7 @@ def env_rows(model: dict[str, Any]) -> list[list[str]]:
     hosts = f.get("detected_hosts")
     rows = [["QRadar version", version_text(model)], ["Fix pack", vtext(model, "fix_pack")], ["Build", vtext(model, "build")],
             ["Operating system", vtext(model, "os")], ["Deployment type", vtext(model, "deployment_type")],
-            ["Installation type", vtext(model, "install_type")], ["Platform", vtext(model, "platform")],
+            ["Installation type", vtext(model, "install_type")], ["Platform", vtext(model, "platform")], ["Hypervisor", hypervisor_text(model)],
             ["Console count", vtext(model, "console_count")], ["Managed hosts", vtext(model, "managed_hosts")],
             ["Detected hosts", vtext(model, "detected_hosts")]]
     return rows if f else [[k, UNABLE] for k, _ in rows]

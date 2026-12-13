@@ -22,6 +22,9 @@ def _env(platform="KVM", version="7.6.0.0"):
 
 
 def _run(nodes, version="7.6.0.0", platform="KVM", perf=None, lic=None):
+    for n in nodes:                                   # sizing reads each host's own record, never one shared value
+        n.setdefault("virtualization", {"platform": "Physical Appliance" if platform == "Bare Metal" else "Virtual Machine",
+                                        "hypervisor": "Not Applicable" if platform == "Bare Metal" else platform})
     topo = {"nodes": nodes, "version": {"value": version}}
     return sizing.analyse_sizing(topo, _env(platform, version), perf or {}, lic or {})
 

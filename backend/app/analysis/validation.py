@@ -11,6 +11,7 @@ import logging
 import re
 from typing import Any
 
+from app.analysis import hypervisor as hv
 from app.parsers import envinfo
 
 log = logging.getLogger(__name__)
@@ -170,19 +171,21 @@ def install_type(console: dict[str, Any] | None, dep: dict[str, Any] | None, dfi
     return field("install_type", "Installation Type", label, source=" + ".join(sorted({s for _, s, _ in hits})), record=hits[0][2], confidence=0.95 if n_src >= 2 else 0.85)
 
 
-def platform(dfiles: dict[str, Any] | None, hw: dict[str, Any]) -> dict[str, Any]:
-    serial_vm = next((cf for cf in (dfiles or {}).get("capabilities") or [] if cf.get("console") and str(cf.get("serial") or "").upper().startswith("VM-")), None)
-    if hw.get("hypervisor") and hw.get("virtual"):
-        conf = min(0.98, hw.get("confidence", 0.75) + (0.05 if serial_vm else 0.0))
-        return field("platform", "Platform", hw["hypervisor"], source=hw["source"] + (" + hostcapabilities.xml" if serial_vm else ""),
-                     record="; ".join(hw.get("evidence") or [])[:200], confidence=conf, detail={"hypervisor": hw["hypervisor"], "inferred": bool(hw.get("virtio"))})
-    if hw.get("physical_vendor"):
-        return field("platform", "Platform", "Bare Metal", source=hw["source"], record="; ".join(hw.get("evidence") or [])[:200], confidence=0.9,
-                     detail={"vendor": hw["physical_vendor"]})
-    if serial_vm:
-        return field("platform", "Platform", "Virtual machine (hypervisor not identified)", source="hostcapabilities.xml",
-                     record="hardwareSerial has the 'VM-' prefix used for virtual machines", confidence=0.7)
-    return field("platform", "Platform", None, reason="no SMBIOS, PCI device list or hardware serial identifies the platform in the bundle")
+def virtualization_fields(disc: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+    """The Overview ``platform`` and ``hypervisor`` fields, aggregated from the per-host discovery records.
+    Platform is the kind of system (Virtual Machine / Physical Appliance); the hypervisor is only named when the evidence names it."""
+    s, hosts = disc["summary"], disc["hosts"]
+    known = [h for h in hosts if h["platform"] != hv.UNKNOWN]
+    conf = {hv.CONFIRMED: 0.95, hv.INFERRED: 0.85}
+    pconf = min((conf.get(h["validation"], 0.8) if h["platform"] == hv.VM else 0.9) for h in known) if known else 0.0
+    detail = {"validation": s["validation"], "mixed": s["mixed"], "hosts_total": s["hosts_total"], "hosts_determined": s["hosts_determined"]}
+    plat = field("platform", "Platform", s["platform"] if known else None, source=s["source"], record=s["record"], confidence=pconf, detail=detail,
+                 reason="no SMBIOS, systemd-detect-virt, virt-what, lscpu, hostnamectl, dmesg or hardware-serial evidence identifies the platform in the bundle")
+    named = [h for h in hosts if h["hypervisor"] != hv.UNKNOWN]
+    hconf = min(conf.get(h["validation"], 0.9) if h["hypervisor"] != hv.NOT_APPLICABLE else 0.9 for h in named) if named else 0.0
+    hyp = field("hypervisor", "Hypervisor", s["hypervisor"] if named else None, source=s["source"], record=s["record"], confidence=hconf, missing_text=hv.UNKNOWN,
+                reason=s["reason"] or "no collected evidence names the hypervisor", detail={**detail, "conflicts": s["conflicts"]})
+    return plat, hyp
 
 
 def _first(entries: list[dict[str, Any]], console: dict[str, Any] | None, key: str) -> tuple[Any, str | None]:
@@ -452,7 +455,8 @@ def build_overview_validation(*, topo: dict[str, Any], dep: dict[str, Any] | Non
     # install type / platform
     hw = pick_hardware(evidence, console)
     F["install_type"] = install_type(console, dep, dfiles, lic.get("licenses") or [], hw)
-    F["platform"] = platform(dfiles, hw)
+    disc = hv.discover(topo, evidence, dfiles, hosts["console_id"])
+    F["platform"], F["hypervisor"] = virtualization_fields(disc)
 
     # hosts
     ok = hosts["result"] != "FAIL"
@@ -488,7 +492,7 @@ def build_overview_validation(*, topo: dict[str, Any], dep: dict[str, Any] | Non
     audit_keys = ["version", "console_count", "managed_hosts", "eps_license", "fpm_license", "install_type", "platform"]
     audit = [{"key": k, "label": F[k]["label"], "ok": F[k]["status"] == VALIDATED, "display": F[k]["display"], "confidence": F[k]["confidence"],
               "source": F[k]["source"], "reason": F[k]["reason"]} for k in audit_keys]
-    return {"fields": F, "hosts": hosts, "audit": audit, "all_validated": all(a["ok"] for a in audit),
+    return {"fields": F, "hosts": hosts, "virtualization": disc, "audit": audit, "all_validated": all(a["ok"] for a in audit),
             "rule": "A value is shown only when its source was found, parsed and validated; otherwise 'Unable To Validate' (or 'Usage Data Not Available')."}
 
 
@@ -497,5 +501,5 @@ def environment_view(fields: dict[str, dict[str, Any]]) -> dict[str, Any]:
     def g(k: str) -> Any:
         return fields.get(k, {}).get("value")
     return {"version": g("version"), "fix_pack": g("fix_pack"), "build": g("build"), "os": g("os"), "install_type": g("install_type"),
-            "platform": g("platform"), "deployment_type": g("deployment_type"), "console_count": g("console_count"),
+            "platform": g("platform"), "hypervisor": g("hypervisor"), "deployment_type": g("deployment_type"), "console_count": g("console_count"),
             "managed_hosts": g("managed_hosts"), "app_hosts": g("app_hosts"), "detected_hosts": g("detected_hosts")}

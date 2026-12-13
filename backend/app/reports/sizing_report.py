@@ -21,13 +21,37 @@ def has_data(s: dict[str, Any] | None) -> bool:
     return bool(s and s.get("available") and s.get("hosts"))
 
 
+def platform_line(s: dict[str, Any]) -> str:
+    """One sentence on where the hosts run, from each host's own record (never one value copied to every host)."""
+    hs = s.get("hosts") or []
+    known = [h for h in hs if h.get("platform") not in (None, "Unable to Determine")]
+    plats = sorted({h["platform"] for h in known})
+    hyps = sorted({h["hypervisor"] for h in hs if h.get("hypervisor") not in (None, "Unable to Determine", "Not Applicable")})
+    if not plats:
+        return "The platform (virtual or physical) and the hypervisor could not be determined from the collected files."
+    scope = f" ({len(known)} of {len(hs)} hosts determined)" if len(known) < len(hs) else ""
+    return f"Platform: {' and '.join(plats)}{scope}. Hypervisor: " + (", ".join(hyps) if hyps else "not named in the collected evidence") + (" (assessed per host)." if len(hs) > 1 else ".")
+
+
+PLATFORM_HEADER = ["Host", "Role", "Platform", "Hypervisor", "Allocated CPU", "Allocated RAM"]
+
+
+def platform_rows(s: dict[str, Any]) -> list[list[str]]:
+    """Installed resources next to the host's virtualization platform; the IBM requirement comparison stays in the compliance matrix."""
+    rows = []
+    for h in s.get("hosts") or []:
+        a = h.get("actual") or {}
+        unit = {True: "vCPU", False: "cores"}.get(h.get("virtual"), "CPU")
+        rows.append([str(h["hostname"]), h["role_name"], h.get("platform") or "Unable to Determine", h.get("hypervisor") or "Unable to Determine",
+                     f"{_fmt(a['cpu'])} {unit}" if a.get("cpu") is not None else "n/a", f"{_fmt(a['ram_gb'])} GB" if a.get("ram_gb") is not None else "n/a"])
+    return rows
+
+
 def intro_text(s: dict[str, Any]) -> str:
     v = s.get("version") or {}
     sm = s.get("summary") or {}
-    plat = {True: "virtual", False: "physical"}.get(s.get("virtual"), "")
     return (f"Each of the {sm.get('hosts_total', 0)} managed host(s) was compared with IBM QRadar {v.get('ibm_table') or 'n/a'} sizing guidance "
-            f"(detected version {v.get('detected') or 'unknown'}{', ' + plat + ' deployment' if plat else ''}). "
-            f"Source: {s.get('source')}.")
+            f"(detected version {v.get('detected') or 'unknown'}). {platform_line(s)} Source: {s.get('source')}.")
 
 
 def summary_rows(s: dict[str, Any]) -> list[list[str]]:
@@ -91,7 +115,7 @@ def _clip(t: str, n: int) -> str:
 def pptx_payload(s: dict[str, Any]) -> dict[str, Any]:
     sm = s["summary"]
     blocks = finding_blocks(s)
-    return {"has_data": True, "intro": intro_text(s), "summary": summary_rows(s), "matrix": matrix_rows(s)[:9], "non_compliant": non_compliant_rows(s)[:6],
+    return {"has_data": True, "intro": intro_text(s), "summary": summary_rows(s), "matrix": matrix_rows(s)[:9], "platform_line": platform_line(s), "non_compliant": non_compliant_rows(s)[:6],
             "findings": [[b["host"], b["metric"], b["severity"], _clip(b["observation"], 150), _clip(b["impact"], 110), _clip(b["recommendation"][0] if b["recommendation"] else "", 150)] for b in blocks[:5]],
             "correlations": [f"{c['host']}: {c['text']} {c['evidence']}" for c in s.get("correlations", [])[:3]],
             "score": sm.get("health_score"), "notes": notes(s)[:3]}
