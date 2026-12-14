@@ -105,9 +105,9 @@ if (sec("environment")) {
   kpi(s, 3.5, 1.2, 2.9, "Deployment type", e.deployment_type);
   kpi(s, 6.6, 1.2, 2.9, "Hosts", e.hosts);
   kpi(s, 9.7, 1.2, 3.2, "Install type", e.install_type);
-  table(s, ["Field", "Validated value"], e.rows.filter((r) => ["Fix pack", "Build", "Operating system", "Platform", "Hypervisor", "Console count", "Managed hosts"].includes(r[0])), { x: 0.4, y: 2.55, w: 6.2, fontSize: 9, colW: [2.0, 4.2] });
+  table(s, ["Field", "Validated value"], e.rows.filter((r) => ["Fix pack", "Build", "Operating system", "Platform", "Hypervisor", "Virtualization technology", "Hardware type", "Console count", "Managed hosts"].includes(r[0])), { x: 0.4, y: 2.55, w: 6.2, fontSize: 9, colW: [2.2, 4.0], rowH: 0.27 });
   const V = e.virt || [];
-  if (V.length > 1) table(s, ["Host", "Platform", "Hypervisor"], V.slice(0, 7).map((r) => [r[0], r[2], r[3]]), { x: 6.8, y: 2.6, w: 6.1, fontSize: 9, colW: [2.3, 1.9, 1.9] });
+  if (V.length > 1) table(s, ["Host", "Platform", "Hypervisor", "Virtualization", "Hardware Type"], V.slice(0, 7).map((r) => [r[0], r[2], r[3], r[4], r[5]]), { x: 6.8, y: 2.6, w: 6.1, fontSize: 8, colW: [1.3, 1.1, 1.1, 1.4, 1.2] });
   else table(s, ["Hostname", "Role", "CPU", "RAM", "Disk"], model.nodes.slice(0, 8).map((n) => [n.hostname, n.role, n.cpu ?? "-", n.ram, n.disk]), { x: 6.8, y: 2.6, w: 6.1, fontSize: 9, colW: [2.2, 1.1, 0.7, 1.0, 1.1] });
   const vnote = e.virt_note ? "  " + e.virt_note : "";
   s.addText("Only values validated against a bundle file are shown; anything else reads 'Unable To Validate'." + vnote, { x: 0.4, y: 5.55, w: 12.5, h: 0.6, fontSize: 9, color: GREY, valign: "top", fit: "shrink" });
@@ -337,7 +337,7 @@ if (sec("sizing")) {
     s.addText(Z.intro, { x: 0.4, y: 1.05, w: 12.5, h: 0.5, fontSize: 10, color: GREY, valign: "top", fit: "shrink" });
     table(s, ["Host", "Role", "CPU", "IBM CPU", "RAM (GB)", "IBM RAM", "Storage", "Status"], Z.matrix, { y: 1.6, fontSize: 9, colW: [1.3, 1.6, 0.7, 1.4, 1.0, 1.8, 1.9, 2.8] });
     const y2 = 1.6 + 0.32 * (Z.matrix.length + 1) + 0.25;
-    s.addText([...Z.summary.map((r) => [r[0], r[1]]), ["Platform", (Z.platform_line || "").replace(/^Platform: /, "")]].map((r) => ({ text: `${r[0]}: ${r[1]}`, options: { bullet: true, breakLine: true } })), { x: 0.4, y: y2, w: 12.5, h: Math.max(1.2, 6.3 - y2), fontSize: 10, color: "1F2328", valign: "top", fit: "shrink" });
+    s.addText([...Z.summary.map((r) => [r[0], r[1]]), ["Platform", (Z.platform_line || "").replace(/^Platform: /, "")], ["Virtualization / Hardware Type", Z.hardware_line || ""]].map((r) => ({ text: `${r[0]}: ${r[1]}`, options: { bullet: true, breakLine: true } })), { x: 0.4, y: y2, w: 12.5, h: Math.max(1.2, 6.3 - y2), fontSize: 10, color: "1F2328", valign: "top", fit: "shrink" });
     commentBox(s, cm("sizing"));
     const f = slide("Infrastructure Findings and Recommendations");
     if (Z.non_compliant.length) {

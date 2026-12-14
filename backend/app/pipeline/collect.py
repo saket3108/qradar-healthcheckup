@@ -7,6 +7,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Any
 
+from app.analysis import hwinfo as hwinfo_an
 from app.analysis import hypervisor as hypervisor_an
 from app.parsers import envinfo
 from app.parsers import perfdata as pd
@@ -458,6 +459,7 @@ _EVIDENCE_FILES: tuple[tuple[str, str, Any], ...] = (
     ("dmidecode", r"(^|/)([^/]*dmidecode[^/]*|lshw[^/]*|[^/]*hardware[_-]?info[^/]*)$", lambda t: envinfo.parse_hardware_text(t, "dmidecode")),
     ("os_release", r"(^|/)etc/(os-release|redhat-release)$", lambda t: {"pretty": sysp.parse_os_release(t)}),
     *hypervisor_an.EVIDENCE_FILES,
+    ("qradar_info", r"(^|/)log_qradar_info[^/]*\.(txt|log)$", hwinfo_an.parse_qradar_info),
 )
 _EVIDENCE_PREFIX = re.compile(r"^(?P<prefix>.*?)/?(?:opt/qradar/|var/log/|etc/|system_info/|proc/|sys/class/|VERSION|qradar_version|build_info|buildinfo|qradar-release|installed-rpms|myver)")
 

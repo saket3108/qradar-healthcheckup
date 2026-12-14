@@ -33,7 +33,13 @@ def platform_line(s: dict[str, Any]) -> str:
     return f"Platform: {' and '.join(plats)}{scope}. Hypervisor: " + (", ".join(hyps) if hyps else "not named in the collected evidence") + (" (assessed per host)." if len(hs) > 1 else ".")
 
 
-PLATFORM_HEADER = ["Host", "Role", "Platform", "Hypervisor", "Allocated CPU", "Allocated RAM"]
+def hardware_line(s: dict[str, Any]) -> str:
+    """Per-host CPU virtualization technology and hardware class (kept apart from Platform / Hypervisor)."""
+    parts = [f"{h['hostname']}: {h.get('virtualization_technology') or 'Not Available in Bundle'}, {h.get('hardware_class') or 'Not Available in Bundle'}" for h in s.get("hosts") or []]
+    return "; ".join(parts[:6]) + (f"; +{len(parts) - 6} more" if len(parts) > 6 else "")
+
+
+PLATFORM_HEADER = ["Host", "Role", "Platform", "Hypervisor", "Virtualization", "Hardware Type", "Allocated CPU", "Allocated RAM"]
 
 
 def platform_rows(s: dict[str, Any]) -> list[list[str]]:
@@ -43,6 +49,7 @@ def platform_rows(s: dict[str, Any]) -> list[list[str]]:
         a = h.get("actual") or {}
         unit = {True: "vCPU", False: "cores"}.get(h.get("virtual"), "CPU")
         rows.append([str(h["hostname"]), h["role_name"], h.get("platform") or "Unable to Determine", h.get("hypervisor") or "Unable to Determine",
+                     h.get("virtualization_technology") or "Not Available in Bundle", h.get("hardware_class") or "Not Available in Bundle",
                      f"{_fmt(a['cpu'])} {unit}" if a.get("cpu") is not None else "n/a", f"{_fmt(a['ram_gb'])} GB" if a.get("ram_gb") is not None else "n/a"])
     return rows
 
@@ -115,7 +122,7 @@ def _clip(t: str, n: int) -> str:
 def pptx_payload(s: dict[str, Any]) -> dict[str, Any]:
     sm = s["summary"]
     blocks = finding_blocks(s)
-    return {"has_data": True, "intro": intro_text(s), "summary": summary_rows(s), "matrix": matrix_rows(s)[:9], "platform_line": platform_line(s), "non_compliant": non_compliant_rows(s)[:6],
+    return {"has_data": True, "intro": intro_text(s), "summary": summary_rows(s), "matrix": matrix_rows(s)[:9], "platform_line": platform_line(s), "hardware_line": hardware_line(s), "non_compliant": non_compliant_rows(s)[:6],
             "findings": [[b["host"], b["metric"], b["severity"], _clip(b["observation"], 150), _clip(b["impact"], 110), _clip(b["recommendation"][0] if b["recommendation"] else "", 150)] for b in blocks[:5]],
             "correlations": [f"{c['host']}: {c['text']} {c['evidence']}" for c in s.get("correlations", [])[:3]],
             "score": sm.get("health_score"), "notes": notes(s)[:3]}

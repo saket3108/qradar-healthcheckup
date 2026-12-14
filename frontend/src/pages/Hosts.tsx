@@ -7,7 +7,7 @@ import { Badge, SeverityBadge } from "@/components/ui/badges";
 import { useAssessmentCtx } from "@/pages/AssessmentLayout";
 import { useHosts } from "@/lib/queries";
 import { scoreColor } from "@/lib/utils";
-import type { HostDimensionKey, HostRecord } from "@/types";
+import type { CpuTopology, HostDimensionKey, HostRecord } from "@/types";
 
 const DIM_LABEL: Record<HostDimensionKey, string> = { cpu: "CPU", memory: "Memory", storage: "Storage", deployment: "Deployment", notifications: "Notifications", applications: "Applications", ha: "High Availability", license: "Licence", services: "Services" };
 const DIM_ORDER = Object.keys(DIM_LABEL) as HostDimensionKey[];
@@ -37,12 +37,22 @@ export function HostsTable({ hosts, onSelect }: { hosts: HostRecord[]; onSelect?
   );
 }
 
+const NA_BUNDLE = "Not Available in Bundle";
+
+/** Logical CPUs, sockets, cores per socket and threads per core stay separate (48 logical CPUs are not 48 cores). */
+function cpuTopology(t?: CpuTopology | null): string | null {
+  if (!t) return null;
+  const bits = [t.cpus != null && `${t.cpus} logical CPU(s)`, t.sockets != null && `${t.sockets} socket(s)`, t.cores_per_socket != null && `${t.cores_per_socket} core(s) per socket`, t.threads_per_core != null && `${t.threads_per_core} thread(s) per core`].filter(Boolean);
+  return bits.length ? bits.join(" · ") : null;
+}
+
 function HostDetail({ h }: { h: HostRecord }) {
   const c = h.cpu_data, m = h.memory_data;
   return (
     <div className="space-y-5" data-testid={`host-detail-${h.hostname}`}>
       <p className="text-xs text-muted-foreground">
-        {[["IP", h.ip], ["Host ID", h.host_id], ["Managed host ID", h.managed_host_id], ["Version", h.version], ["Appliance", h.appliance_type], ["Platform", h.platform], ["Hypervisor", h.hypervisor], ["CPU", h.hardware.cpu != null ? `${h.hardware.cpu} ${h.platform === "Virtual Machine" ? "vCPU" : h.platform === "Physical Appliance" ? "cores" : "CPU"}` : null], ["RAM", h.hardware.ram_gb != null ? `${h.hardware.ram_gb} GB` : null]].filter(([, v]) => v != null && v !== "").map(([k, v]) => `${k} ${v}`).join(" · ")}
+        {[["IP", h.ip], ["Host ID", h.host_id], ["Managed host ID", h.managed_host_id], ["Version", h.version], ["Appliance", h.appliance_type], ["Platform", h.platform], ["Hypervisor", h.hypervisor], ["Hardware Type", h.hardware_class ?? NA_BUNDLE], ["Virtualization", h.virtualization_technology ?? NA_BUNDLE], ["CPU", h.hardware.cpu != null ? `${h.hardware.cpu} ${h.platform === "Virtual Machine" ? "vCPU" : h.platform === "Physical Appliance" ? "cores" : "CPU"}` : null], ["RAM", h.hardware.ram_gb != null ? `${h.hardware.ram_gb} GB` : null]].filter(([, v]) => v != null && v !== "").map(([k, v]) => `${k} ${v}`).join(" · ")}
+        {cpuTopology(h.cpu_topology) && <span className="block" data-testid="host-cpu-topology">CPU topology: {cpuTopology(h.cpu_topology)}</span>}
         {h.bundle === "not_collected" && " · No logs or performance data were collected from this host."}
       </p>
       {h.correlations.length > 0 && <div className="space-y-2">{h.correlations.map((x, i) => (

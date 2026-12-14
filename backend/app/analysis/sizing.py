@@ -287,6 +287,7 @@ def analyse_sizing(topo: dict[str, Any] | None, env: dict[str, Any] | None, perf
             "hostname": n.get("hostname"), "ip": n.get("ip"), "role": n.get("role"), "role_name": role["name"], "model": role["model"],
             "model_source": "derived from the host role (no appliance type in the bundle)" if not n.get("appliance_type") else "bundle",
             "appliance_type": n.get("appliance_type"), "platform": hz.get("platform"), "hypervisor": hz.get("hypervisor") or hv.UNKNOWN, "virtual": hvirt,
+            "virtualization_technology": hz.get("virtualization_technology"), "hardware_class": hz.get("hardware_class"), "cpu_topology": hz.get("cpu_topology"),
             "platform_label": "Physical" if hvirt is False else "Virtual" if hvirt else "Unknown", "version": n.get("version") or detected,
             "tier": {"label": label, "basis": basis, "eps": eps, "fpm": fpm, "ambiguous": amb},
             "actual": {"cpu": cpus, "ram_gb": ram_gb, "disk_gb": disk_gb}, "store": store, "utilisation": util,

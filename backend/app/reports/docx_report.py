@@ -263,7 +263,7 @@ def build_docx(model: dict[str, Any]) -> bytes:
         vrows = deploy_lic.virt_host_rows(model)
         if len(vrows) > 1 or (vrows and deploy_lic.virt_note(model)):
             doc.add_heading("Virtualization by host", 2)
-            _table(doc, [deploy_lic.VIRT_HEADER] + vrows, [3, 2.6, 3, 3.2, 5.2])
+            _table(doc, [deploy_lic.VIRT_HEADER] + vrows, [2.4, 1.8, 2.4, 2.2, 2.6, 2.0, 3.1])
             if deploy_lic.virt_note(model):
                 _p(doc, deploy_lic.virt_note(model), size=9.5)
         nodes = model["topology"].get("nodes", [])
@@ -571,7 +571,7 @@ def build_docx(model: dict[str, Any]) -> bytes:
             _p(doc, sizing_report.intro_text(sz), size=9.5)
             _table(doc, [["Attribute", "Value"]] + sizing_report.summary_rows(sz), [9, 8])
             doc.add_heading("Platform and Installed Resources", 2)
-            _table(doc, [sizing_report.PLATFORM_HEADER] + sizing_report.platform_rows(sz), [3, 3, 3, 3.4, 2.1, 2])
+            _table(doc, [sizing_report.PLATFORM_HEADER] + sizing_report.platform_rows(sz), [2.2, 2.2, 2.2, 2.0, 2.4, 1.9, 1.8, 1.8])
             doc.add_heading("Host Compliance Matrix", 2)
             _table(doc, [sizing_report.MATRIX_HEADER] + sizing_report.matrix_rows(sz), [2.2, 2.4, 1.1, 2.4, 1.5, 2.6, 2.4, 2.6], sev_col=7, hex_map=sizing_report.STATUS_HEX)
             doc.add_heading("Non-Compliant Systems", 2)

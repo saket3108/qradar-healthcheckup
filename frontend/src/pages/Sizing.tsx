@@ -7,6 +7,7 @@ import { useComments, useSaveComment, useSizing } from "@/lib/queries";
 import { scoreColor } from "@/lib/utils";
 import type { SizingHost, SizingMetric } from "@/types";
 
+const NA_BUNDLE = "Not Available in Bundle";
 const n = (v: number | null | undefined) => (v == null ? "n/a" : Number.isInteger(v) ? String(v) : v.toFixed(1));
 
 function Cell({ m, unit = "" }: { m: SizingMetric; unit?: string }) {
@@ -18,7 +19,7 @@ export function ComplianceMatrix({ hosts }: { hosts: SizingHost[] }) {
     <div className="overflow-x-auto">
       <table className="w-full text-sm" aria-label="Host compliance matrix">
         <thead><tr className="border-b text-left [&>th]:py-2 [&>th]:pr-3">
-          {["Host", "Role", "Platform", "Hypervisor", "CPU", "IBM CPU", "RAM (GB)", "IBM RAM", "Storage", "Status"].map((h) => <th key={h} className="label-caps">{h}</th>)}
+          {["Host", "Role", "Platform", "Hypervisor", "Virtualization", "Hardware Type", "CPU", "IBM CPU", "RAM (GB)", "IBM RAM", "Storage", "Status"].map((h) => <th key={h} className="label-caps">{h}</th>)}
         </tr></thead>
         <tbody>
           {hosts.map((h) => (
@@ -26,6 +27,7 @@ export function ComplianceMatrix({ hosts }: { hosts: SizingHost[] }) {
               <td className="font-medium">{h.hostname}</td>
               <td>{h.role_name}</td>
               <td className="text-muted-foreground">{h.platform_label}</td><td className="text-muted-foreground">{h.hypervisor ?? "Unable to Determine"}</td>
+              <td className="text-muted-foreground" data-testid={`sz-virt-${h.hostname}`}>{h.virtualization_technology ?? NA_BUNDLE}</td><td className="text-muted-foreground" data-testid={`sz-hw-${h.hostname}`}>{h.hardware_class ?? NA_BUNDLE}</td>
               <td><div className="flex items-center gap-1.5"><Cell m={h.cpu} /><SizingStatusBadge status={h.cpu.status} label="" /></div></td>
               <td className="tabular-nums">{n(h.cpu.rec)} <span className="text-xs text-muted-foreground">(min {n(h.cpu.min)})</span></td>
               <td><div className="flex items-center gap-1.5"><Cell m={h.ram} /><SizingStatusBadge status={h.ram.status} label="" /></div></td>

@@ -11,6 +11,7 @@ import logging
 import re
 from typing import Any
 
+from app.analysis import hwinfo
 from app.analysis import hypervisor as hv
 from app.parsers import envinfo
 
@@ -169,6 +170,22 @@ def install_type(console: dict[str, Any] | None, dep: dict[str, Any] | None, dfi
     n_src = len({s for _, s, _ in hits})
     label = "Software Install" if kind == "software" else "Hardware Appliance"
     return field("install_type", "Installation Type", label, source=" + ".join(sorted({s for _, s, _ in hits})), record=hits[0][2], confidence=0.95 if n_src >= 2 else 0.85)
+
+
+def hardware_fields(disc: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Overview ``virtualization_technology`` (CPU capability, never a hypervisor) and ``hardware_class`` fields."""
+    s = disc["hardware"]
+    out = []
+    for key, label, state, src in (("virtualization_technology", "Virtualization Technology", s["vt_state"], s["vt_source"]),
+                                   ("hardware_class", "Hardware Type", s["hc_state"], s["hc_source"])):
+        have = [h for h in disc["hosts"] if h.get(key)]
+        out.append(field(key, label, s[key], source=src.get("source"), record=src.get("record"), confidence=0.95 if state != "missing" else 0.0,
+                         missing_text=hwinfo.NOT_AVAILABLE, reason="not found in log_qradar_info*.txt in the bundle",
+                         detail={"section": src.get("section"), "validation": "Validated" if state != "missing" else "Not found", "state": state,
+                                 "hosts_total": s["hosts_total"], "hosts_reported": len(have),
+                                 "per_host": [{"hostname": h.get("hostname"), "ip": h.get("ip"), "role": h.get("role"), "value": h.get(key),
+                                               **(h.get("hw_sources") or {}).get(key, {})} for h in disc["hosts"]]}))
+    return out[0], out[1]
 
 
 def virtualization_fields(disc: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -455,8 +472,9 @@ def build_overview_validation(*, topo: dict[str, Any], dep: dict[str, Any] | Non
     # install type / platform
     hw = pick_hardware(evidence, console)
     F["install_type"] = install_type(console, dep, dfiles, lic.get("licenses") or [], hw)
-    disc = hv.discover(topo, evidence, dfiles, hosts["console_id"])
+    disc = hwinfo.attach(hv.discover(topo, evidence, dfiles, hosts["console_id"]), evidence)
     F["platform"], F["hypervisor"] = virtualization_fields(disc)
+    F["virtualization_technology"], F["hardware_class"] = hardware_fields(disc)
 
     # hosts
     ok = hosts["result"] != "FAIL"
@@ -501,5 +519,6 @@ def environment_view(fields: dict[str, dict[str, Any]]) -> dict[str, Any]:
     def g(k: str) -> Any:
         return fields.get(k, {}).get("value")
     return {"version": g("version"), "fix_pack": g("fix_pack"), "build": g("build"), "os": g("os"), "install_type": g("install_type"),
-            "platform": g("platform"), "hypervisor": g("hypervisor"), "deployment_type": g("deployment_type"), "console_count": g("console_count"),
+            "platform": g("platform"), "hypervisor": g("hypervisor"), "virtualization_technology": g("virtualization_technology"),
+            "hardware_class": g("hardware_class"), "deployment_type": g("deployment_type"), "console_count": g("console_count"),
             "managed_hosts": g("managed_hosts"), "app_hosts": g("app_hosts"), "detected_hosts": g("detected_hosts")}

@@ -206,7 +206,7 @@ def test_sizing_report_rows_show_platform_next_to_installed_resources():
     nodes = [_node("c", "Console", 24, 64, {"platform": "Virtual Machine", "hypervisor": "VMware"})]
     z = sizing.analyse_sizing({"nodes": nodes, "version": {"value": "7.6.0.0"}}, {}, {}, {})
     assert sizing_report.PLATFORM_HEADER[:4] == ["Host", "Role", "Platform", "Hypervisor"]
-    assert sizing_report.platform_rows(z)[0][0:1] + sizing_report.platform_rows(z)[0][2:] == ["c", "Virtual Machine", "VMware", "24 vCPU", "64 GB"]
+    assert sizing_report.platform_rows(z)[0][0:1] + sizing_report.platform_rows(z)[0][2:] == ["c", "Virtual Machine", "VMware", "Not Available in Bundle", "Not Available in Bundle", "24 vCPU", "64 GB"]
     assert "Hypervisor: VMware" in sizing_report.platform_line(z)
     two = sizing.analyse_sizing({"nodes": nodes + [_node("ep", "EP", 8, 32, None)], "version": {"value": "7.6.0.0"}}, {}, {}, {})
     assert "1 of 2 hosts determined" in sizing_report.platform_line(two) and "Unable to Determine and" not in sizing_report.platform_line(two)
@@ -242,7 +242,7 @@ def test_environment_rows_have_hypervisor_right_after_platform(mixed_model):
 def test_host_level_table_lists_each_host_and_its_evidence(mixed_model):
     rows = deploy_lic.virt_host_rows(mixed_model)
     assert [(r[0], r[2], r[3]) for r in rows] == [("Console01", "Virtual Machine", "VMware"), ("EP01", "Virtual Machine", "KVM"), ("EC01", "Physical Appliance", "Not Applicable")]
-    assert "dmidecode" in rows[0][4] and "systemd-detect-virt = kvm" in rows[1][4]
+    assert "dmidecode" in rows[0][6] and "systemd-detect-virt = kvm" in rows[1][6]
 
 
 def test_host_table_gets_platform_and_hypervisor_columns(mixed_model):

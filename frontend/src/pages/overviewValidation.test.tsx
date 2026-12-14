@@ -70,4 +70,24 @@ describe("Overview data validation", () => {
     const ov = fx.overview as unknown as OverviewData;
     expect(ov.licensing.fpm.current).toBeNull();
   });
+
+  it("Virtualization Technology and Hardware Type are separate from Hypervisor; a missing value reads 'Not Available in Bundle', never Disabled", async () => {
+    mockApi(); renderApp(`/assessments/${AID}/overview`);
+    expect(await screen.findByTestId("env-Virtualization Technology")).toHaveTextContent("Not Available in Bundle");
+    expect(screen.getByTestId("env-Hardware Type")).toHaveTextContent("Not Available in Bundle");
+    expect(screen.getByTestId("env-Virtualization Technology")).not.toHaveTextContent(/disabled/i);
+  });
+
+  it("shows the validated VT-x / AMD-V and hardware class values with their evidence, without touching Platform or Hypervisor", async () => {
+    const ov = fx.overview as unknown as OverviewData;
+    const fld = (key: string, label: string, display: string, section: string) => ({ key, label, value: display, display, source: "log_qradar_info.20261211.txt", record: display, confidence: 0.95, status: "validated", reason: null, detail: { section } });
+    const env = { ...ov.environment, validation: { ...ov.environment.validation!, fields: { ...ov.environment.validation!.fields,
+      virtualization_technology: fld("virtualization_technology", "Virtualization Technology", "VT-x", "LSCPU"), hardware_class: fld("hardware_class", "Hardware Type", "xx29", "HARDWARE CLASS") } } };
+    mockApi({ [`GET /api/assessments/${AID}/overview`]: { ...ov, environment: env } }); renderApp(`/assessments/${AID}/overview`);
+    expect(await screen.findByTestId("env-Virtualization Technology")).toHaveTextContent("VT-x");
+    expect(screen.getByTestId("env-Hardware Type")).toHaveTextContent("xx29");
+    expect(screen.getByTestId("env-Hardware Type").title).toContain("Section: HARDWARE CLASS");
+    expect(screen.getByTestId("env-Hypervisor")).not.toHaveTextContent("VT-x");
+    expect(screen.getByTestId("env-Platform")).not.toHaveTextContent("VT-x");
+  });
 });

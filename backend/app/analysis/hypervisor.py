@@ -200,7 +200,7 @@ def _signals_for(kind: str, p: dict[str, Any], path: str) -> list[dict[str, Any]
     elif kind == "hv_whatvirt":
         for v in p.get("values") or []:
             out.append(_sig("virt-what", path, f"virt-what reports {v}", True, _VIRT_WHAT[v]))
-    elif kind == "hv_lscpu":
+    elif kind in ("hv_lscpu", "qradar_info"):                         # qradar_info = the LSCPU section of log_qradar_info*.txt
         name = _vendor_name(p["vendor"]) if p.get("vendor") else None
         if p.get("vendor"):
             out.append(_sig("lscpu", path, f"Hypervisor vendor: {p['vendor']}" + (f"; Virtualization type: {p['virt_type']}" if p.get("virt_type") else ""), True, name,
@@ -336,7 +336,7 @@ def discover(topo: dict[str, Any] | None, evidence: dict[str, Any] | None, dfile
         return str(n.get("id") or n.get("hostname"))
 
     sysdmi: dict[str, dict[str, Any]] = {}                          # /sys/class/dmi/id keeps vendor and product in separate files
-    for kind in (*KINDS, "pci"):
+    for kind in (*KINDS, "qradar_info", "pci"):
         for e in (evidence or {}).get(kind) or []:
             node = owner_of(e.get("prefix") or "", nodes, console)
             if kind in ("hv_sysvendor", "hv_sysproduct"):
@@ -418,7 +418,8 @@ def summarise(hosts: list[dict[str, Any]]) -> dict[str, Any]:
 
 def node_view(h: dict[str, Any]) -> dict[str, Any]:
     """Compact per-host record attached to topology nodes and used by the host, sizing and report tables."""
-    return {k: h.get(k) for k in ("platform", "hypervisor", "validation", "source", "method", "record", "reason", "note", "conflicts")}
+    return {k: h.get(k) for k in ("platform", "hypervisor", "validation", "source", "method", "record", "reason", "note", "conflicts",
+                                  "virtualization_technology", "hardware_class", "cpu_topology", "hw_sources")}
 
 
 def label(h: dict[str, Any] | None) -> tuple[str, str]:

@@ -251,7 +251,7 @@ def build_pdf(model: dict[str, Any]) -> bytes:
         story.append(tbl(rows, [55 * mm, 115 * mm], st))
         vrows = deploy_lic.virt_host_rows(model)
         if len(vrows) > 1 or (vrows and deploy_lic.virt_note(model)):
-            story += [Paragraph("Virtualization by host", st["H2"]), tbl([deploy_lic.VIRT_HEADER] + vrows, [34 * mm, 28 * mm, 28 * mm, 32 * mm, 48 * mm], st)]
+            story += [Paragraph("Virtualization by host", st["H2"]), tbl([deploy_lic.VIRT_HEADER] + vrows, [24 * mm, 18 * mm, 24 * mm, 22 * mm, 26 * mm, 20 * mm, 36 * mm], st)]
             if deploy_lic.virt_note(model):
                 story.append(Paragraph(esc(deploy_lic.virt_note(model)), st["B"]))
         nodes = model["topology"].get("nodes", [])
@@ -615,7 +615,7 @@ def build_pdf(model: dict[str, Any]) -> bytes:
             story.append(Paragraph(esc(sizing_report.intro_text(sz)), st["B"]))
             story.append(tbl([["Attribute", "Value"]] + sizing_report.summary_rows(sz), [90 * mm, 80 * mm], st))
             story += [Paragraph("Platform and Installed Resources", st["H2"]),
-                      tbl([sizing_report.PLATFORM_HEADER] + sizing_report.platform_rows(sz), [30 * mm, 30 * mm, 28 * mm, 32 * mm, 25 * mm, 25 * mm], st)]
+                      tbl([sizing_report.PLATFORM_HEADER] + sizing_report.platform_rows(sz), [22 * mm, 22 * mm, 22 * mm, 20 * mm, 24 * mm, 20 * mm, 20 * mm, 20 * mm], st)]
             story.append(Paragraph("Host Compliance Matrix", st["H2"]))
             mrows = sizing_report.matrix_rows(sz)
             story.append(tbl([sizing_report.MATRIX_HEADER] + [r[:-1] + [status_cell(r[-1])] for r in mrows],

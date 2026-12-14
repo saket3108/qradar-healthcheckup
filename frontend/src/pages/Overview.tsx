@@ -35,6 +35,18 @@ function VRow({ f, k }: { f?: ValidatedField; k: string }) {
   );
 }
 
+/** CPU virtualization technology (VT-x / AMD-V / SVM) and QRadar hardware class: a CPU capability / appliance class, never a hypervisor. */
+function HwRow({ f, k }: { f?: ValidatedField; k: string }) {
+  const ok = f?.status === "validated";
+  const tip = f ? `Source: ${f.source ?? "none"}${f.record ? `\nRecord: ${f.record}` : ""}${f.detail?.section ? `\nSection: ${String(f.detail.section)}` : ""}` : "No validation data";
+  return (
+    <div className="flex items-center justify-between gap-3 border-b py-2 text-sm last:border-0" title={tip} data-testid={`env-${k}`}>
+      <span className="text-muted-foreground">{k}</span>
+      <span className="text-right font-medium">{ok ? f!.display : <span className="text-muted-foreground">{f?.display ?? "Not Available in Bundle"}</span>}</span>
+    </div>
+  );
+}
+
 const VIRT_TONE: Record<string, "ok" | "medium" | "critical" | "neutral"> = { Confirmed: "ok", Inferred: "medium", "Insufficient Evidence": "neutral", "Conflicting Evidence": "critical" };
 
 /** Hypervisor row: same layout as the other rows, but the badge states how well the evidence supports it (no percentages). */
@@ -62,11 +74,11 @@ function VirtualizationDetails({ v }: { v?: Virtualization }) {
       <summary className="cursor-pointer text-xs font-medium text-muted-foreground">Virtualization by host ({v.hosts.length}) and evidence</summary>
       <div className="mt-2 overflow-x-auto">
         <table className="w-full text-xs" aria-label="Virtualization by host">
-          <thead><tr className="border-b text-left [&>th]:py-1.5 [&>th]:pr-3">{["Host", "Role", "Platform", "Hypervisor", "Validation"].map((x) => <th key={x} className="label-caps">{x}</th>)}</tr></thead>
+          <thead><tr className="border-b text-left [&>th]:py-1.5 [&>th]:pr-3">{["Host", "Role", "Platform", "Hypervisor", "Virtualization", "Hardware Type", "Validation"].map((x) => <th key={x} className="label-caps">{x}</th>)}</tr></thead>
           <tbody>
             {v.hosts.map((h) => (
               <tr key={String(h.host_id ?? h.hostname)} className="border-b align-top last:border-0 [&>td]:py-1.5 [&>td]:pr-3" data-testid={`virt-${h.hostname}`}>
-                <td className="font-medium">{h.hostname}</td><td>{h.role ?? "-"}</td><td>{h.platform}</td><td>{h.hypervisor}</td>
+                <td className="font-medium">{h.hostname}</td><td>{h.role ?? "-"}</td><td>{h.platform}</td><td>{h.hypervisor}</td><td data-testid={`virt-tech-${h.hostname}`}>{h.virtualization_technology ?? "Not Available in Bundle"}</td><td data-testid={`virt-hw-${h.hostname}`}>{h.hardware_class ?? "Not Available in Bundle"}</td>
                 <td><Badge tone={VIRT_TONE[h.validation] ?? "neutral"}>{h.validation}</Badge></td>
               </tr>
             ))}
@@ -78,6 +90,7 @@ function VirtualizationDetails({ v }: { v?: Virtualization }) {
               <span className="font-medium text-foreground">{h.hostname}</span>
               {h.evidence.length ? h.evidence.map((x, i) => <span key={i} className="block pl-3">{x.method}: {x.record} <span className="opacity-70">({x.source})</span></span>)
                 : <span className="block pl-3">No virtualization evidence for this host was found in the bundle.</span>}
+              {Object.entries(h.hw_sources ?? {}).filter(([k]) => k !== "cpu_topology").map(([k, x]) => <span key={`hw-${k}`} className="block pl-3">{k === "hardware_class" ? "Hardware class" : "Virtualization technology"}: {x.record} <span className="opacity-70">({x.source}, section {x.section}, validated)</span></span>)}
               {h.conflicts.map((c, i) => <span key={`c${i}`} className="block pl-3 text-red-500">Conflict: {c}</span>)}
               {h.reason && h.hypervisor === "Unable to Determine" && <span className="block pl-3">{h.reason}</span>}
               {h.note && <span className="block pl-3">{h.note}</span>}
@@ -99,6 +112,7 @@ function EnvCard({ e }: { e: Environment }) {
     <Section title="Environment information">
       <VRow k="QRadar version" f={ver} /><VRow k="Fix pack" f={F.fix_pack} /><VRow k="Build" f={F.build} /><VRow k="Operating system" f={F.os} />
       <VRow k="Deployment type" f={F.deployment_type} /><VRow k="Installation type" f={F.install_type} /><VRow k="Platform" f={F.platform} /><HypervisorRow f={F.hypervisor} v={e.validation?.virtualization} />
+      <HwRow k="Virtualization Technology" f={F.virtualization_technology} /><HwRow k="Hardware Type" f={F.hardware_class} />
       <VRow k="Console count" f={F.console_count} /><VRow k="Managed hosts" f={F.managed_hosts} /><VRow k="App hosts" f={F.app_hosts} />
       {h && <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted-foreground" data-testid="host-validation">
         <Badge tone={h.result === "PASS" ? "ok" : h.result === "WARN" ? "medium" : "critical"}>Validation {h.result}</Badge>

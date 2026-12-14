@@ -108,7 +108,8 @@ def eps_text(h: dict[str, Any]) -> str | None:
 
 def identity_text(h: dict[str, Any]) -> str:
     bits = [("IP", h.get("ip")), ("Host ID", h.get("host_id")), ("Managed host ID", h.get("managed_host_id")), ("Version", h.get("version")),
-            ("Appliance", h.get("appliance_type")), ("Platform", h.get("platform")), ("Hypervisor", h.get("hypervisor"))]
+            ("Appliance", h.get("appliance_type")), ("Platform", h.get("platform")), ("Hypervisor", h.get("hypervisor")),
+            ("Hardware Type", h.get("hardware_class")), ("Virtualization", h.get("virtualization_technology"))]
     txt = " | ".join(f"{k} {v}" for k, v in bits if v)
     if h.get("bundle") == "not_collected":
         txt += " | No logs or performance data were collected from this host."

@@ -39,7 +39,10 @@ export interface VirtEvidence { method: string; source: string | null; record: s
 export interface HostVirtualization {
   hostname: string | null; ip: string | null; role: string | null; host_id: string | number | null; platform: string; hypervisor: string; validation: VirtValidation
   reason: string | null; note: string | null; conflicts: string[]; source: string | null; method: string | null; record: string | null; evidence: VirtEvidence[]
+  virtualization_technology?: string | null; hardware_class?: string | null; cpu_topology?: CpuTopology | null; hw_sources?: Record<string, HwSource>
 }
+export interface CpuTopology { cpus?: number; model?: string; sockets?: number; cores_per_socket?: number; threads_per_core?: number }
+export interface HwSource { source: string; section: string; record: string }
 export interface Virtualization {
   hosts: HostVirtualization[]; unassigned: string[]
   summary: { platform: string; hypervisor: string; validation: VirtValidation; hosts_total: number; hosts_determined: number; mixed: boolean; distinct: string[]
@@ -47,7 +50,7 @@ export interface Virtualization {
 }
 export interface OverviewValidation { fields: Record<string, ValidatedField>; hosts: HostValidation; audit: AuditRow[]; all_validated: boolean; rule: string; virtualization?: Virtualization }
 export interface Environment {
-  version: string | null; fix_pack: string | null; build: string | null; os?: string | null; deployment_type: string | null; install_type: string | null; platform: string | null; hypervisor?: string | null
+  version: string | null; fix_pack: string | null; build: string | null; os?: string | null; deployment_type: string | null; install_type: string | null; platform: string | null; hypervisor?: string | null; virtualization_technology?: string | null; hardware_class?: string | null
   hosts: number | null; console: string | null; console_count?: number | null; managed_hosts?: number | null; app_hosts?: number | null; detected_hosts?: number | null
   source_files?: number; supported_line?: boolean
   version_source?: string | null; version_consistent?: boolean | null; version_candidates?: { version: string; source: string; host: string | null }[]
@@ -58,7 +61,7 @@ export interface TopoNode {
   id: string; hostname: string; ip: string | null; role: string; status_raw: string | null; version: string | null; components: string[]
   ha_role: string | null; ha_peer: string | null; ha_status: string | null; eps: number | null; fpm: number | null; token: boolean | null
   cpu_cores: number | null; memory_bytes: number | null; disk_bytes: number | null; last_seen: string | null; perf_key?: string | null; os: string | null
-  virtualization?: { platform: string; hypervisor: string; validation: VirtValidation } | null
+  virtualization?: { platform: string; hypervisor: string; validation: VirtValidation; virtualization_technology?: string | null; hardware_class?: string | null } | null
   notifications: number; status: "healthy" | "warning" | "critical" | "unknown" | string; health: number
   role_confidence?: number; role_sources?: string[]; conflicts?: string[]; capabilities?: string[]
   evidence?: { source: string; role: string | null; weight: number; detail: string }[]
@@ -340,7 +343,7 @@ export interface SizingFinding {
 }
 export interface SizingHost {
   hostname: string; ip: string | null; role: string; role_name: string; model: string; model_source: string; appliance_type: string | null
-  platform: string | null; hypervisor?: string | null; virtual: boolean | null; platform_label: string; version: string | null
+  platform: string | null; hypervisor?: string | null; virtualization_technology?: string | null; hardware_class?: string | null; virtual: boolean | null; platform_label: string; version: string | null
   tier: { label: string; basis: string; eps: number | null; fpm: number | null; ambiguous: boolean }
   actual: { cpu: number | null; ram_gb: number | null; disk_gb: number | null }
   store: { size_gb: number; use_pct: number | null; free_gb: number | null } | null
@@ -375,7 +378,7 @@ export interface HostCorrelation { severity: string; conclusion: string; evidenc
 export interface HostRecord {
   hostname: string; ip: string | null; role: string | null; role_name: string | null; host_id: number | string | null; managed_host_id: number | string | null
   version: string | null; appliance_type: string | null; components: string[]; console: boolean; ha_role: string | null; ha_peer: string | null; ha_status: string | null
-  platform: string | null; hypervisor?: string | null; virtualization?: Omit<HostVirtualization, "hostname" | "ip" | "role" | "host_id" | "evidence"> | null
+  platform: string | null; hypervisor?: string | null; virtualization_technology?: string | null; hardware_class?: string | null; cpu_topology?: CpuTopology | null; virtualization?: Omit<HostVirtualization, "hostname" | "ip" | "role" | "host_id" | "evidence"> | null
   bundle: "collected" | "not_collected"; hardware: { cpu: number | null; ram_gb: number | null; disk_gb: number | null }
   dimensions: Record<HostDimensionKey, HostDimension>; score: number | null; status: HostStatus; weakest: HostDimensionKey | null
   cpu_data: { measured: boolean; avg?: number; peak?: number; p95?: number | null; saturation_pct?: number; cores?: number | null }

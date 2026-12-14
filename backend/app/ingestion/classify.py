@@ -8,6 +8,8 @@ CATEGORIES = ("deployment", "perfdata", "hostcontext", "autoupdate", "db_dump", 
 
 _RULES: list[tuple[str, re.Pattern[str]]] = [
     ("deployment", re.compile(r"(^|/)deployment[^/]*\.xml(\.gz)?$|(^|/)(globalconfig|staging)/[^/]*deployment[^/]*\.xml$", re.I)),
+    # get_logs system-information dump (LSCPU / HARDWARE CLASS / SYSTEM INFO sections); date-stamped name
+    ("system", re.compile(r"(^|/)log_qradar_info[^/]*\.(txt|log)(\.gz)?$", re.I)),
     # QRadar systemStabMon collector output (PERFDATA_LOGS) and generic performance-collector directories;
     # includes the daily *.gz rotations so older days are not lost.
     ("perfdata", re.compile(r"(^|/)systemStabMon/|(^|/)PERFDATA_LOGS/|(^|/)(sysstat|performance|perf_?data)/|"

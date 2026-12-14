@@ -245,6 +245,12 @@ def vtext(model: dict[str, Any], key: str) -> str:
     return f["display"] if f and f.get("status") == "validated" else UNABLE
 
 
+def hw_text(model: dict[str, Any], key: str) -> str:
+    """CPU virtualization technology / QRadar hardware class; "Not Available in Bundle" when log_qradar_info did not provide it."""
+    f = _fields(model).get(key)
+    return f["display"] if f and f.get("status") == "validated" else NOT_IN_BUNDLE_HW
+
+
 def hypervisor_text(model: dict[str, Any]) -> str:
     """Validated hypervisor of the environment; "Unable to Determine" (never a guess) when no collected file names it."""
     f = _fields(model).get("hypervisor")
@@ -256,15 +262,17 @@ def virtualization(model: dict[str, Any]) -> dict[str, Any]:
 
 
 def virt_host_rows(model: dict[str, Any]) -> list[list[str]]:
-    """Compact per-host table (Host, Role, Platform, Hypervisor, Evidence) - every host is reported on its own evidence."""
+    """Compact per-host table (Host, Role, Platform, Hypervisor, Virtualization, Hardware Type, Evidence) - every host is reported on its own evidence."""
     rows = []
     for h in virtualization(model).get("hosts") or []:
-        ev = f"{h['method']}: {h['record']}"[:90] if h.get("method") and h.get("record") else "No hypervisor evidence in the bundle"
-        rows.append([str(h.get("hostname") or "-"), role_name(h.get("role")), h.get("platform") or "Unable to Determine", h.get("hypervisor") or "Unable to Determine", ev])
+        ev = f"{h['method']}: {h['record']}"[:60] if h.get("method") and h.get("record") else "No hypervisor evidence in the bundle"
+        rows.append([str(h.get("hostname") or "-"), role_name(h.get("role")), h.get("platform") or "Unable to Determine", h.get("hypervisor") or "Unable to Determine",
+                     h.get("virtualization_technology") or NOT_IN_BUNDLE_HW, h.get("hardware_class") or NOT_IN_BUNDLE_HW, ev])
     return rows
 
 
-VIRT_HEADER = ["Host", "Role", "Platform", "Hypervisor", "Evidence"]
+NOT_IN_BUNDLE_HW = "Not Available in Bundle"
+VIRT_HEADER = ["Host", "Role", "Platform", "Hypervisor", "Virtualization", "Hardware Type", "Evidence"]
 
 
 def virt_note(model: dict[str, Any]) -> str | None:
@@ -292,6 +300,7 @@ def env_rows(model: dict[str, Any]) -> list[list[str]]:
     rows = [["QRadar version", version_text(model)], ["Fix pack", vtext(model, "fix_pack")], ["Build", vtext(model, "build")],
             ["Operating system", vtext(model, "os")], ["Deployment type", vtext(model, "deployment_type")],
             ["Installation type", vtext(model, "install_type")], ["Platform", vtext(model, "platform")], ["Hypervisor", hypervisor_text(model)],
+            ["Virtualization technology", hw_text(model, "virtualization_technology")], ["Hardware type", hw_text(model, "hardware_class")],
             ["Console count", vtext(model, "console_count")], ["Managed hosts", vtext(model, "managed_hosts")],
             ["Detected hosts", vtext(model, "detected_hosts")]]
     return rows if f else [[k, UNABLE] for k, _ in rows]
