@@ -262,6 +262,15 @@ def build_findings(a: dict[str, Any]) -> list[dict[str, Any]]:
                            "description": f"IBM QRadar {sizing.get('version', {}).get('ibm_table')} sizing guidance for a {h['role_name']} "
                                           f"({h['tier']['label']}); see {sizing.get('source')}."}))
 
+    # ---- historical EPS vs licence threshold (only when the history supports a finding) ----------------------------------------------------
+    for v in (a.get("eps_history") or {}).get("views", []):
+        z = v.get("assessment") or {}
+        code = "LICH_DROPS_AT_CAPACITY" if z.get("scenario") == "D" else "LICH_PEAK_ABOVE_THRESHOLD" if z.get("scenario") == "C" and z.get("recurring") else "LICH_NEAR_CAPACITY" if z.get("scenario") == "B" else None
+        if not code:
+            continue
+        out.append(make_finding(code, source="licensing", severity=z["severity"], source_ref=f"eps_history:{v['key']}", category="licensing", hosts=[] if v["key"] == "environment" else [v["host"]],
+                                observation=z["observation"] + " " + (z.get("decision") or ""), evidence=z.get("evidence"), root_cause="Measured from the get_logs pipeline files; see the EPS history on the Licensing tab.",
+                                title=f"{v['host']}: " + kb.BY_CODE[code].title))
     # ---- EPS & capacity planning (the capacity module already holds the evidence, calculation and recommendation) --------------
     for cf in (a.get("capacity") or {}).get("findings", []):
         if cf["code"] == "CAP_FORWARD_DROPS":

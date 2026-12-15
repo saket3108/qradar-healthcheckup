@@ -356,5 +356,256 @@
   },
   "licensed_validated": true,
   "usage_validated": true
+ },
+ "eps_history": {
+  "available": true,
+  "views": [
+   {
+    "key": "deep",
+    "host": "deep",
+    "role": "Console",
+    "stage": "ec_ingress",
+    "basis": "Event Collector ingress (incoming events)",
+    "source": "pipelinePerformanceCsvFiles/pipeline_performance_ecs_ec_ingress.csv",
+    "average": 124.51,
+    "total_events": 46691,
+    "valid_seconds": 375,
+    "missing_seconds": 0,
+    "samples": 25,
+    "excluded": {
+     "no_timestamp": 0,
+     "invalid_value": 0,
+     "duplicate_timestamp": 0
+    },
+    "current": 123.41,
+    "peak_60s": 197.99,
+    "peak_sampled_average": 126.23,
+    "max_seen": 791.58,
+    "observation": {
+     "start": "2026-12-01T03:50:21",
+     "end": "2026-12-01T03:56:21",
+     "span_seconds": 360,
+     "span_text": "6 minutes",
+     "label": "December 1, 03:50 - 03:56"
+    },
+    "interval": {
+     "seconds": 15.0,
+     "label": "15-second samples",
+     "bucket": 1,
+     "rate_window_seconds": 60,
+     "avg_label": "60-Second Average EPS",
+     "peak_label": "Peak EPS in Last 60s"
+    },
+    "threshold": {
+     "value": 1000.0,
+     "basis": "Current Allocated EPS Threshold",
+     "source": "licence pool allocation",
+     "historical": false,
+     "note": "The current allocation is drawn across the whole period; the bundle does not prove it was the entitlement at each point in time.",
+     "collector_threshold": 1004.0
+    },
+    "above": {
+     "runs": 0,
+     "seconds": 0,
+     "longest_seconds": 0,
+     "peak": null,
+     "list": []
+    },
+    "series": [
+     {
+      "t": "2026-12-01T03:50:21",
+      "avg": 123.71,
+      "peak": 197.99
+     },
+     {
+      "t": "2026-12-01T03:50:36",
+      "avg": 123.91,
+      "peak": 197.99
+     },
+     {
+      "t": "2026-12-01T03:50:51",
+      "avg": 123.8,
+      "peak": 197.99
+     },
+     {
+      "t": "2026-12-01T03:51:06",
+      "avg": 123.66,
+      "peak": 197.99
+     },
+     {
+      "t": "2026-12-01T03:51:21",
+      "avg": 122.91,
+      "peak": 178.99
+     },
+     {
+      "t": "2026-12-01T03:51:36",
+      "avg": 123.82,
+      "peak": 178.99
+     },
+     {
+      "t": "2026-12-01T03:51:51",
+      "avg": 125.22,
+      "peak": 178.99
+     },
+     {
+      "t": "2026-12-01T03:52:06",
+      "avg": 125.23,
+      "peak": 178.99
+     },
+     {
+      "t": "2026-12-01T03:52:21",
+      "avg": 123.15,
+      "peak": 181.39
+     },
+     {
+      "t": "2026-12-01T03:52:36",
+      "avg": 125.91,
+      "peak": 181.39
+     },
+     {
+      "t": "2026-12-01T03:52:51",
+      "avg": 125.36,
+      "peak": 181.39
+     },
+     {
+      "t": "2026-12-01T03:53:06",
+      "avg": 126.18,
+      "peak": 181.39
+     },
+     {
+      "t": "2026-12-01T03:53:21",
+      "avg": 123.78,
+      "peak": 174.19
+     },
+     {
+      "t": "2026-12-01T03:53:36",
+      "avg": 125.23,
+      "peak": 174.19
+     },
+     {
+      "t": "2026-12-01T03:53:51",
+      "avg": 124.4,
+      "peak": 174.19
+     },
+     {
+      "t": "2026-12-01T03:54:06",
+      "avg": 124.53,
+      "peak": 174.19
+     },
+     {
+      "t": "2026-12-01T03:54:21",
+      "avg": 122.75,
+      "peak": 164.4
+     },
+     {
+      "t": "2026-12-01T03:54:36",
+      "avg": 124.58,
+      "peak": 174.0
+     },
+     {
+      "t": "2026-12-01T03:54:51",
+      "avg": 125.38,
+      "peak": 174.0
+     },
+     {
+      "t": "2026-12-01T03:55:06",
+      "avg": 125.6,
+      "peak": 174.0
+     },
+     {
+      "t": "2026-12-01T03:55:21",
+      "avg": 123.46,
+      "peak": 174.0
+     },
+     {
+      "t": "2026-12-01T03:55:36",
+      "avg": 126.23,
+      "peak": 175.79
+     },
+     {
+      "t": "2026-12-01T03:55:51",
+      "avg": 125.75,
+      "peak": 175.79
+     },
+     {
+      "t": "2026-12-01T03:56:06",
+      "avg": 124.8,
+      "peak": 175.79
+     },
+     {
+      "t": "2026-12-01T03:56:21",
+      "avg": 123.41,
+      "peak": 175.79
+     }
+    ],
+    "periods": [
+     {
+      "key": "all",
+      "label": "All Available History",
+      "seconds": null,
+      "enabled": true,
+      "reason": null
+     },
+     {
+      "key": "24h",
+      "label": "Last 24 Hours",
+      "seconds": 86400,
+      "enabled": false,
+      "reason": "the available history covers only 6 minutes"
+     },
+     {
+      "key": "3d",
+      "label": "Last 3 Days",
+      "seconds": 259200,
+      "enabled": false,
+      "reason": "the available history covers only 6 minutes"
+     },
+     {
+      "key": "7d",
+      "label": "Last 7 Days",
+      "seconds": 604800,
+      "enabled": false,
+      "reason": "the available history covers only 6 minutes"
+     },
+     {
+      "key": "30d",
+      "label": "Last 30 Days",
+      "seconds": 2592000,
+      "enabled": false,
+      "reason": "the available history covers only 6 minutes"
+     }
+    ],
+    "method": "Overall Average EPS = sum(60-second average rate x valid interval) / sum(valid interval) over every valid sample of this file. Each sample is weighted by the time since the previous sample (15 s typical), so overlapping 60-second windows are not counted twice. Gaps longer than 3 typical intervals are excluded, not treated as zero events.",
+    "assessment": {
+     "scenario": "A",
+     "level": "low",
+     "severity": "info",
+     "observation": "Overall Average EPS 124.5 (12.5% of the 1,000 EPS allocation) over 6 minutes, 25 samples. Highest validated peak 791.6 EPS (79.2% of that capacity).",
+     "evidence": [
+      "Overall Average EPS 124.5 (12.5% of the 1,000 EPS allocation) over 6 minutes, 25 samples.",
+      "Highest validated peak 791.6 EPS (79.2% of that capacity).",
+      "0 period(s) above the threshold in the sampled history.",
+      "17399 dropped-event log entries exist, all naming forwarding destination(s) FWD1 9.30.225.209:514 - this is a destination queue problem, not an EPS licence limit."
+     ],
+     "risk": "Low",
+     "impact": "None evidenced.",
+     "recommendation": "The observed average and peak EPS remain below licensed capacity. Current measurements do not indicate an immediate requirement for additional EPS entitlement. Continue monitoring EPS growth and peak utilization.",
+     "recommend_licence_review": false,
+     "decision": "peak 791.58 EPS is 79.2% and average 12.5% of the 1000 EPS allocation",
+     "average_pct": 12.5,
+     "peak_pct": 79.2,
+     "peak_used": 791.58,
+     "recurring": false,
+     "pool_unallocated": 5000.0
+    }
+   }
+  ],
+  "default": "deep",
+  "notes": [],
+  "unavailable": null,
+  "licensed": 6000.0,
+  "known_peak": 625.0,
+  "units": "events per second (EPS)",
+  "pool_unallocated": 5000.0
  }
 }

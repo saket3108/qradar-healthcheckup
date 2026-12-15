@@ -438,6 +438,23 @@ if (sec("licensing")) {
   commentBox(s, cm("licensing"));
 }
 
+/* 10b EPS licensing and capacity utilisation (inside the licensing section) */
+if (sec("licensing") && model.eps && model.eps.has_data) {
+  const E = model.eps;
+  const s = slide("EPS Licensing & Capacity Utilization");
+  E.kpi.forEach((k, i) => {
+    const x = 0.4 + i * 3.15;
+    s.addShape(pptx.ShapeType.rect, { x, y: 1.05, w: 2.95, h: 1.0, fill: { color: LIGHT }, line: { color: "DDE1E6", width: 0.5 } });
+    s.addText(String(k[1]), { x, y: 1.1, w: 2.95, h: 0.55, align: "center", fontSize: 22, bold: true, color: NAVY, fit: "shrink" });
+    s.addText(k[0], { x, y: 1.67, w: 2.95, h: 0.3, align: "center", fontSize: 10, color: GREY });
+  });
+  if (img("eps_chart")) s.addImage({ data: img("eps_chart"), x: 0.4, y: 2.3, w: 7.9, h: 3.35, sizing: { type: "contain", w: 7.9, h: 3.35 } });
+  s.addText("AI recommendation", { x: 8.5, y: 2.3, w: 4.4, h: 0.3, fontSize: 11, bold: true, color: NAVY });
+  s.addText((E.scenario ? "Scenario " + E.scenario + " - " : "") + E.risk + " risk", { x: 8.5, y: 2.6, w: 4.4, h: 0.3, fontSize: 10, bold: true, color: GREY });
+  s.addText(E.recommendation, { x: 8.5, y: 2.95, w: 4.4, h: 2.65, fontSize: 10, color: "1F2328", valign: "top", fit: "shrink" });
+  s.addText(E.period + " - " + E.interval + ". " + E.threshold_note + ".", { x: 0.4, y: 5.85, w: 12.5, h: 0.45, fontSize: 8.5, color: GREY, fit: "shrink" });
+}
+
 /* 11 Recommendations */
 if (sec("recommendations")) {
   const s = slide("Top Recommendations");

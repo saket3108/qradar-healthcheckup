@@ -270,7 +270,7 @@ def _environment_view(db: Session, aid: str) -> dict[str, Any] | None:
 
 
 _data_endpoint("overview", {"topology": "a_topology", "logsources": "a_logsources", "wincollect": "a_wincollect",
-                            "applications": "a_applications", "licensing": "a_licensing", "autoupdate": "a_autoupdate", "scores": "scores", "sizing": "a_sizing", "capacity": "a_capacity", "hosts": "a_hosts",
+                            "applications": "a_applications", "licensing": "a_licensing", "autoupdate": "a_autoupdate", "scores": "scores", "sizing": "a_sizing", "capacity": "a_capacity", "eps_history": "a_eps_history", "hosts": "a_hosts",
                             }, {"environment": lambda db, aid: _environment_view(db, aid), "retention": lambda db, aid: _retention_view(db, aid), "offenses": lambda db, aid: _offenses_view(db, aid)})
 
 
@@ -394,7 +394,7 @@ def deployment_architecture(aid: str, format: str = Query("json", pattern="^(jso
 
 
 _data_endpoint("logsources-analysis", {"logsources": "a_logsources", "wincollect": "a_wincollect"})
-_data_endpoint("licensing", {"licensing": "a_licensing"})
+_data_endpoint("licensing", {"licensing": "a_licensing", "eps_history": "a_eps_history"})
 _data_endpoint("sizing", {"sizing": "a_sizing"})
 _data_endpoint("capacity", {"capacity": "a_capacity"})
 

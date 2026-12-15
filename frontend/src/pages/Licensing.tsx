@@ -5,6 +5,7 @@ import { ChartTooltip, axisProps, gridProps } from "@/components/charts/ChartKit
 import { LicenseGauge, fmtRate, meterOk, usagePct } from "@/components/license";
 import { Badge } from "@/components/ui/badges";
 import { useAssessmentCtx } from "@/pages/AssessmentLayout";
+import { EpsSummary } from "@/pages/EpsHistory";
 import { useComments, useLicensing, useSaveComment } from "@/lib/queries";
 import { fmtDate, fmtNum, fmtUsagePct, NOT_IN_BUNDLE, sevColor, USAGE_NA } from "@/lib/utils";
 import type { LicDiscovery, LicMetric, LicenseRecord, Licensing as LicensingData } from "@/types";
@@ -123,7 +124,7 @@ export default function Licensing() {
     <div>
       <PageHeader title="Licensing" description="EPS and FPM consumption against licensed capacity, growth trend, forecast and utilisation risk." />
       <Async q={q} rows={3}>
-        {({ licensing: l }) => (
+        {({ licensing: l, eps_history: eh }) => (
           <div className="space-y-8">
             <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
               <Kpi label="License status" value={l.license_status ? <Badge tone={statusTone(l.license_status)} dot className="!text-sm">{l.license_status}</Badge> : "—"} />
@@ -133,6 +134,9 @@ export default function Licensing() {
             </div>
             {!l.has_data ? <div className="rounded-lg border border-dashed py-10 text-center text-sm text-muted-foreground">No licensing data found in the bundle. All extraction sources listed in the discovery report below were searched.</div> : <>
               <Section title="Licensed capacity and usage" description={l.capacity_basis ?? undefined}><UsageTable l={l} /></Section>
+              {eh?.available && eh.views.length > 0
+                ? <section aria-label="EPS history"><h2 className="mb-3 text-sm font-semibold">EPS history and licence threshold</h2><EpsSummary h={eh} /></section>
+                : eh?.unavailable && <div className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground" data-testid="eps-history-unavailable">Overall Average EPS: Not Available. {eh.unavailable}</div>}
               <section aria-label="EPS licensing"><h2 className="mb-3 text-sm font-semibold">Events per second (EPS)</h2><MetricBlock m={l.eps} /></section>
               <section aria-label="FPM licensing"><h2 className="mb-3 text-sm font-semibold">Flows per minute (FPM)</h2><MetricBlock m={l.fpm} /></section>
               {l.licenses && l.licenses.length > 0 && <Section title="Licence records" description="Every licence record found, including expired and disabled entries."><RecordsTable rows={l.licenses} /></Section>}

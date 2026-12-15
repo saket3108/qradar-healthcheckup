@@ -41,7 +41,7 @@ from app.pipeline import usage as usage_mod
 from app.parsers import hostlogs
 from app.analysis import hypervisor as hv_an
 from app.analysis import capacity as capacity_an
-from app.analysis import eps_pipeline
+from app.analysis import eps_history, eps_pipeline
 from app.analysis import storage_layout as storage_layout_an
 from app.pipeline.collect import FileIndex, _resolve_identity, collect_deploy_files, collect_env_evidence, collect_misc, collect_performance, host_identity
 
@@ -547,6 +547,9 @@ def stage_findings(ctx: Ctx) -> str:
         pipeline=eps_pipeline.collect(idx, topo["nodes"], bd), layouts=storage_layout_an.by_host(topo["nodes"], ctx.load("env_evidence") or {}))
     for f in analysis["capacity"]["findings"]:
         log.info("capacity: %s host=%s severity=%s", f["code"], f["host"], f["severity"])
+    analysis["eps_history"] = eps_history.analyse(eps_history.collect_rows(idx, topo["nodes"]), nodes=topo["nodes"], licensing=lic_res, capacity=analysis["capacity"], bundle_dt=bd)
+    for v in analysis["eps_history"]["views"]:
+        log.info("eps history: %s average=%s peak60=%s samples=%s span=%s scenario=%s", v["host"], v["average"], v["peak_60s"], v["samples"], v["observation"]["span_text"], v["assessment"]["scenario"])
     # persist
     for k, v in analysis.items():
         ctx.save(f"a_{k}", v)

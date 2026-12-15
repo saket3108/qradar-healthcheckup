@@ -15,7 +15,7 @@ from reportlab.platypus.tableofcontents import TableOfContents
 from xml.sax.saxutils import escape
 
 from app.analysis.storage_reco import plain
-from app.reports import app_rows, arch_diagram, capacity_report, charts, coalescing_report, deploy_lic, hosts_report, offenses_report, dbstats_report, perf_report, refset_report, sizing_report
+from app.reports import app_rows, arch_diagram, capacity_report, charts, eps_report, coalescing_report, deploy_lic, hosts_report, offenses_report, dbstats_report, perf_report, refset_report, sizing_report
 from app.reports.model import SECTION_LABELS
 
 NAVY, BLUE = colors.HexColor("#0f2a4a"), colors.HexColor("#0f62fe")
@@ -779,6 +779,24 @@ def build_pdf(model: dict[str, Any]) -> bytes:
                 story.append(Paragraph(deploy_lic.lic_discovery_text(lic), st["B"]))
         else:
             story.append(Paragraph("No licence information was present in the collected bundle. " + deploy_lic.lic_discovery_text(lic), st["B"]))
+        eh = eps_report.of(model)
+        if eps_report.has_data(eh):
+            ev = eps_report.view(eh)
+            story.append(PageBreak())
+            story.append(Paragraph(eps_report.PDF_TITLE, st["H1"]))
+            story.append(tbl(eps_report.kpi_rows(eh, ev), [40 * mm, 34 * mm, 96 * mm], st))
+            story.append(Spacer(1, 6))
+            story.append(img(eps_report.chart_png(ev), 165))
+            if len(eh["views"]) > 1:
+                story.append(Paragraph("Host-specific EPS", st["H2"]))
+                story.append(tbl(eps_report.host_rows(eh), [24 * mm, 56 * mm, 26 * mm, 22 * mm, 18 * mm, 24 * mm], st))
+            story.append(KeepTogether([Paragraph("Assessment", st["H2"]), tbl([["Item", "Detail"]] + eps_report.assessment_rows(ev), [30 * mm, 140 * mm], st)]))
+            for ln in eps_report.evidence(ev):
+                story.append(Paragraph(esc(ln), st["Bullet"], bulletText="\u2022"))
+            for ln in eps_report.notes(eh, ev):
+                story.append(Paragraph(esc(ln), st["Small"]))
+        elif eh:
+            story.append(Paragraph(esc(eps_report.unavailable_text(eh)), st["Small"]))
         section_comment("licensing")
         story.append(PageBreak())
 

@@ -479,3 +479,20 @@ export interface Capacity {
   assumptions: CapForecast["assumptions"]
 }
 export interface CapForecastResp { host: string; forecast: CapForecast }
+
+export interface EpsPeriod { key: string; label: string; seconds: number | null; enabled: boolean; reason: string | null }
+export interface EpsAssessment {
+  scenario: "A" | "B" | "C" | "D" | null; level: string; severity: string; observation: string; evidence: string[]; risk: string; impact: string; recommendation: string
+  recommend_licence_review: boolean; decision?: string; average_pct: number | null; peak_pct: number | null; peak_used?: number | null; recurring: boolean; pool_unallocated?: number | null
+}
+export interface EpsHistoryView {
+  key: string; host: string; role: string | null; stage: string; basis: string; source: string | null
+  average: number; total_events: number; valid_seconds: number; missing_seconds: number; samples: number; excluded: Record<string, number>
+  current: number; peak_60s: number | null; peak_sampled_average: number; max_seen: number | null
+  observation: { start: string; end: string; span_seconds: number; span_text: string; label: string }
+  interval: { seconds: number; label: string; bucket: number; rate_window_seconds: number; avg_label: string; peak_label: string | null }
+  threshold: { value: number | null; basis: string | null; source: string | null; historical: boolean; note: string | null; collector_threshold: number | null }
+  above: { runs: number; seconds: number; longest_seconds: number; peak: number | null }
+  series: { t: string; avg: number; peak: number | null }[]; periods: EpsPeriod[]; method: string; assessment: EpsAssessment
+}
+export interface EpsHistory { available: boolean; views: EpsHistoryView[]; default: string | null; notes: string[]; unavailable: string | null; licensed: number | null; pool_unallocated?: number | null }

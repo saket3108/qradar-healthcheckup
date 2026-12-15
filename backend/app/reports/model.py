@@ -56,7 +56,7 @@ def protected_sections(findings: list[dict[str, Any]]) -> dict[str, int]:
     for f in findings:
         if f.get("status") in ("dismissed", "resolved") or f["severity"] not in ("critical", "high"):
             continue
-        key = "coalescing" if f["code"] == "LOGSOURCE_COALESCING_DISABLED" else "capacity" if f["code"].startswith("CAP_") else _SECTION_OF.get(f["category"])
+        key = "coalescing" if f["code"] == "LOGSOURCE_COALESCING_DISABLED" else "capacity" if f["code"].startswith("CAP_") else "licensing" if f["code"].startswith("LICH_") else _SECTION_OF.get(f["category"])
         if key:
             out[key] = out.get(key, 0) + 1
     return out
@@ -162,7 +162,7 @@ def build_report_model(db: Session, a: Assessment, include_all_findings: bool = 
         "offenses": off_data,
         "logsources": ls_data, "logsource_report": ls_report, "wincollect": get_data(db, a.id, "a_wincollect") or {},
         "applications": apps, "referencesets": get_data(db, a.id, "a_referencesets") or {}, "dbstats": get_data(db, a.id, "a_dbstats") or {}, "performance_hosts": get_data(db, a.id, "a_performance_hosts") or {},
-        "performance_assessments": get_data(db, a.id, "a_performance_assessments") or [], "sizing": get_data(db, a.id, "a_sizing") or {}, "capacity": get_data(db, a.id, "a_capacity") or {},
+        "performance_assessments": get_data(db, a.id, "a_performance_assessments") or [], "sizing": get_data(db, a.id, "a_sizing") or {}, "capacity": get_data(db, a.id, "a_capacity") or {}, "eps_history": get_data(db, a.id, "a_eps_history") or {},
         "hosts": get_data(db, a.id, "a_hosts") or {},
         "licensing": get_data(db, a.id, "a_licensing") or {},
         "autoupdate": get_data(db, a.id, "a_autoupdate") or {}, "findings": findings, "top_recommendations": top,

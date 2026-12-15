@@ -14,7 +14,7 @@ from docx.oxml.ns import qn
 from docx.shared import Cm, Pt, RGBColor
 
 from app.analysis.storage_reco import plain
-from app.reports import app_rows, arch_diagram, capacity_report, charts, coalescing_report, deploy_lic, hosts_report, offenses_report, dbstats_report, perf_report, refset_report, sizing_report
+from app.reports import app_rows, arch_diagram, capacity_report, charts, eps_report, coalescing_report, deploy_lic, hosts_report, offenses_report, dbstats_report, perf_report, refset_report, sizing_report
 
 NAVY, BLUE, GREY = RGBColor(0x0F, 0x2A, 0x4A), RGBColor(0x0F, 0x62, 0xFE), RGBColor(0x6F, 0x77, 0x82)
 SEV_HEX = {"critical": "DA1E28", "high": "FF832B", "medium": "D2A106", "low": "24A148", "info": "0F62FE"}
@@ -722,6 +722,25 @@ def build_docx(model: dict[str, Any]) -> bytes:
                 _p(doc, deploy_lic.lic_discovery_text(lic), size=9, color=GREY)
         else:
             _p(doc, "No licence information was present in the collected bundle. " + deploy_lic.lic_discovery_text(lic))
+        eh = eps_report.of(model)
+        if eps_report.has_data(eh):
+            ev = eps_report.view(eh)
+            doc.add_heading(eps_report.DOCX_TITLE, 2)
+            doc.add_heading("Licensing summary", 3)
+            _table(doc, eps_report.kpi_rows(eh, ev), [4.5, 3.5, 9])
+            doc.add_heading("Historical EPS graph", 3)
+            _img(doc, eps_report.chart_png(ev), 15.5)
+            if len(eh["views"]) > 1:
+                doc.add_heading("Host-specific EPS", 3)
+                _table(doc, eps_report.host_rows(eh), [2.6, 5.4, 2.8, 2.4, 1.8, 2.4])
+            doc.add_heading("Observations", 3)
+            _bullets(doc, eps_report.evidence(ev))
+            doc.add_heading("Risk assessment and recommendations", 3)
+            _table(doc, [["Item", "Detail"]] + eps_report.assessment_rows(ev), [3.5, 13.5])
+            for ln in eps_report.notes(eh, ev):
+                _p(doc, ln, size=8.5, color=GREY)
+        elif eh:
+            _p(doc, eps_report.unavailable_text(eh), size=9, color=GREY)
         sc("licensing")
         pb()
     if "recommendations" in secs:
