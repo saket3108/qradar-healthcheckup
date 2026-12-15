@@ -200,11 +200,14 @@ def build_findings(a: dict[str, Any]) -> list[dict[str, Any]]:
                                     evidence=[x["reason"] for x in (wc["config_issues"] + wc["deployment_problems"])[:10]]))
 
     # ---- applications -----------------------------------------------------------
+    fix_reco = {r["name"].lower(): r for r in (a.get("app_reco") or {}).get("items", []) if r.get("category") == "fix_existing"}   # app-specific troubleshooting from the recommendation engine
     for it in (a.get("applications") or {}).get("items", []):
         for iss in it["issues"]:
+            rec = fix_reco.get(str(it["name"]).lower()) if iss["code"] == "APP_FRAMEWORK" else None
             out.append(make_finding(iss["code"], source="application", source_ref=it["id"], severity={"high": "high", "medium": "medium", "low": "low"}[iss["severity"]],
                                     observation=f"{it['name']} {it.get('version') or ''} on {it.get('host') or 'unknown host'}: {iss['observation']}", hosts=[str(it.get("host"))] if it.get("host") else [],
-                                    category="applications", title=f"{kb.BY_CODE[iss['code']].title}: {it['name']}"))
+                                    category="applications", title=f"{kb.BY_CODE[iss['code']].title}: {it['name']}", evidence=(rec or {}).get("evidence") or None,
+                                    overrides={"recommendation": rec["recommendation"]} if rec else None))
 
     # ---- reference sets ---------------------------------------------------------
     rs = a.get("referencesets") or {}

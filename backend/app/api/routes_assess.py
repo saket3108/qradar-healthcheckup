@@ -449,7 +449,7 @@ def applications(aid: str, user: User = Depends(current_user), db: Session = Dep
     _ready(_get_a(db, aid))
     data = get_data(db, aid, "a_applications") or {"items": []}
     comments = {c.target_key: c.text for c in db.scalars(select(Comment).where(Comment.assessment_id == aid, Comment.target_type == "application"))}
-    return {**data, "items": [{**i, "comment": comments.get(str(i["id"]), "")} for i in data["items"]]}
+    return {**data, "items": [{**i, "comment": comments.get(str(i["id"]), "")} for i in data["items"]], "reco": get_data(db, aid, "a_app_reco")}
 
 
 @router.get("/assessments/{aid}/dbstats")

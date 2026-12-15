@@ -34,6 +34,8 @@ WANTED_TABLES = [
     "reference_data", "reference_set", "reference_table", "reference_map", "reference_map_of_sets",
     # PostgreSQL health views exported by get_logs (DB_Text/q_*.txt)
     "q_db_size", "q_table_size", "q_table_bloat",
+    # content extension inventory (Extensions Management) and flow sources, for the application / content recommendation engine
+    "content_package", "content_localization", "content_status", "flowsource", "flowsource_type",
 ]
 
 # Tables whose authoritative copy lives on the Console.  A get_logs bundle can also nest a managed host's own bundle

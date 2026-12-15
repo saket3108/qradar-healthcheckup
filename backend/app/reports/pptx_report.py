@@ -10,6 +10,7 @@ from typing import Any
 
 from app.analysis.storage_reco import plain
 from app.core.config import get_settings
+from app.reports import app_reco_report
 from app.reports import eps_report, capacity_report, app_rows, arch_diagram, charts, coalescing_report, deploy_lic, hosts_report, offenses_report, dbstats_report, perf_report, refset_report, sizing_report
 
 GEN = Path(__file__).resolve().parents[2] / "pptx_gen" / "generate.js"
@@ -142,6 +143,7 @@ def build_payload(model: dict[str, Any]) -> dict[str, Any]:
         "coalescing": coalescing_report.pptx_payload(co, coalescing_report.options(cfg)) if coalescing_report.has_data(co) else {"has_data": False},
         "wincollect": wc_slim,
         "applications": {k: apps.get(k) for k in ("total", "running", "stopped", "degraded", "error", "high_risk")},
+        "app_reco": app_reco_report.pptx_payload(model["app_reco"]) if app_reco_report.has_data(model.get("app_reco")) else {"has_data": False},
         "app_rows": app_rows.rows(apps.get("items", []), 12), "app_summary": app_rows.summary_lines(apps), "app_assessment": (apps.get("assessment") or [])[:4],
         "referencesets": refset_report.pptx_payload(rs) if refset_report.has_data(rs) else {"has_data": False},
         "dbstats": dbstats_report.pptx_payload(ds) if dbstats_report.has_data(ds) else {"has_data": False},

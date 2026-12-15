@@ -16,7 +16,9 @@ from app.analysis import dedupe
 from app.analysis import deployment as dep_an
 from app.analysis import findings as fnd
 from app.analysis import licensing as lic_an
+from app.analysis import app_reco as app_reco_an
 from app.analysis import logsources as ls_an
+from app.parsers import content_ext
 from app.parsers import logsources as ls_parser
 from app.analysis import notifications as notif_an
 from app.analysis import performance as perf_an
@@ -547,6 +549,11 @@ def stage_findings(ctx: Ctx) -> str:
         pipeline=eps_pipeline.collect(idx, topo["nodes"], bd), layouts=storage_layout_an.by_host(topo["nodes"], ctx.load("env_evidence") or {}))
     for f in analysis["capacity"]["findings"]:
         log.info("capacity: %s host=%s severity=%s", f["code"], f["host"], f["severity"])
+    analysis["app_reco"] = app_reco_an.analyse_app_reco(
+        app_res, content_ext.parse_content_packages(t.get("content_package", []), t.get("content_localization"), t.get("content_status")),
+        logsrc, t.get("flowsource", []), lic_res, env)
+    for r in analysis["app_reco"]["items"]:
+        log.info("app reco: %-34s %-30s priority=%s score=%s", r["name"], r["status"], r["priority"], r.get("score"))
     analysis["eps_history"] = eps_history.analyse(eps_history.collect_rows(idx, topo["nodes"]), nodes=topo["nodes"], licensing=lic_res, capacity=analysis["capacity"], bundle_dt=bd)
     for v in analysis["eps_history"]["views"]:
         log.info("eps history: %s average=%s peak60=%s samples=%s span=%s scenario=%s", v["host"], v["average"], v["peak_60s"], v["samples"], v["observation"]["span_text"], v["assessment"]["scenario"])

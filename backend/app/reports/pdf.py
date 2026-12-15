@@ -15,6 +15,7 @@ from reportlab.platypus.tableofcontents import TableOfContents
 from xml.sax.saxutils import escape
 
 from app.analysis.storage_reco import plain
+from app.reports import app_reco_report as arr
 from app.reports import app_rows, arch_diagram, capacity_report, charts, eps_report, coalescing_report, deploy_lic, hosts_report, offenses_report, dbstats_report, perf_report, refset_report, sizing_report
 from app.reports.model import SECTION_LABELS
 
@@ -476,6 +477,23 @@ def build_pdf(model: dict[str, Any]) -> bytes:
                 story.append(KeepTogether(block))
         else:
             story.append(Paragraph("No application data was present in the collected bundle.", st["B"]))
+        rc = arr.of(model)
+        if arr.has_data(rc):
+            story.append(Paragraph(arr.PDF_TITLE, st["H2"]))
+            story.append(tbl(arr.summary_cards(rc), [34 * mm] * 5, st))
+            story.append(Spacer(1, 4))
+            for ln in (arr.installed_line(rc), arr.not_applicable_line(rc), arr.inventory_line(rc)):
+                if ln:
+                    story.append(Paragraph(esc(ln), st["B"]))
+            story.append(Spacer(1, 3))
+            if arr.table_rows(rc):
+                story.append(tbl([arr.HEADER] + arr.table_rows(rc), [30 * mm, 30 * mm, 60 * mm, 16 * mm, 38 * mm], st))
+            for i in arr.detail_items(rc):
+                block = [Paragraph(f"{esc(i['name'])} - {esc(i['status'])}", st["H3"])] + [Paragraph(f"<b>{esc(k)}:</b> {esc(v)}", st["B"]) for k, v in arr.finding_lines(i)]
+                story.append(KeepTogether(block))
+            story.append(Paragraph("<b>Rollout plan:</b>", st["B"]))
+            story.append(tbl([["Phase", "Items", "Notes"]] + arr.plan_rows(rc), [38 * mm, 70 * mm, 66 * mm], st))
+            story.append(Paragraph(esc(arr.privacy_line(rc)), st["Small"]))
         section_comment("applications")
         story.append(PageBreak())
 

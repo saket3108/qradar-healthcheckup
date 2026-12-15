@@ -14,6 +14,7 @@ from docx.oxml.ns import qn
 from docx.shared import Cm, Pt, RGBColor
 
 from app.analysis.storage_reco import plain
+from app.reports import app_reco_report as arr
 from app.reports import app_rows, arch_diagram, capacity_report, charts, eps_report, coalescing_report, deploy_lic, hosts_report, offenses_report, dbstats_report, perf_report, refset_report, sizing_report
 
 NAVY, BLUE, GREY = RGBColor(0x0F, 0x2A, 0x4A), RGBColor(0x0F, 0x62, 0xFE), RGBColor(0x6F, 0x77, 0x82)
@@ -451,6 +452,47 @@ def build_docx(model: dict[str, Any]) -> bytes:
                 _comment(doc, i.get("comment"))
         else:
             _p(doc, "No application data was present in the collected bundle.")
+        rc = arr.of(model)
+        if arr.has_data(rc):
+            doc.add_heading(arr.DOCX_TITLE, 2)
+            _table(doc, arr.summary_cards(rc))
+            doc.add_heading("Current Application Landscape", 3)
+            for ln in (arr.installed_line(rc), arr.not_applicable_line(rc), arr.inventory_line(rc)):
+                if ln:
+                    _p(doc, ln)
+            doc.add_heading("Operational Findings", 3)
+            fixes = [i for i in rc["items"] if i["status"] == "Installed - Needs Attention"]
+            if not fixes:
+                _p(doc, "No installed application needs attention.")
+            for i in fixes:
+                doc.add_heading(f"{i['name']} - {i['status']}", 4)
+                for k, v in arr.finding_lines(i):
+                    _p(doc, f"{k}: {v}")
+            doc.add_heading("Recommended Applications", 3)
+            apps_r = [i for i in rc["items"] if i["category"] == "recommended_apps"]
+            if apps_r:
+                _table(doc, [arr.HEADER] + [r for r in arr.table_rows({"items": apps_r})])
+            else:
+                _p(doc, "No additional applications are recommended.")
+            for i in [x for x in apps_r if x["status"] in ("Recommended", "Compatibility Review Required")]:
+                doc.add_heading(f"{i['name']} - {i['status']}", 4)
+                for k, v in arr.finding_lines(i):
+                    _p(doc, f"{k}: {v}")
+            doc.add_heading("Recommended Content Extensions", 3)
+            cont = [i for i in rc["items"] if i["category"] == "recommended_content"]
+            if cont:
+                _table(doc, [arr.HEADER] + arr.table_rows({"items": cont}))
+            else:
+                _p(doc, "No additional content extensions are recommended.")
+            for i in [x for x in cont if x["status"] in ("Recommended", "Compatibility Review Required")]:
+                doc.add_heading(f"{i['name']} - {i['status']}", 4)
+                for k, v in arr.finding_lines(i):
+                    _p(doc, f"{k}: {v}")
+            doc.add_heading("Implementation Considerations", 3)
+            _table(doc, [["Phase", "Items", "Notes"]] + arr.plan_rows(rc))
+            _bullets(doc, arr.implementation_notes(rc))
+            doc.add_heading("Business Value", 3)
+            _bullets(doc, arr.business_value(rc) or ["No change in business value: the relevant applications are already installed."])
         sc("applications")
         pb()
     if "referencesets" in secs:

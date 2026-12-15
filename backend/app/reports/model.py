@@ -161,7 +161,7 @@ def build_report_model(db: Session, a: Assessment, include_all_findings: bool = 
         "deployment_checks": refresh_ha_check(get_data(db, a.id, "a_deployment_checks"), get_data(db, a.id, "a_topology")), "notifications": notif,
         "offenses": off_data,
         "logsources": ls_data, "logsource_report": ls_report, "wincollect": get_data(db, a.id, "a_wincollect") or {},
-        "applications": apps, "referencesets": get_data(db, a.id, "a_referencesets") or {}, "dbstats": get_data(db, a.id, "a_dbstats") or {}, "performance_hosts": get_data(db, a.id, "a_performance_hosts") or {},
+        "applications": apps, "app_reco": get_data(db, a.id, "a_app_reco") or {}, "referencesets": get_data(db, a.id, "a_referencesets") or {}, "dbstats": get_data(db, a.id, "a_dbstats") or {}, "performance_hosts": get_data(db, a.id, "a_performance_hosts") or {},
         "performance_assessments": get_data(db, a.id, "a_performance_assessments") or [], "sizing": get_data(db, a.id, "a_sizing") or {}, "capacity": get_data(db, a.id, "a_capacity") or {}, "eps_history": get_data(db, a.id, "a_eps_history") or {},
         "hosts": get_data(db, a.id, "a_hosts") or {},
         "licensing": get_data(db, a.id, "a_licensing") or {},

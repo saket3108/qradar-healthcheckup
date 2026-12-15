@@ -6,6 +6,7 @@ import { Badge, PriorityBadge, SeverityBadge, StatusBadge } from "@/components/u
 import { Input } from "@/components/ui/primitives";
 import { Segmented } from "@/components/ui/tabs";
 import { FILTERS, STATUS_LABEL, filterCount, matchesFilter, searchApps, sortApps, statusKey, type AppFilter, type SortDir, type SortKey } from "@/lib/appTable";
+import { AppRecommendations } from "@/pages/AppRecommendations";
 import { useAssessmentCtx } from "@/pages/AssessmentLayout";
 import { useApplications, useSaveComment } from "@/lib/queries";
 import { cn } from "@/lib/utils";
@@ -164,6 +165,8 @@ export default function Applications() {
               </div>
 
               <AppTable items={d.items} all={d.items} id={id} canEdit={canEdit} />
+
+              {d.reco?.available && <AppRecommendations reco={d.reco} />}
 
               <div className="grid gap-4 lg:grid-cols-[1.3fr_1fr_1fr]">
                 <Section title="AI Application Assessment" actions={<Bot className="size-4 text-primary" />} bodyClassName="py-3">

@@ -254,6 +254,35 @@ if (sec("applications")) {
   commentBox(s, cm("applications"));
 }
 
+/* 8a Application & Content Optimization Opportunities */
+if (sec("applications") && model.app_reco && model.app_reco.has_data) {
+  const R = model.app_reco, S = R.summary, G = R.groups;
+  const s = slide(R.title);
+  kpi(s, 0.4, 1.1, 2.4, "Already Installed", S.already_installed, "24A148"); kpi(s, 2.85, 1.1, 2.4, "Needs Attention", S.needs_attention, S.needs_attention ? "DA1E28" : NAVY);
+  kpi(s, 5.3, 1.1, 2.4, "Recommended", S.recommended, BLUE); kpi(s, 7.75, 1.1, 2.4, "Optional", S.optional); kpi(s, 10.2, 1.1, 2.4, "Compatibility Review", S.compatibility_review, "B88400");
+  const col = (x, label, names, color) => {
+    s.addText(label, { x, y: 2.35, w: 3.05, h: 0.3, fontSize: 12, bold: true, color });
+    s.addText(names.length ? names.map((n) => ({ text: n, options: { bullet: true, breakLine: true } })) : [{ text: "None", options: { color: GREY } }], { x, y: 2.65, w: 3.05, h: 2.3, fontSize: 10.5, color: "1F2328", valign: "top", fit: "shrink" });
+  };
+  col(0.4, "Already Installed", G.installed, "24A148"); col(3.55, "Needs Attention", G.attention, "DA1E28"); col(6.7, "Recommended", G.recommended.concat(G.review), BLUE); col(9.85, "Optional", G.optional, GREY);
+  const note = [R.na_line, R.inventory].filter(Boolean).join("   |   ");
+  if (note) s.addText(note, { x: 0.4, y: 5.1, w: 12.5, h: 0.7, fontSize: 10, color: GREY, valign: "top", fit: "shrink" });
+  s.addText("Already-installed items are not re-recommended; an unhealthy installed app is a fix, not an installation.", { x: 0.4, y: 6.6, w: 12.5, h: 0.3, fontSize: 9, color: GREY, italic: true });
+  if (R.rows.length) {
+    const t = slide(R.title + " - Actions");
+    table(t, ["Application", "Current Status", "Recommendation", "Priority", "Business Benefit"], R.rows.slice(0, 9), { y: 1.2, fontSize: 9, colW: [2.2, 2.0, 4.6, 0.9, 2.8] });
+    if (R.rows.length > 9) t.addText(`Showing 9 of ${R.rows.length} items; the complete list is in the PDF and Word report.`, { x: 0.4, y: 6.75, w: 12.5, h: 0.3, fontSize: 9, color: GREY, italic: true });
+  }
+  R.detail.slice(0, 6).forEach((d) => {
+    const t = slide(`${d.name} - ${d.status}`);
+    const rows = [["Observation", d.observation], ["Why it matters", d.why], ["Recommendation", d.recommendation], ["Priority", d.priority]];
+    rows.forEach(([k, v], i) => {
+      t.addText(k, { x: 0.5, y: 1.2 + i * 1.3, w: 2.3, h: 1.1, fontSize: 12, bold: true, color: NAVY, valign: "top" });
+      t.addText(String(v), { x: 2.9, y: 1.2 + i * 1.3, w: 10, h: 1.1, fontSize: 12, color: "1F2328", valign: "top", fit: "shrink" });
+    });
+  });
+}
+
 /* 8b Reference Set Assessment */
 if (sec("referencesets")) {
   const s = slide("Reference Set Assessment");

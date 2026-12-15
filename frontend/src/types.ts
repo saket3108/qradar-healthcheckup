@@ -168,6 +168,23 @@ export interface AppSummary {
   by_host: Record<string, number>; by_role?: Record<string, number>; host_distribution?: AppHostDist[]; with_issues: number; restart_loops?: number; outdated?: number
   ai_summary?: string; assessment?: string[]; health_score?: { score: number; label: string }; healthy?: number; warning?: number; critical?: number
   memory?: { total_mb: number | null; average_mb: number | null; with_memory: number; largest: { name: string; memory_mb: number } | null; source: string }
+  reco?: AppReco | null
+}
+export type AppRecoStatus = "Already Installed" | "Installed - Needs Attention" | "Recommended" | "Optional" | "Not Applicable" | "Compatibility Review Required" | "Installation Status Unknown"
+export interface AppRecoItem {
+  id: string; name: string; type: string; status: AppRecoStatus; category: "fix_existing" | "recommended_apps" | "recommended_content" | "installed" | "not_applicable" | "unknown"
+  priority: string; score?: number; phase: number; phase_name: string; qualifiers: string[]; observation: string; current_status: string; why: string; recommendation: string[]
+  prerequisites?: string[]; evidence: string[]; ibm_reference: string; business_benefit: string; technical_benefit: string; installed_version: string | null
+  compatibility: { state: string; text: string }; dependencies: { name: string; state: string }[]; detected: { label: string; state: string; version: string | null; source: string | null }[]
+  history: { version: string; status: string; uninstalled_on?: string | null }[]
+}
+export interface AppRecoPlan { phase: number; name: string; items: { name: string; action: string; status: string }[]; note: string }
+export interface AppReco {
+  available: boolean; qradar_version: string
+  summary: { already_installed: number; needs_attention: number; recommended: number; optional: number; compatibility_review: number; not_applicable: number; unknown: number; total: number }
+  items: AppRecoItem[]; plan: AppRecoPlan[]; privacy: string; method: string
+  content_inventory: { available: boolean; status: string; installed_count: number; removed_count: number
+    installed: { name: string; version: string | null; status: string; installed_on: string | null; authored_by: string | null }[]; failed: { name: string; version: string; status: string; on: string | null }[] }
 }
 
 export interface LicMetric {
