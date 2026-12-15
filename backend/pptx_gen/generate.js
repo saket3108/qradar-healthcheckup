@@ -348,6 +348,44 @@ if (sec("sizing")) {
   } else s.addText("Infrastructure sizing could not be validated: the QRadar version or the host hardware inventory was not present in the collected bundle.", { x: 0.5, y: 1.4, w: 12, h: 0.8, fontSize: 16, color: GREY });
 }
 
+/* 9b2 EPS and infrastructure capacity */
+if (sec("capacity")) {
+  const K = model.capacity || {};
+  const s = slide("EPS Capacity Assessment");
+  if (K.has_data) {
+    K.kpi.forEach((k, i) => kpi(s, 0.4 + i * 2.1, 1.1, 2.0, k[0], k[1], i === 5 ? "DA1E28" : NAVY));
+    s.addText(K.summary, { x: 0.4, y: 2.3, w: 12.5, h: 0.5, fontSize: 10, color: GREY, valign: "top", fit: "shrink" });
+    if (img("cap_gauge")) s.addImage({ data: img("cap_gauge"), x: 0.4, y: 2.9, w: 2.6, h: 1.7, sizing: { type: "contain", w: 2.6, h: 1.7 } });
+    if (img("cap_hosts")) s.addImage({ data: img("cap_hosts"), x: 3.1, y: 2.85, w: 4.6, h: 2.2, sizing: { type: "contain", w: 4.6, h: 2.2 } });
+    table(s, ["Area", "Risk", "Reasoning"], K.risks.map((r) => [r.area, r.level, r.reason.length > 95 ? r.reason.slice(0, 92) + "..." : r.reason]), { x: 7.8, y: 2.9, w: 5.1, fontSize: 8, colW: [1.1, 0.7, 3.3] });
+    table(s, ["Host", "Role", "Allocated", "Average", "Peak", "Avg %", "Peak %", "Window"], K.host_rows, { y: 5.2, fontSize: 8, colW: [1.6, 1.4, 1.1, 1.1, 1.1, 0.9, 0.9, 4.4] });
+    commentBox(s, cm("capacity"), 6.4);
+    const c2 = slide("Infrastructure Capacity Recommendations");
+    table(c2, ["Processor", "Allocation", "Avg EPS", "Peak EPS", "Peak %", "CPU p95 %", "/store %", "Assessment"], K.processors, { y: 1.1, fontSize: 8, colW: [1.7, 1.2, 1.1, 1.1, 1.0, 1.2, 1.0, 4.2] });
+    const y3 = 1.1 + 0.3 * (K.processors.length + 1) + 0.2;
+    if (K.collectors.length) table(c2, ["Collector", "Event Processor", "Sources", "Avg", "Peak", "Throttles", "CPU p95 %", "Status"], K.collectors, { y: y3, fontSize: 8, colW: [1.7, 2.0, 0.9, 0.9, 0.9, 1.0, 1.1, 3.0] });
+    else c2.addText("No separate Event Collector in this deployment: collection runs on the Console.", { x: 0.4, y: y3, w: 12.5, h: 0.3, fontSize: 9, color: GREY });
+    const rows = K.storage_rows.map((r) => [r[0], r[2], r[3], r[4], r[5], r[6], r[7]]);
+    table(c2, ["Storage host", "Used %", "Retention d", "Need GiB (range)", "Available GiB", "Shortfall GiB", "Sustainable d"], rows, { y: y3 + 0.3 * (K.collectors.length + 2) + 0.2, fontSize: 8, colW: [1.7, 1.0, 1.2, 2.6, 1.7, 1.7, 2.6] });
+    c2.addText(K.decisions.map((d) => ({ text: `${d[0]}: ${d[1]} - ${d[2]}`, options: { bullet: true, breakLine: true } })), { x: 0.4, y: 5.55, w: 12.5, h: 0.8, fontSize: 8.5, color: "1F2328", valign: "top", fit: "shrink" });
+    c2.addText(K.notes.join("  "), { x: 0.4, y: 6.45, w: 12.5, h: 0.5, fontSize: 8, color: GREY, valign: "top", fit: "shrink" });
+    const st = slide("Storage Forecast");
+    if (img("cap_storage")) st.addImage({ data: img("cap_storage"), x: 0.4, y: 1.1, w: 6.0, h: 3.2, sizing: { type: "contain", w: 6.0, h: 3.2 } });
+    if (img("cap_trend")) st.addImage({ data: img("cap_trend"), x: 6.6, y: 1.1, w: 6.3, h: 2.6, sizing: { type: "contain", w: 6.3, h: 2.6 } });
+    if (K.matrix.length) table(st, K.matrix[0], K.matrix.slice(1), { y: 4.3, fontSize: 8, colW: [2.6, 2.4, 2.4, 2.4, 2.4], rowH: 0.27 });
+    st.addText(K.lvm.map((t) => ({ text: t, options: { bullet: true, breakLine: true } })), { x: 0.4, y: 5.95, w: 12.5, h: 0.95, fontSize: 8.5, color: GREY, valign: "top", fit: "shrink" });
+    const op = slide("Capacity Planning Opportunities");
+    if (K.opportunities.length) table(op, ["Recommendation type", "Opportunity", "Finding", "Priority", "Host"], K.opportunities.slice(0, 9), { y: 1.1, fontSize: 9, colW: [2.6, 2.4, 4.6, 1.2, 1.7] });
+    else op.addText("No capacity opportunity is evidenced: the measured values are within the allocation and sizing limits.", { x: 0.5, y: 1.4, w: 12, h: 0.6, fontSize: 16, color: GREY });
+    op.addText("Recommendations are advice only. Quantities, SKUs and prices are not derived from the bundle.", { x: 0.4, y: 6.5, w: 12.5, h: 0.35, fontSize: 8, color: GREY });
+    const hi = K.findings.filter((f) => f.severity === "critical" || f.severity === "high");
+    for (let i = 0; i < hi.length; i += 3) {
+      const d = slide(i === 0 ? "Capacity Findings (Critical and High)" : "Capacity Findings (continued)");
+      table(d, ["Severity", "Host", "Finding", "Type", "First action"], hi.slice(i, i + 3).map((f) => [f.severity, f.host, f.title + " - " + f.observation.slice(0, 150), f.type, f.action.slice(0, 190)]), { y: 1.15, fontSize: 9, colW: [0.9, 1.1, 5.2, 1.7, 3.6] });
+    }
+  } else s.addText("EPS and capacity planning could not be assessed: the deployment topology or licence pool data was not present in the collected bundle.", { x: 0.5, y: 1.4, w: 12, h: 0.8, fontSize: 16, color: GREY });
+}
+
 /* 9c Managed host health */
 if (sec("hosts")) {
   const s = slide("Host Health Overview");

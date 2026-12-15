@@ -432,3 +432,50 @@ export interface DbStats {
   recommendations: { priority: "Critical" | "High" | "Medium" | "Informational"; text: string; finding: string }[];
   actions: { kind: string; table: string; statement: string; reason: string }[]; executive_summary: string[];
 }
+
+/** EPS & capacity planning (backend app/analysis/capacity.py). */
+export interface CapMetric { name: string; value: number | null; unit: string; host: string | null; window: string | null; collected_at: string | null; source: string | null; validation: string; note?: string | null }
+export interface CapStage { stage: string; samples: number; window_hours: number; window_start: string; window_end: string; average: number; peak: number; current: number; p95: number | null; p95_reason: string | null; source: string; total_throttles?: number | null; license_threshold?: number | null }
+export interface CapSeriesPoint { t: string; iso: string | null; v: number }
+export interface CapHostEps {
+  allocated: number | null; average: number | null; peak: number | null; p95: number | null; p95_reason: string | null; current: number | null; average_util_pct: number | null; peak_util_pct: number | null
+  stages: Record<string, CapStage | null>; throttles: number | null; license_threshold: number | null; metrics: CapMetric[]; series: Record<string, CapSeriesPoint[]>
+}
+export interface CapCompute { available: boolean; cpu?: number; ram_gb?: number; cpu_avg?: number | null; cpu_p95?: number | null; mem_avg?: number | null; hot?: boolean; cpu_status?: string; ram_status?: string; ibm_cpu_rec?: number | null; ibm_ram_rec?: number | null; platform?: string | null; hardware_class?: string | null }
+export interface CapDrops { log_drop_entries: number; first: string | null; last: string | null; forward_destinations: Record<string, number>; licence_related: boolean; confirmed: boolean; statement: string }
+export interface CapHost { hostname: string; ip: string | null; role: string; role_name: string; roles: Record<string, boolean>; eps: CapHostEps; compute: CapCompute; drops: CapDrops; log_sources: number; source_eps: number }
+export interface CapFinding {
+  code: string; severity: "critical" | "high" | "medium" | "low"; priority: string; host: string | null; title: string; observation: string; evidence: string[]; impact: string
+  root_cause_state: string; root_cause: string; recommendation: string[]; recommendation_type: string; opportunity: string; business_opportunity: string; source: string; class: string | null
+}
+export interface CapDecision { class: string; scenario: string | null; reason: string; recommend_licence_review: boolean; allocated?: number; average_pct?: number | null; peak_pct?: number | null; calculation?: string | null }
+export interface CapScenarioCell { retention_days: number; required_gib: number; low_gib: number; high_gib: number; shortfall_gib: number; status: "fits" | "tight" | "short" }
+export interface CapForecast {
+  available: boolean; reason?: string; units: string; limit_pct: number; method?: string; matrix_note?: string
+  assumptions: Record<string, { value: number; unit: string; label: string; note: string; source: string }>
+  store?: { size_gib: number; used_gib: number | null; avail_gib: number | null; use_pct: number | null; other_consumers_gib: number | null; usable_for_ariel_gib: number | null; limit_gib: number }
+  measured_growth?: { gib_per_day: number; pts_per_day: number; window_days: number; days_to_limit: number | null; note: string } | null
+  configured?: { retention_days: number | null; required_gib: number; required_low_gib: number; required_high_gib: number; available_gib: number; shortfall_gib: number; sustainable_days: number | null; sustainable_days_low: number | null; sustainable_days_high: number | null }
+  matrix?: { growth_pct: number; eps: number | null; cells: CapScenarioCell[] }[]
+  confidence?: { level: string; note: string; inputs: { label: string; available: boolean }[] }
+}
+export interface CapStorage {
+  host: string; use_pct: number | null; pressure: boolean; forecast: CapForecast; consumers: { name: string; gib: number; basis: string }[]
+  lvm: { available: boolean; reason?: string; state?: string; supported?: boolean; lv?: string; vg?: string; fstype?: string; notes?: string[] }
+  data_node: { recommended: boolean; existing: string[]; reasons?: string[]; note?: string }
+  coalescing: { review: boolean; wording: string | null }
+}
+export interface CapCollector { hostname: string; event_processor: string | null; topology_basis: string; log_sources: number; average_eps: number | null; peak_eps: number | null; throttles: number | null; cpu_p95: number | null; peak_util_pct: number | null; overloaded: boolean; has_capacity: boolean }
+export interface CapProcessor { hostname: string; allocated_eps: number | null; average_eps: number | null; peak_eps: number | null; peak_util_pct: number | null; average_util_pct: number | null; cpu_p95: number | null; store_pct: number | null; status: string; causes: { cause: string; state: string; detail: string }[]; decision: CapDecision }
+export interface Capacity {
+  available: boolean; notes: string[]; units: string; hosts: CapHost[]; findings: CapFinding[]; collectors: CapCollector[]; processors: CapProcessor[]; storage: CapStorage[]
+  environment: { licensed: number | null; allocated: number | null; unallocated: number | null; average: number | null; peak: number | null; max_observed: number | null; p95: number | null; p95_reason: string | null; average_util_pct: number | null; peak_util_pct: number | null; calculated_at: string | null; metrics: CapMetric[] }
+  redistribution: { status: string; reason: string; candidates: { log_source: string; protocol: string; average_eps: number; current_collector: string; target_collector: string | null; validate_first: string[] }[] }
+  decision_matrix: { key: string; label: string; triggered: boolean; evidence: string; action: string }[]
+  recommendations: Record<string, CapFinding[]>
+  kpi: { top_contributors: { name: string; eps: number; protocol: string | null }[]; processor_util_pct: number | null; collector_util_pct: number | null; store_pct: number | null; storage_required_gib: number | null }
+  risks: { area: string; level: string; reason: string }[]; decisions: Record<string, CapDecision>
+  bursts: Record<string, { available: boolean; samples?: number; window_hours?: number; pattern?: string; recurring_note?: string | null }>
+  assumptions: CapForecast["assumptions"]
+}
+export interface CapForecastResp { host: string; forecast: CapForecast }

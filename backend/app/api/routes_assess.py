@@ -10,6 +10,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, Response, UploadFile
 from fastapi.responses import FileResponse
+from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -269,7 +270,7 @@ def _environment_view(db: Session, aid: str) -> dict[str, Any] | None:
 
 
 _data_endpoint("overview", {"topology": "a_topology", "logsources": "a_logsources", "wincollect": "a_wincollect",
-                            "applications": "a_applications", "licensing": "a_licensing", "autoupdate": "a_autoupdate", "scores": "scores", "sizing": "a_sizing", "hosts": "a_hosts",
+                            "applications": "a_applications", "licensing": "a_licensing", "autoupdate": "a_autoupdate", "scores": "scores", "sizing": "a_sizing", "capacity": "a_capacity", "hosts": "a_hosts",
                             }, {"environment": lambda db, aid: _environment_view(db, aid), "retention": lambda db, aid: _retention_view(db, aid), "offenses": lambda db, aid: _offenses_view(db, aid)})
 
 
@@ -395,6 +396,27 @@ def deployment_architecture(aid: str, format: str = Query("json", pattern="^(jso
 _data_endpoint("logsources-analysis", {"logsources": "a_logsources", "wincollect": "a_wincollect"})
 _data_endpoint("licensing", {"licensing": "a_licensing"})
 _data_endpoint("sizing", {"sizing": "a_sizing"})
+_data_endpoint("capacity", {"capacity": "a_capacity"})
+
+
+class ForecastIn(BaseModel):
+    host: str | None = None
+    assumptions: dict[str, float] = {}
+
+
+@router.post("/assessments/{aid}/capacity/forecast")
+def capacity_forecast(aid: str, body: ForecastIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """Recalculate the storage forecast of one host with the caller's planning assumptions.  Read-only: nothing stored is changed."""
+    from app.analysis import capacity_storage as cs
+    a = _get_a(db, aid)
+    _ready(a)
+    cap = get_data(db, aid, "a_capacity") or {}
+    st = next((s for s in cap.get("storage") or [] if body.host in (None, s["host"])), None)
+    inp = ((st or {}).get("forecast") or {}).get("inputs")
+    if not inp:
+        raise HTTPException(404, "No storage forecast inputs are stored for this host")
+    return {"host": st["host"], "forecast": cs.forecast(eps=inp["eps"], fpm=inp["fpm"], event_days=inp["event_days"], flow_days=inp["flow_days"], store=inp["store"],
+                                                        other_bytes=inp["other_bytes"], trend=inp["trend"], assumptions=body.assumptions, eps_window_hours=inp["eps_window_hours"])}
 _data_endpoint("hosts", {"hosts": "a_hosts"})
 _data_endpoint("performance", {"hosts": "a_performance_hosts", "assessments": "a_performance_assessments",
                                "fleet": "a_performance_fleet", "diagnostics": "a_performance_diagnostics"})

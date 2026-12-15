@@ -1,6 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { del, get, patch, post, put } from "./api";
-import type { ArchScene, ArchiveDiagnostics, Assessment, AuditRow, ChatMsg, CommentRow, DeploymentCheck, ExportRow, HaAssessment, Finding, HealthResp, Licensing, NotificationsResp, NotificationView, Overview, Offenses, PerformanceResp, Sizing, Hosts, ReportConfig, ReportConfigResp, Topology, User, Environment, LogSourceSummary, WinCollectSummary, AppSummary, RefSetSummary, DbStats } from "@/types";
+import type { ArchScene, ArchiveDiagnostics, Assessment, AuditRow, ChatMsg, CommentRow, DeploymentCheck, ExportRow, HaAssessment, Finding, HealthResp, Licensing, NotificationsResp, NotificationView, Overview, Offenses, PerformanceResp, Sizing, Capacity, CapForecastResp, Hosts, ReportConfig, ReportConfigResp, Topology, User, Environment, LogSourceSummary, WinCollectSummary, AppSummary, RefSetSummary, DbStats } from "@/types";
 
 export const qk = {
   assessments: (q?: string, status?: string) => ["assessments", q ?? "", status ?? ""] as const,
@@ -40,6 +40,9 @@ export const useArchitecture = (id: string, ok: boolean, expand: string[], colla
 export const useLogSourceAnalysis = (id: string, ok: boolean) => useData<{ logsources: LogSourceSummary; wincollect: WinCollectSummary }>(id, "logsources-analysis", ok);
 export const useLicensing = (id: string, ok: boolean) => useData<{ licensing: Licensing }>(id, "licensing", ok);
 export const useSizing = (id: string, ok: boolean) => useData<{ sizing: Sizing }>(id, "sizing", ok);
+export const useCapacity = (id: string, ok: boolean) => useData<{ capacity: Capacity }>(id, "capacity", ok);
+/** Recalculate one host's storage forecast with the user's planning assumptions (read-only; nothing stored changes). */
+export const useCapacityForecast = (id: string) => useMutation({ mutationFn: (v: { host: string; assumptions: Record<string, number> }) => post<CapForecastResp>(`/api/assessments/${id}/capacity/forecast`, v) });
 export const useHosts = (id: string, ok: boolean) => useData<{ hosts: Hosts }>(id, "hosts", ok);
 export const usePerformance = (id: string, ok: boolean) => useData<PerformanceResp>(id, "performance", ok);
 export const useHealth = (id: string, ok: boolean) => useData<HealthResp>(id, "health", ok);

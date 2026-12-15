@@ -10,7 +10,7 @@ from typing import Any
 
 from app.analysis.storage_reco import plain
 from app.core.config import get_settings
-from app.reports import app_rows, arch_diagram, charts, coalescing_report, deploy_lic, hosts_report, offenses_report, dbstats_report, perf_report, refset_report, sizing_report
+from app.reports import capacity_report, app_rows, arch_diagram, charts, coalescing_report, deploy_lic, hosts_report, offenses_report, dbstats_report, perf_report, refset_report, sizing_report
 
 GEN = Path(__file__).resolve().parents[2] / "pptx_gen" / "generate.js"
 
@@ -94,6 +94,14 @@ def build_payload(model: dict[str, Any]) -> dict[str, Any]:
                 images[f"lic_{k}"] = _b64(charts.usage_gauge(m.get("consumption_pct"), f"{nm} licence"))
         if (lic.get("eps") or {}).get("series"):
             images["lic_chart"] = _b64(charts.licence_chart(lic["eps"]))
+    capm = capacity_report.of(model)
+    if capacity_report.has_data(capm):
+        images["cap_gauge"] = _b64(capacity_report.licence_png(capm))
+        images["cap_hosts"] = _b64(capacity_report.host_eps_png(capm))
+        images["cap_storage"] = _b64(capacity_report.storage_png(capm))
+        tpng = capacity_report.trend_png(capm)
+        if tpng:
+            images["cap_trend"] = _b64(tpng)
     logo_b64 = None
     if cfg.get("logo_path") and Path(cfg["logo_path"]).exists():
         logo_b64 = "image/png;base64," + _b64(Path(cfg["logo_path"]).read_bytes())
@@ -136,6 +144,7 @@ def build_payload(model: dict[str, Any]) -> dict[str, Any]:
         "dbstats": dbstats_report.pptx_payload(ds) if dbstats_report.has_data(ds) else {"has_data": False},
         "perf_rows": perf_rows, "perf": perf,
         "sizing": sizing_report.pptx_payload(model["sizing"]) if sizing_report.has_data(model.get("sizing")) else {"has_data": False},
+        "capacity": capacity_report.pptx_payload(capm) if capacity_report.has_data(capm) else {"has_data": False},
         "hosts": hosts_report.pptx_payload(model["hosts"]) if hosts_report.has_data(model.get("hosts")) else {"has_data": False},
         "licensing": {"has_data": bool(lic.get("has_data")), "eps_meter": deploy_lic.meter_text(lic.get("eps"), "EPS"), "fpm_meter": deploy_lic.meter_text(lic.get("fpm"), "FPM"), "rows": _lic_rows(lic), "summary": deploy_lic.lic_summary_rows(lic), "records": deploy_lic.lic_record_rows(lic),
                       "discovery": deploy_lic.lic_discovery_text(lic)},

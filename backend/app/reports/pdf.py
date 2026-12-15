@@ -15,7 +15,7 @@ from reportlab.platypus.tableofcontents import TableOfContents
 from xml.sax.saxutils import escape
 
 from app.analysis.storage_reco import plain
-from app.reports import app_rows, arch_diagram, charts, coalescing_report, deploy_lic, hosts_report, offenses_report, dbstats_report, perf_report, refset_report, sizing_report
+from app.reports import app_rows, arch_diagram, capacity_report, charts, coalescing_report, deploy_lic, hosts_report, offenses_report, dbstats_report, perf_report, refset_report, sizing_report
 from app.reports.model import SECTION_LABELS
 
 NAVY, BLUE = colors.HexColor("#0f2a4a"), colors.HexColor("#0f62fe")
@@ -641,6 +641,73 @@ def build_pdf(model: dict[str, Any]) -> bytes:
         else:
             story.append(Paragraph("Infrastructure sizing could not be validated: the QRadar version or the host hardware inventory was not present in the collected bundle.", st["B"]))
         section_comment("sizing")
+        story.append(PageBreak())
+
+    if "capacity" in secs:
+        cap = capacity_report.of(model)
+        story.append(Paragraph(capacity_report.TITLE, st["H1"]))
+        if capacity_report.has_data(cap):
+            W = 170 * mm
+            story.append(Paragraph(esc(capacity_report.summary_line(cap)), st["B"]))
+            story.append(Paragraph("EPS Summary and Licence Utilisation", st["H2"]))
+            story.append(tbl(capacity_report.kpi_rows(cap), [60 * mm, 30 * mm, 80 * mm], st))
+            story.append(Spacer(1, 4))
+            story.append(Table([[img(capacity_report.licence_png(cap), 55), img(capacity_report.host_eps_png(cap), 105)]], colWidths=[58 * mm, 112 * mm]))
+            tp = capacity_report.trend_png(cap)
+            if tp:
+                story.append(img(tp, 150))
+            story.append(Paragraph("Peak Analysis and Licence Decision", st["H2"]))
+            story.append(tbl(capacity_report.decision_rows(cap), [22 * mm, 38 * mm, 110 * mm], st))
+            for h, b in (cap.get("bursts") or {}).items():
+                if b.get("available"):
+                    story.append(Paragraph(esc(f"{h}: {b['samples']} samples over {b['window_hours']:g} h; peak {capacity_report.n(b['peak'])} EPS, average {capacity_report.n(b['average'])} EPS; "
+                                                f"{b.get('pattern') or 'allocation unknown'}. {b.get('recurring_note') or 'Recurring peaks confirmed.'}"), st["Small"]))
+            story.append(Paragraph("Host EPS Distribution", st["H2"]))
+            story.append(tbl(capacity_report.host_eps_rows(cap), [24 * mm, 22 * mm, 16 * mm, 16 * mm, 16 * mm, 14 * mm, 14 * mm, 48 * mm], st))
+            story.append(Paragraph("Compute Sizing", st["H2"]))
+            cr = capacity_report.compute_rows(cap)
+            story.append(tbl(cr, [24 * mm, 14 * mm, 18 * mm, 20 * mm, 20 * mm, 20 * mm, 27 * mm, 27 * mm], st))
+            story.append(Paragraph("Event Collector and Event Processor Capacity", st["H2"]))
+            if len(cap.get("collectors") or []) :
+                story.append(tbl(capacity_report.collector_rows(cap), [26 * mm, 28 * mm, 14 * mm, 18 * mm, 18 * mm, 18 * mm, 18 * mm, 30 * mm], st))
+            story.append(tbl(capacity_report.processor_rows(cap), [26 * mm, 20 * mm, 18 * mm, 18 * mm, 16 * mm, 20 * mm, 16 * mm, 36 * mm], st))
+            red = cap.get("redistribution") or {}
+            story.append(Paragraph(esc(f"Log-source redistribution: {red.get('status')}. {red.get('reason')}"), st["Small"]))
+            story.append(Paragraph("Storage Forecast", st["H2"]))
+            story.append(tbl(capacity_report.storage_rows(cap), [22 * mm, 20 * mm, 14 * mm, 20 * mm, 32 * mm, 22 * mm, 20 * mm, 20 * mm], st))
+            story.append(img(capacity_report.storage_png(cap), 130))
+            mr = capacity_report.matrix_rows(cap)
+            if mr:
+                story.append(Paragraph("Growth and retention scenarios (planning estimates, not supported-configuration claims)", st["H3"]))
+                story.append(tbl(mr, [38 * mm] + [33 * mm] * 4, st))
+            story.append(KeepTogether([Paragraph("What is on /store", st["H3"]),
+                                       tbl(capacity_report.consumer_rows(cap), [70 * mm, 20 * mm, 80 * mm], st)]))
+            for ln in capacity_report.lvm_lines(cap):
+                story.append(Paragraph(esc(ln), st["Small"]))
+            story.append(Paragraph("Planning assumptions (editable in the application)", st["H3"]))
+            story.append(tbl(capacity_report.assumption_rows(cap), [50 * mm, 25 * mm, 95 * mm], st))
+            story.append(Paragraph("Capacity Risk Summary", st["H2"]))
+            story.append(tbl(capacity_report.risk_rows(cap), [34 * mm, 20 * mm, 116 * mm], st))
+            story.append(Paragraph("Decision Matrix", st["H2"]))
+            story.append(tbl(capacity_report.matrix_check_rows(cap), [44 * mm, 20 * mm, 56 * mm, 50 * mm], st))
+            story.append(Paragraph("Opportunities and Recommendations", st["H2"]))
+            orows = capacity_report.opportunity_rows(cap)
+            if len(orows) > 1:
+                story.append(tbl(orows, [38 * mm, 36 * mm, 56 * mm, 16 * mm, 24 * mm], st))
+            for b in capacity_report.finding_blocks(cap):
+                blk = [Paragraph(f"{esc(b['title'])} <font color='#6f7782' size=8>({esc(b['severity'].upper())} - {esc(b['type'])})</font>", st["H3"]),
+                       Paragraph(f"<b>Observation:</b> {esc(b['observation'])}", st["B"])]
+                blk += [Paragraph(esc("Evidence: " + e), st["Small"]) for e in b["evidence"] if e]
+                blk += [Paragraph(f"<b>Impact:</b> {esc(b['impact'])}", st["B"]), Paragraph(f"<b>Root cause assessment:</b> {esc(b['root_cause'])}", st["B"]),
+                        Paragraph(f"<b>Opportunity:</b> {esc(b['opportunity'])} | <b>Source:</b> {esc(b['source'])}", st["Small"])]
+                blk += [Paragraph(esc(r), st["Bullet"], bulletText="\u2022") for r in b["recommendation"]]
+                story.append(KeepTogether(blk[:4]))
+                story += blk[4:]
+            for t_ in capacity_report.notes(cap):
+                story.append(Paragraph(esc(t_), st["Small"]))
+        else:
+            story.append(Paragraph("EPS and capacity planning could not be assessed: the deployment topology or licence pool data was not present in the collected bundle.", st["B"]))
+        section_comment("capacity")
         story.append(PageBreak())
 
     if "hosts" in secs:

@@ -1,7 +1,10 @@
+import { useSearchParams } from "react-router-dom";
 import { Server } from "lucide-react";
 import { Async, CommentBox, EmptyState, Kpi, PageHeader, Section } from "@/components/common";
 import { ComplianceBars, SizingStatusBadge } from "@/components/sizing";
 import { Badge, SeverityBadge } from "@/components/ui/badges";
+import { Segmented } from "@/components/ui/tabs";
+import { CapacityTabs } from "@/pages/CapacityPlanning";
 import { useAssessmentCtx } from "@/pages/AssessmentLayout";
 import { useComments, useSaveComment, useSizing } from "@/lib/queries";
 import { scoreColor } from "@/lib/utils";
@@ -64,14 +67,13 @@ function FindingCard({ h }: { h: SizingHost }) {
   );
 }
 
-export default function Sizing() {
+function HardwareSizing() {
   const { id, canEdit } = useAssessmentCtx();
   const q = useSizing(id, true);
   const comments = useComments(id, "sizing");
   const save = useSaveComment(id);
   return (
     <div>
-      <PageHeader title="Infrastructure Assessment" description="Every host compared with the IBM QRadar sizing guidance for the detected version: CPU, memory and storage." />
       <Async q={q} rows={3}>
         {({ sizing: z }) => {
           if (!z.available) return <EmptyState icon={<Server />} title="Sizing validation unavailable" description={z.version.note ?? "The QRadar version or the host hardware inventory was not found in the bundle."} />;
@@ -110,6 +112,26 @@ export default function Sizing() {
           );
         }}
       </Async>
+    </div>
+  );
+}
+
+const TABS = [{ key: "sizing", label: "Hardware Sizing" }, { key: "eps", label: "EPS Capacity" }, { key: "storage", label: "Storage Forecast" }, { key: "optimize", label: "Optimization Recommendations" }];
+const DESC: Record<string, string> = {
+  sizing: "Every host compared with the IBM QRadar sizing guidance for the detected version: CPU, memory and storage.",
+  eps: "EPS & Capacity Planning: licensed, allocated and measured EPS, licence decision, collectors and processors - from the evidence in the bundle only.",
+  storage: "Storage forecast from measured EPS, retention and editable planning assumptions, with LVM and Data Node reasoning.",
+  optimize: "Evidence-based recommendations grouped as Optimize, Increase or Additional Investment.",
+};
+
+export default function Sizing() {
+  const [sp, setSp] = useSearchParams();
+  const tab = TABS.some((t) => t.key === sp.get("tab")) ? (sp.get("tab") as string) : "sizing";
+  return (
+    <div>
+      <PageHeader title={tab === "sizing" ? "Infrastructure Assessment" : "EPS & Capacity Planning"} description={DESC[tab]} />
+      <Segmented items={TABS} value={tab} onChange={(k) => setSp(k === "sizing" ? {} : { tab: k }, { replace: true })} layoutId="infra-tabs" className="mb-6" />
+      {tab === "sizing" ? <HardwareSizing /> : <CapacityTabs tab={tab as "eps" | "storage" | "optimize"} />}
     </div>
   );
 }

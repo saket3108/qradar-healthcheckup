@@ -14,7 +14,7 @@ from docx.oxml.ns import qn
 from docx.shared import Cm, Pt, RGBColor
 
 from app.analysis.storage_reco import plain
-from app.reports import app_rows, arch_diagram, charts, coalescing_report, deploy_lic, hosts_report, offenses_report, dbstats_report, perf_report, refset_report, sizing_report
+from app.reports import app_rows, arch_diagram, capacity_report, charts, coalescing_report, deploy_lic, hosts_report, offenses_report, dbstats_report, perf_report, refset_report, sizing_report
 
 NAVY, BLUE, GREY = RGBColor(0x0F, 0x2A, 0x4A), RGBColor(0x0F, 0x62, 0xFE), RGBColor(0x6F, 0x77, 0x82)
 SEV_HEX = {"critical": "DA1E28", "high": "FF832B", "medium": "D2A106", "low": "24A148", "info": "0F62FE"}
@@ -593,6 +593,77 @@ def build_docx(model: dict[str, Any]) -> bytes:
         else:
             _p(doc, "Infrastructure sizing could not be validated: the QRadar version or the host hardware inventory was not present in the collected bundle.")
         sc("sizing")
+        pb()
+    if "capacity" in secs:
+        cap = capacity_report.of(model)
+        doc.add_heading(capacity_report.TITLE, 1)
+        if capacity_report.has_data(cap):
+            _p(doc, capacity_report.summary_line(cap), size=9.5)
+            doc.add_heading("EPS Analysis", 2)
+            _table(doc, capacity_report.kpi_rows(cap), [6, 3, 8])
+            _img(doc, capacity_report.host_eps_png(cap), 13)
+            tp = capacity_report.trend_png(cap)
+            if tp:
+                _img(doc, tp, 14)
+            doc.add_heading("License Assessment", 2)
+            _img_fit(doc, capacity_report.licence_png(cap), 5, 4)
+            _table(doc, capacity_report.decision_rows(cap), [2.4, 3.6, 11])
+            for h, b in (cap.get("bursts") or {}).items():
+                if b.get("available"):
+                    _p(doc, f"{h}: {b['samples']} samples over {b['window_hours']:g} h; peak {capacity_report.n(b['peak'])} EPS, average {capacity_report.n(b['average'])} EPS; "
+                            f"{b.get('pattern') or 'allocation unknown'}. {b.get('recurring_note') or 'Recurring peaks confirmed.'}", size=8.5, color=GREY)
+            doc.add_heading("Host EPS Distribution", 3)
+            _table(doc, capacity_report.host_eps_rows(cap), [2.4, 2.2, 1.7, 1.7, 1.7, 1.5, 1.5, 4.6])
+            doc.add_heading("Compute", 2)
+            _table(doc, capacity_report.compute_rows(cap), [2.6, 1.4, 1.8, 2.0, 2.0, 2.0, 2.6, 2.6])
+            doc.add_heading("Event Collection", 2)
+            if cap.get("collectors"):
+                _table(doc, capacity_report.collector_rows(cap), [2.6, 2.8, 1.4, 1.8, 1.8, 1.8, 1.8, 3.0])
+            else:
+                _p(doc, "No separate Event Collector is part of this deployment; collection runs on the Console.")
+            red = cap.get("redistribution") or {}
+            _p(doc, f"Log-source redistribution: {red.get('status')}. {red.get('reason')}", size=8.5, color=GREY)
+            doc.add_heading("Event Processing", 2)
+            _table(doc, capacity_report.processor_rows(cap), [2.6, 2.0, 1.8, 1.8, 1.6, 2.0, 1.6, 3.6])
+            doc.add_heading("Storage Forecast", 2)
+            _table(doc, capacity_report.storage_rows(cap), [2.2, 2.0, 1.4, 2.0, 3.2, 2.2, 2.0, 2.0])
+            _img(doc, capacity_report.storage_png(cap), 13)
+            mr = capacity_report.matrix_rows(cap)
+            if mr:
+                doc.add_heading("Growth and retention scenarios (planning estimates)", 3)
+                _table(doc, mr, [3.6, 3.3, 3.3, 3.3, 3.3])
+            _table(doc, capacity_report.consumer_rows(cap), [7, 2, 8])
+            for ln in capacity_report.lvm_lines(cap):
+                _p(doc, ln, size=8.5, color=GREY)
+            doc.add_heading("Calculations and Assumptions", 3)
+            _table(doc, capacity_report.assumption_rows(cap), [5, 2.5, 9.5])
+            for st_ in cap.get("storage") or []:
+                if st_["forecast"].get("method"):
+                    _p(doc, "Method: " + st_["forecast"]["method"], size=8.5, color=GREY)
+                    _p(doc, "Confidence: " + st_["forecast"]["confidence"]["level"] + ". " + st_["forecast"]["confidence"]["note"], size=8.5, color=GREY)
+            doc.add_heading("Capacity Risk Summary", 3)
+            _table(doc, capacity_report.risk_rows(cap), [3.4, 2, 11.6])
+            doc.add_heading("Decision Matrix", 3)
+            _table(doc, capacity_report.matrix_check_rows(cap), [4.4, 2, 5.6, 5])
+            doc.add_heading("Recommended Actions and Opportunities", 2)
+            orows = capacity_report.opportunity_rows(cap)
+            if len(orows) > 1:
+                _table(doc, orows, [3.8, 3.6, 5.6, 1.6, 2.4])
+            for b in capacity_report.finding_blocks(cap):
+                doc.add_heading(f"{b['title']} ({b['severity'].upper()} - {b['type']})", 3)
+                _p(doc, "Observation: " + b["observation"], size=9.5)
+                for e_ in b["evidence"]:
+                    if e_:
+                        _p(doc, "Evidence: " + e_, size=8.5, color=GREY)
+                _p(doc, "Impact: " + b["impact"], size=9.5)
+                _p(doc, "Root cause assessment: " + b["root_cause"], size=9.5)
+                _p(doc, f"Opportunity: {b['opportunity']} | Source: {b['source']}", size=8.5, color=GREY)
+                _bullets(doc, b["recommendation"])
+            for t_ in capacity_report.notes(cap):
+                _p(doc, t_, size=8.5, color=GREY)
+        else:
+            _p(doc, "EPS and capacity planning could not be assessed: the deployment topology or licence pool data was not present in the collected bundle.")
+        sc("capacity")
         pb()
     if "hosts" in secs:
         hs = model.get("hosts") or {}

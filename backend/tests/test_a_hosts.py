@@ -264,10 +264,10 @@ def test_report_builders(result):
 
 def test_report_sections_registered_and_old_configs_upgraded():
     from app.reports.model import ALL_SECTIONS, SECTION_LABELS, effective_sections
-    assert SECTION_LABELS["hosts"] == "Managed Host Health Assessment" and ALL_SECTIONS.index("hosts") == ALL_SECTIONS.index("sizing") + 1
-    old = [s for s in ALL_SECTIONS if s not in ("sizing", "hosts")]
+    assert SECTION_LABELS["hosts"] == "Managed Host Health Assessment" and ALL_SECTIONS.index("hosts") == ALL_SECTIONS.index("capacity") + 1
+    old = [s for s in ALL_SECTIONS if s not in ("sizing", "capacity", "hosts")]
     up = effective_sections(old)
-    assert up.index("sizing") == up.index("performance") + 1 and up.index("hosts") == up.index("sizing") + 1
+    assert up.index("sizing") == up.index("performance") + 1 and up.index("capacity") == up.index("sizing") + 1 and up.index("hosts") == up.index("capacity") + 1
     assert effective_sections([s for s in ALL_SECTIONS if s != "hosts"]).index("hosts") == ALL_SECTIONS.index("hosts")
     assert effective_sections(["cover", "hosts"]) == ["cover", "hosts"]
 

@@ -13,14 +13,14 @@ from app.analysis.storage_reco import plain
 from app.db.models import Assessment, AssessmentData, Comment, Finding, ReportConfig
 
 ALL_SECTIONS = ["cover", "executive_summary", "health_score", "environment", "deployment", "notifications", "offenses", "logsources", "coalescing", "wincollect",
-                "applications", "referencesets", "dbstats", "performance", "sizing", "hosts", "licensing", "recommendations", "next_steps", "appendix"]
+                "applications", "referencesets", "dbstats", "performance", "sizing", "capacity", "hosts", "licensing", "recommendations", "next_steps", "appendix"]
 SECTION_LABELS = {
     "cover": "Cover Page", "executive_summary": "Executive Summary", "health_score": "Health Score", "environment": "Environment Overview",
     "deployment": "Deployment", "notifications": "Notifications", "offenses": "Offense Analysis", "logsources": "Log Sources", "coalescing": "Event Coalescing Assessment", "wincollect": "WinCollect",
-    "applications": "Applications", "referencesets": "Reference Set Assessment", "dbstats": "PSQL Database Health", "performance": "Performance", "sizing": "Infrastructure Assessment", "hosts": "Managed Host Health Assessment",
+    "applications": "Applications", "referencesets": "Reference Set Assessment", "dbstats": "PSQL Database Health", "performance": "Performance", "sizing": "Infrastructure Assessment", "capacity": "EPS & Infrastructure Capacity", "hosts": "Managed Host Health Assessment",
     "licensing": "Licensing", "recommendations": "Recommendations", "next_steps": "Next Steps", "appendix": "Appendix"}
 
-_ADDED_SECTIONS = {"sizing": "performance", "hosts": "sizing", "offenses": "notifications", "referencesets": "applications", "dbstats": "referencesets", "coalescing": "logsources"}      # key -> section it follows; added to configs saved before the section existed
+_ADDED_SECTIONS = {"sizing": "performance", "capacity": "sizing", "hosts": "capacity", "offenses": "notifications", "referencesets": "applications", "dbstats": "referencesets", "coalescing": "logsources"}      # key -> section it follows; added to configs saved before the section existed
 
 
 COALESCING_OPTIONS = ("coalescing_summary", "coalescing_high_risk", "coalescing_recommendations")      # Report Builder options, all on by default
@@ -56,7 +56,7 @@ def protected_sections(findings: list[dict[str, Any]]) -> dict[str, int]:
     for f in findings:
         if f.get("status") in ("dismissed", "resolved") or f["severity"] not in ("critical", "high"):
             continue
-        key = "coalescing" if f["code"] == "LOGSOURCE_COALESCING_DISABLED" else _SECTION_OF.get(f["category"])
+        key = "coalescing" if f["code"] == "LOGSOURCE_COALESCING_DISABLED" else "capacity" if f["code"].startswith("CAP_") else _SECTION_OF.get(f["category"])
         if key:
             out[key] = out.get(key, 0) + 1
     return out
@@ -162,7 +162,7 @@ def build_report_model(db: Session, a: Assessment, include_all_findings: bool = 
         "offenses": off_data,
         "logsources": ls_data, "logsource_report": ls_report, "wincollect": get_data(db, a.id, "a_wincollect") or {},
         "applications": apps, "referencesets": get_data(db, a.id, "a_referencesets") or {}, "dbstats": get_data(db, a.id, "a_dbstats") or {}, "performance_hosts": get_data(db, a.id, "a_performance_hosts") or {},
-        "performance_assessments": get_data(db, a.id, "a_performance_assessments") or [], "sizing": get_data(db, a.id, "a_sizing") or {},
+        "performance_assessments": get_data(db, a.id, "a_performance_assessments") or [], "sizing": get_data(db, a.id, "a_sizing") or {}, "capacity": get_data(db, a.id, "a_capacity") or {},
         "hosts": get_data(db, a.id, "a_hosts") or {},
         "licensing": get_data(db, a.id, "a_licensing") or {},
         "autoupdate": get_data(db, a.id, "a_autoupdate") or {}, "findings": findings, "top_recommendations": top,

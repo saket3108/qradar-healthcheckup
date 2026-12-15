@@ -40,6 +40,9 @@ from app.analysis import validation as validation_an
 from app.pipeline import usage as usage_mod
 from app.parsers import hostlogs
 from app.analysis import hypervisor as hv_an
+from app.analysis import capacity as capacity_an
+from app.analysis import eps_pipeline
+from app.analysis import storage_layout as storage_layout_an
 from app.pipeline.collect import FileIndex, _resolve_identity, collect_deploy_files, collect_env_evidence, collect_misc, collect_performance, host_identity
 
 log = logging.getLogger(__name__)
@@ -539,6 +542,11 @@ def stage_findings(ctx: Ctx) -> str:
     analysis["dbstats"] = dbstats_an.analyse_dbstats(t.get("q_db_size"), t.get("q_table_size"), t.get("q_table_bloat"), as_of=bd)
     analysis["retention"] = retention
     analysis["offense_log"] = offenses_an.scan_bundle(idx, lic_discovery.bundle_date(idx))
+    analysis["capacity"] = capacity_an.analyse(
+        topology=topo, hosts=host_an, sizing=sizing, licensing=lic_res, logsources=ls_res, retention=retention, notifications=notif_res, perf_hosts=perf_hosts,
+        pipeline=eps_pipeline.collect(idx, topo["nodes"], bd), layouts=storage_layout_an.by_host(topo["nodes"], ctx.load("env_evidence") or {}))
+    for f in analysis["capacity"]["findings"]:
+        log.info("capacity: %s host=%s severity=%s", f["code"], f["host"], f["severity"])
     # persist
     for k, v in analysis.items():
         ctx.save(f"a_{k}", v)

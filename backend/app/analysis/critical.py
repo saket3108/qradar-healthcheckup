@@ -17,7 +17,7 @@ MODULE_LABEL = {"deployment": "Deployment", "notifications": "Notifications", "l
                 "hosts": "Host Health", "offenses": "Offenses", "dbstats": "PSQL Database"}
 # codes that describe the same underlying problem are merged: (topic key) -> predicate on the finding
 _TOPICS: list[tuple[str, Any]] = [
-    ("store", lambda f: f["code"] in ("DISK_CAPACITY", "NOTIF_BACKUP_PARTITION_FULL", "APP_STORAGE", "SIZING_STORAGE") and re.search(r"/store\b", f"{f['title']} {f['observation']}")),
+    ("store", lambda f: f["code"] in ("DISK_CAPACITY", "NOTIF_BACKUP_PARTITION_FULL", "APP_STORAGE", "SIZING_STORAGE", "CAP_STORAGE_SHORTFALL", "CAP_RETENTION_MISMATCH") and re.search(r"/store\b", f"{f['title']} {f['observation']}")),
     ("ha", lambda f: f["code"] in ("HA_NOT_CONFIGURED", "HA_FAILOVER")),
     ("eps_volume", lambda f: f["code"] in ("LOGSOURCE_COALESCING_DISABLED", "LOGSOURCE_HIGH_EPS")),
 ]

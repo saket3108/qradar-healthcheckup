@@ -262,6 +262,14 @@ def build_findings(a: dict[str, Any]) -> list[dict[str, Any]]:
                            "description": f"IBM QRadar {sizing.get('version', {}).get('ibm_table')} sizing guidance for a {h['role_name']} "
                                           f"({h['tier']['label']}); see {sizing.get('source')}."}))
 
+    # ---- EPS & capacity planning (the capacity module already holds the evidence, calculation and recommendation) --------------
+    for cf in (a.get("capacity") or {}).get("findings", []):
+        if cf["code"] == "CAP_FORWARD_DROPS":
+            continue                                # same entries as HOST_EPS_BACKLOG; shown in the capacity module and report instead
+        out.append(make_finding(cf["code"], source="capacity", severity=cf["severity"], category="infrastructure", hosts=[cf["host"]] if cf.get("host") else [],
+                                source_ref=f"capacity:{cf['code']}:{cf.get('host')}", observation=cf["observation"], title=cf["title"], root_cause=cf["root_cause"],
+                                evidence=cf["evidence"], overrides={"impact": cf["impact"], "recommendation": cf["recommendation"], "business_impact": cf["business_opportunity"]}))
+
     # ---- managed-host evidence (qradar.log / qradar.error categories, tunnels, services, backlog) -----------------------
     for h in (a.get("hosts") or {}).get("hosts", []):
         name = str(h["hostname"])

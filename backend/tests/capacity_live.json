@@ -1,0 +1,1839 @@
+{
+ "available": true,
+ "notes": [
+  "Licensed capacity (6000 EPS) differs from the EPS allocated in the licence pool (1000 EPS): utilisation is calculated against the allocation of each host, the pool still has 5000 EPS to allocate."
+ ],
+ "hosts": [
+  {
+   "hostname": "deep",
+   "ip": "10.15.239.171",
+   "role": "Console",
+   "role_name": "Console",
+   "roles": {
+    "console": true,
+    "ep": true,
+    "ec": true,
+    "dn": false,
+    "app": false
+   },
+   "eps": {
+    "allocated": 1000.0,
+    "average": 160.0,
+    "average_source": "licence pool (last calculation)",
+    "peak": 791.58,
+    "peak_pool": 625.0,
+    "current": 123.43,
+    "max_observed": 791.58,
+    "p95": null,
+    "p95_reason": "not computed: 6 samples over 0.08 h (needs at least 20 samples over 1 h)",
+    "average_util_pct": 16.0,
+    "peak_util_pct": 79.2,
+    "stages": {
+     "ec_ingress": {
+      "stage": "ec_ingress",
+      "column": "60sRawEventRate",
+      "unit": "events/s",
+      "samples": 25,
+      "window_hours": 0.1,
+      "window_start": "Dec 01 03:50",
+      "window_end": "Dec 01 03:56",
+      "start_iso": "2026-12-01T03:50:21",
+      "end_iso": "2026-12-01T03:56:21",
+      "current": 123.41,
+      "average": 124.51039999999999,
+      "peak": 791.58,
+      "max_sample": 126.23,
+      "p95": null,
+      "p95_reason": "not computed: 25 samples over 0.1 h (needs at least 20 samples over 1 h)",
+      "total_throttles": 9.0,
+      "throttled_samples": 0,
+      "license_threshold": 1004.0,
+      "source": "pipelinePerformanceCsvFiles/pipeline_performance_ecs_ec_ingress.csv"
+     },
+     "ec": {
+      "stage": "ec",
+      "column": "60sRawEventRate",
+      "unit": "events/s",
+      "samples": 26,
+      "window_hours": 0.1,
+      "window_start": "Dec 01 03:50",
+      "window_end": "Dec 01 03:56",
+      "start_iso": "2026-12-01T03:50:16",
+      "end_iso": "2026-12-01T03:56:31",
+      "current": 123.21,
+      "average": 124.52346153846155,
+      "peak": 243.99,
+      "max_sample": 126.33,
+      "p95": null,
+      "p95_reason": "not computed: 26 samples over 0.1 h (needs at least 20 samples over 1 h)",
+      "total_throttles": 9.0,
+      "throttled_samples": 0,
+      "license_threshold": 1004.0,
+      "source": "pipelinePerformanceCsvFiles/pipeline_performance_ecs_ec.csv"
+     },
+     "ep": {
+      "stage": "ep",
+      "column": "60sEventRate",
+      "unit": "events/s",
+      "samples": 6,
+      "window_hours": 0.08,
+      "window_start": "Dec 01 03:50",
+      "window_end": "Dec 01 03:55",
+      "start_iso": "2026-12-01T03:50:36",
+      "end_iso": "2026-12-01T03:55:36",
+      "current": 123.43,
+      "average": 121.685,
+      "peak": 137.06,
+      "max_sample": 123.43,
+      "p95": null,
+      "p95_reason": "not computed: 6 samples over 0.08 h (needs at least 20 samples over 1 h)",
+      "source": "pipelinePerformanceCsvFiles/pipeline_performance_ecs_ep.csv"
+     },
+     "giveback": {
+      "stage": "giveback",
+      "column": "Total",
+      "unit": "events/s",
+      "samples": 6,
+      "window_hours": 0.08,
+      "window_start": "Dec 01 03:51",
+      "window_end": "Dec 01 03:56",
+      "start_iso": "2026-12-01T03:51:09",
+      "end_iso": "2026-12-01T03:56:09",
+      "current": 115.52,
+      "average": 115.49166666666667,
+      "peak": 116.25,
+      "max_sample": 116.25,
+      "p95": null,
+      "p95_reason": "not computed: 6 samples over 0.08 h (needs at least 20 samples over 1 h)",
+      "dropped_samples": 0,
+      "dropped_max_eps": 0.0,
+      "dropped_rows": 6,
+      "source": "pipelinePerformanceCsvFiles/pipeline_performance_events_giveback.csv"
+     }
+    },
+    "throttles": 9.0,
+    "license_threshold": 1004.0,
+    "dropped": {
+     "samples": 0,
+     "max_eps": 0.0,
+     "rows": 6
+    },
+    "metrics": [
+     {
+      "name": "Allocated EPS",
+      "value": 1000.0,
+      "unit": "EPS",
+      "host": "deep",
+      "window": "licence pool",
+      "collected_at": "2026-11-21T08:38:38.073000+00:00",
+      "source": "licence pool allocation",
+      "validation": "validated",
+      "note": null
+     },
+     {
+      "name": "Average EPS",
+      "value": 160.0,
+      "unit": "EPS",
+      "host": "deep",
+      "window": "licence pool average at its last calculation",
+      "collected_at": "2026-11-21T08:38:38.073000+00:00",
+      "source": "licence pool",
+      "validation": "validated",
+      "note": null
+     },
+     {
+      "name": "Peak EPS",
+      "value": 625.0,
+      "unit": "EPS",
+      "host": "deep",
+      "window": "licence pool recorded peak",
+      "collected_at": "2026-11-21T08:38:38.073000+00:00",
+      "source": "licence pool",
+      "validation": "validated",
+      "note": null
+     },
+     {
+      "name": "Event Processor average EPS",
+      "value": 121.69,
+      "unit": "EPS",
+      "host": "deep",
+      "window": "Dec 01 03:50 - Dec 01 03:55 (0.08 h, 6 samples)",
+      "collected_at": "2026-12-01T03:55:36",
+      "source": "pipelinePerformanceCsvFiles/pipeline_performance_ecs_ep.csv",
+      "validation": "short window",
+      "note": null
+     },
+     {
+      "name": "Event Processor peak EPS",
+      "value": 137.06,
+      "unit": "EPS",
+      "host": "deep",
+      "window": "Dec 01 03:50 - Dec 01 03:55 (0.08 h, 6 samples)",
+      "collected_at": "2026-12-01T03:55:36",
+      "source": "pipelinePerformanceCsvFiles/pipeline_performance_ecs_ep.csv",
+      "validation": "short window",
+      "note": null
+     },
+     {
+      "name": "Event Collector average EPS",
+      "value": 124.52,
+      "unit": "EPS",
+      "host": "deep",
+      "window": "Dec 01 03:50 - Dec 01 03:56 (0.1 h, 26 samples)",
+      "collected_at": "2026-12-01T03:56:31",
+      "source": "pipelinePerformanceCsvFiles/pipeline_performance_ecs_ec.csv",
+      "validation": "short window",
+      "note": null
+     },
+     {
+      "name": "Event Collector peak EPS",
+      "value": 243.99,
+      "unit": "EPS",
+      "host": "deep",
+      "window": "Dec 01 03:50 - Dec 01 03:56 (0.1 h, 26 samples)",
+      "collected_at": "2026-12-01T03:56:31",
+      "source": "pipelinePerformanceCsvFiles/pipeline_performance_ecs_ec.csv",
+      "validation": "short window",
+      "note": null
+     },
+     {
+      "name": "Event Collector ingress average EPS",
+      "value": 124.51,
+      "unit": "EPS",
+      "host": "deep",
+      "window": "Dec 01 03:50 - Dec 01 03:56 (0.1 h, 25 samples)",
+      "collected_at": "2026-12-01T03:56:21",
+      "source": "pipelinePerformanceCsvFiles/pipeline_performance_ecs_ec_ingress.csv",
+      "validation": "short window",
+      "note": null
+     },
+     {
+      "name": "Event Collector ingress peak EPS",
+      "value": 791.58,
+      "unit": "EPS",
+      "host": "deep",
+      "window": "Dec 01 03:50 - Dec 01 03:56 (0.1 h, 25 samples)",
+      "collected_at": "2026-12-01T03:56:21",
+      "source": "pipelinePerformanceCsvFiles/pipeline_performance_ecs_ec_ingress.csv",
+      "validation": "short window",
+      "note": null
+     }
+    ],
+    "series": {
+     "ec_ingress": [
+      {
+       "t": "Dec 01 03:50:21",
+       "iso": "2026-12-01T03:50:21",
+       "v": 123.71
+      },
+      {
+       "t": "Dec 01 03:50:36",
+       "iso": "2026-12-01T03:50:36",
+       "v": 123.91
+      },
+      {
+       "t": "Dec 01 03:50:51",
+       "iso": "2026-12-01T03:50:51",
+       "v": 123.8
+      },
+      {
+       "t": "Dec 01 03:51:06",
+       "iso": "2026-12-01T03:51:06",
+       "v": 123.66
+      },
+      {
+       "t": "Dec 01 03:51:21",
+       "iso": "2026-12-01T03:51:21",
+       "v": 122.91
+      },
+      {
+       "t": "Dec 01 03:51:36",
+       "iso": "2026-12-01T03:51:36",
+       "v": 123.82
+      },
+      {
+       "t": "Dec 01 03:51:51",
+       "iso": "2026-12-01T03:51:51",
+       "v": 125.22
+      },
+      {
+       "t": "Dec 01 03:52:06",
+       "iso": "2026-12-01T03:52:06",
+       "v": 125.23
+      },
+      {
+       "t": "Dec 01 03:52:21",
+       "iso": "2026-12-01T03:52:21",
+       "v": 123.15
+      },
+      {
+       "t": "Dec 01 03:52:36",
+       "iso": "2026-12-01T03:52:36",
+       "v": 125.91
+      },
+      {
+       "t": "Dec 01 03:52:51",
+       "iso": "2026-12-01T03:52:51",
+       "v": 125.36
+      },
+      {
+       "t": "Dec 01 03:53:06",
+       "iso": "2026-12-01T03:53:06",
+       "v": 126.18
+      },
+      {
+       "t": "Dec 01 03:53:21",
+       "iso": "2026-12-01T03:53:21",
+       "v": 123.78
+      },
+      {
+       "t": "Dec 01 03:53:36",
+       "iso": "2026-12-01T03:53:36",
+       "v": 125.23
+      },
+      {
+       "t": "Dec 01 03:53:51",
+       "iso": "2026-12-01T03:53:51",
+       "v": 124.4
+      },
+      {
+       "t": "Dec 01 03:54:06",
+       "iso": "2026-12-01T03:54:06",
+       "v": 124.53
+      },
+      {
+       "t": "Dec 01 03:54:21",
+       "iso": "2026-12-01T03:54:21",
+       "v": 122.75
+      },
+      {
+       "t": "Dec 01 03:54:36",
+       "iso": "2026-12-01T03:54:36",
+       "v": 124.58
+      },
+      {
+       "t": "Dec 01 03:54:51",
+       "iso": "2026-12-01T03:54:51",
+       "v": 125.38
+      },
+      {
+       "t": "Dec 01 03:55:06",
+       "iso": "2026-12-01T03:55:06",
+       "v": 125.6
+      },
+      {
+       "t": "Dec 01 03:55:21",
+       "iso": "2026-12-01T03:55:21",
+       "v": 123.46
+      },
+      {
+       "t": "Dec 01 03:55:36",
+       "iso": "2026-12-01T03:55:36",
+       "v": 126.23
+      },
+      {
+       "t": "Dec 01 03:55:51",
+       "iso": "2026-12-01T03:55:51",
+       "v": 125.75
+      },
+      {
+       "t": "Dec 01 03:56:06",
+       "iso": "2026-12-01T03:56:06",
+       "v": 124.8
+      },
+      {
+       "t": "Dec 01 03:56:21",
+       "iso": "2026-12-01T03:56:21",
+       "v": 123.41
+      }
+     ],
+     "ec": [
+      {
+       "t": "Dec 01 03:50:16",
+       "iso": "2026-12-01T03:50:16",
+       "v": 118.3
+      },
+      {
+       "t": "Dec 01 03:50:31",
+       "iso": "2026-12-01T03:50:31",
+       "v": 123.89
+      },
+      {
+       "t": "Dec 01 03:50:46",
+       "iso": "2026-12-01T03:50:46",
+       "v": 123.76
+      },
+      {
+       "t": "Dec 01 03:51:01",
+       "iso": "2026-12-01T03:51:01",
+       "v": 123.59
+      },
+      {
+       "t": "Dec 01 03:51:16",
+       "iso": "2026-12-01T03:51:16",
+       "v": 122.09
+      },
+      {
+       "t": "Dec 01 03:51:31",
+       "iso": "2026-12-01T03:51:31",
+       "v": 123.79
+      },
+      {
+       "t": "Dec 01 03:51:46",
+       "iso": "2026-12-01T03:51:46",
+       "v": 124.38
+      },
+      {
+       "t": "Dec 01 03:52:01",
+       "iso": "2026-12-01T03:52:01",
+       "v": 125.33
+      },
+      {
+       "t": "Dec 01 03:52:16",
+       "iso": "2026-12-01T03:52:16",
+       "v": 124.93
+      },
+      {
+       "t": "Dec 01 03:52:31",
+       "iso": "2026-12-01T03:52:31",
+       "v": 125.91
+      },
+      {
+       "t": "Dec 01 03:52:46",
+       "iso": "2026-12-01T03:52:46",
+       "v": 126.33
+      },
+      {
+       "t": "Dec 01 03:53:01",
+       "iso": "2026-12-01T03:53:01",
+       "v": 125.31
+      },
+      {
+       "t": "Dec 01 03:53:16",
+       "iso": "2026-12-01T03:53:16",
+       "v": 124.81
+      },
+      {
+       "t": "Dec 01 03:53:31",
+       "iso": "2026-12-01T03:53:31",
+       "v": 125.33
+      },
+      {
+       "t": "Dec 01 03:53:46",
+       "iso": "2026-12-01T03:53:46",
+       "v": 124.38
+      },
+      {
+       "t": "Dec 01 03:54:01",
+       "iso": "2026-12-01T03:54:01",
+       "v": 125.48
+      },
+      {
+       "t": "Dec 01 03:54:16",
+       "iso": "2026-12-01T03:54:16",
+       "v": 124.48
+      },
+      {
+       "t": "Dec 01 03:54:31",
+       "iso": "2026-12-01T03:54:31",
+       "v": 124.58
+      },
+      {
+       "t": "Dec 01 03:54:46",
+       "iso": "2026-12-01T03:54:46",
+       "v": 125.18
+      },
+      {
+       "t": "Dec 01 03:55:01",
+       "iso": "2026-12-01T03:55:01",
+       "v": 125.45
+      },
+      {
+       "t": "Dec 01 03:55:16",
+       "iso": "2026-12-01T03:55:16",
+       "v": 125.81
+      },
+      {
+       "t": "Dec 01 03:55:31",
+       "iso": "2026-12-01T03:55:31",
+       "v": 126.08
+      },
+      {
+       "t": "Dec 01 03:55:46",
+       "iso": "2026-12-01T03:55:46",
+       "v": 125.71
+      },
+      {
+       "t": "Dec 01 03:56:01",
+       "iso": "2026-12-01T03:56:01",
+       "v": 124.79
+      },
+      {
+       "t": "Dec 01 03:56:16",
+       "iso": "2026-12-01T03:56:16",
+       "v": 124.71
+      },
+      {
+       "t": "Dec 01 03:56:31",
+       "iso": "2026-12-01T03:56:31",
+       "v": 123.21
+      }
+     ],
+     "ep": [
+      {
+       "t": "Dec 01 03:50:36",
+       "iso": "2026-12-01T03:50:36",
+       "v": 120.92
+      },
+      {
+       "t": "Dec 01 03:51:36",
+       "iso": "2026-12-01T03:51:36",
+       "v": 120.1
+      },
+      {
+       "t": "Dec 01 03:52:36",
+       "iso": "2026-12-01T03:52:36",
+       "v": 122.68
+      },
+      {
+       "t": "Dec 01 03:53:36",
+       "iso": "2026-12-01T03:53:36",
+       "v": 121.4
+      },
+      {
+       "t": "Dec 01 03:54:36",
+       "iso": "2026-12-01T03:54:36",
+       "v": 121.58
+      },
+      {
+       "t": "Dec 01 03:55:36",
+       "iso": "2026-12-01T03:55:36",
+       "v": 123.43
+      }
+     ],
+     "giveback": [
+      {
+       "t": "Dec 01 03:51:09",
+       "iso": "2026-12-01T03:51:09",
+       "v": 114.1
+      },
+      {
+       "t": "Dec 01 03:52:09",
+       "iso": "2026-12-01T03:52:09",
+       "v": 115.83
+      },
+      {
+       "t": "Dec 01 03:53:09",
+       "iso": "2026-12-01T03:53:09",
+       "v": 116.25
+      },
+      {
+       "t": "Dec 01 03:54:09",
+       "iso": "2026-12-01T03:54:09",
+       "v": 115.07
+      },
+      {
+       "t": "Dec 01 03:55:09",
+       "iso": "2026-12-01T03:55:09",
+       "v": 116.18
+      },
+      {
+       "t": "Dec 01 03:56:09",
+       "iso": "2026-12-01T03:56:09",
+       "v": 115.52
+      }
+     ]
+    }
+   },
+   "compute": {
+    "available": true,
+    "cpu": 16,
+    "ram_gb": 67.0,
+    "disk_gb": 272.2,
+    "cpu_avg": 10.819876311502119,
+    "cpu_p95": 17.02755,
+    "cpu_max": 36.312,
+    "mem_avg": 53.9913546240898,
+    "mem_max": 57.26350076626375,
+    "swap_avg": 0.0,
+    "measured": true,
+    "cpu_status": "below_recommendation",
+    "ram_status": "compliant",
+    "storage_status": "below_recommendation",
+    "ibm_cpu_rec": 24,
+    "ibm_ram_rec": 64,
+    "tier": "500 EPS or less / 25,000 FPM or less",
+    "cpu_hot": false,
+    "mem_hot": false,
+    "hot": false,
+    "virtual": true,
+    "platform": "Virtual",
+    "hardware_class": "xx24",
+    "network": {
+     "rx_kBps_avg": 32.59297809709367,
+     "tx_kBps_avg": 74.15505698848362,
+     "rx_kBps_max": 19311.424584960936,
+     "tx_kBps_max": 100610.23733984375,
+     "link_utilisation_pct": null,
+     "note": "link speed is not in the bundle, so a % cannot be calculated"
+    }
+   },
+   "drops": {
+    "log_drop_entries": 17399,
+    "first": "2026-11-12T19:30:41+00:00",
+    "last": "2026-12-01T03:59:24+00:00",
+    "peak_day": {
+     "date": "2026-11-13",
+     "count": 951
+    },
+    "forward_destinations": {
+     "FWD1 9.30.225.209:514": 17393
+    },
+    "forward_queue_full": true,
+    "pipeline_drop_samples": 0,
+    "pipeline_drop_max_eps": 0.0,
+    "licence_notifications": [],
+    "licence_related": false,
+    "expensive_notifications": [
+     {
+      "message": "Device Parsing has sent a total of 165768 event(s) directly to storage. 21219 event(s) have been sent in the last 60 seconds. Queue is at 0 percent capacity.",
+      "last_seen": "2026-10-27T04:54:34.076000+00:00"
+     },
+     {
+      "message": "Expensive Log Source or Log Source Extensions Based On Average Throughput in the last 60 seconds (most to least expensive) - Microsoft Entra ID=6000.0eps, Check Point=7365.0eps, Symantec Endpoint Prot",
+      "last_seen": "2026-10-27T04:54:33.055000+00:00"
+     }
+    ],
+    "confirmed": true,
+    "statement": "17399 dropped-event log entries exist, all naming forwarding destination(s) FWD1 9.30.225.209:514 - this is a destination queue problem, not an EPS licence limit."
+   },
+   "log_sources": 82,
+   "source_eps": 123.0
+  },
+  {
+   "hostname": "v1-8392554",
+   "ip": "10.13.10.141",
+   "role": "App Host",
+   "role_name": "App Host",
+   "roles": {
+    "console": false,
+    "ep": false,
+    "ec": false,
+    "dn": false,
+    "app": true
+   },
+   "eps": {
+    "allocated": null,
+    "average": null,
+    "average_source": null,
+    "peak": null,
+    "peak_pool": null,
+    "current": null,
+    "max_observed": null,
+    "p95": null,
+    "p95_reason": "no pipeline samples for this host",
+    "average_util_pct": null,
+    "peak_util_pct": null,
+    "stages": {},
+    "throttles": null,
+    "license_threshold": null,
+    "dropped": null,
+    "metrics": [
+     {
+      "name": "Allocated EPS",
+      "value": null,
+      "unit": "EPS",
+      "host": "v1-8392554",
+      "window": "licence pool",
+      "collected_at": "2026-12-01T23:59:00+00:00",
+      "source": "licence pool allocation",
+      "validation": "not available",
+      "note": null
+     },
+     {
+      "name": "Average EPS",
+      "value": null,
+      "unit": "EPS",
+      "host": "v1-8392554",
+      "window": "licence pool average at its last calculation",
+      "collected_at": "2026-12-01T23:59:00+00:00",
+      "source": "licence pool",
+      "validation": "not available",
+      "note": null
+     },
+     {
+      "name": "Peak EPS",
+      "value": null,
+      "unit": "EPS",
+      "host": "v1-8392554",
+      "window": "licence pool recorded peak",
+      "collected_at": "2026-12-01T23:59:00+00:00",
+      "source": "licence pool",
+      "validation": "not available",
+      "note": null
+     }
+    ],
+    "series": {}
+   },
+   "compute": {
+    "available": true,
+    "cpu": 16,
+    "ram_gb": 67.0,
+    "disk_gb": null,
+    "cpu_avg": null,
+    "cpu_p95": null,
+    "cpu_max": null,
+    "mem_avg": null,
+    "mem_max": null,
+    "swap_avg": null,
+    "measured": false,
+    "cpu_status": "compliant",
+    "ram_status": "compliant",
+    "storage_status": "unknown",
+    "ibm_cpu_rec": 12,
+    "ibm_ram_rec": 64,
+    "tier": "single published size",
+    "cpu_hot": false,
+    "mem_hot": false,
+    "hot": false,
+    "virtual": null,
+    "platform": "Unknown",
+    "hardware_class": null,
+    "network": null
+   },
+   "drops": {
+    "log_drop_entries": 0,
+    "first": null,
+    "last": null,
+    "peak_day": null,
+    "forward_destinations": {},
+    "forward_queue_full": false,
+    "pipeline_drop_samples": null,
+    "pipeline_drop_max_eps": null,
+    "licence_notifications": [],
+    "licence_related": false,
+    "expensive_notifications": [
+     {
+      "message": "Device Parsing has sent a total of 165768 event(s) directly to storage. 21219 event(s) have been sent in the last 60 seconds. Queue is at 0 percent capacity.",
+      "last_seen": "2026-10-27T04:54:34.076000+00:00"
+     },
+     {
+      "message": "Expensive Log Source or Log Source Extensions Based On Average Throughput in the last 60 seconds (most to least expensive) - Microsoft Entra ID=6000.0eps, Check Point=7365.0eps, Symantec Endpoint Prot",
+      "last_seen": "2026-10-27T04:54:33.055000+00:00"
+     }
+    ],
+    "confirmed": false,
+    "statement": "No dropped events are recorded in the bundle (absence of evidence is reported as such, not as proof that none occurred)."
+   },
+   "log_sources": 0,
+   "source_eps": 0
+  }
+ ],
+ "findings": [
+  {
+   "code": "CAP_STORAGE_SHORTFALL",
+   "severity": "medium",
+   "priority": "Medium",
+   "host": "deep",
+   "title": "/store capacity on deep needs a planned review",
+   "observation": "/store is 77% used and grows about 0.61 GiB/day (0.34 points/day), reaching the 85% ceiling in about 23.5 days.",
+   "evidence": [
+    "/store 179 GiB, 42 GiB available (df)",
+    "Measured growth window: 7.15 days",
+    "Estimated need for 30 days: 117.07 GiB (range 95.6 - 152.86); available for Ariel 159.4 GiB",
+    "LVM: no free space - the underlying disk must be grown or a disk added"
+   ],
+   "impact": "Retention shortens, searches slow as data is pruned early and the host is exposed to a full /store.",
+   "root_cause_state": "suspected",
+   "root_cause": "Growth of event/flow data and other /store consumers; whole /store is not treated as events.",
+   "recommendation": [
+    "Review retention against business and compliance needs; shorten it only if policy allows.",
+    "Review noisy or low-value log sources and event coalescing eligibility.",
+    "LVM alone cannot extend /store: The volume group has no free extents and the disk has no unpartitioned space, so LVM alone cannot extend /store. The hypervisor disk must be grown (or a second disk added) first; this is a provisioning change, not an LVM change. Back up first and follow the IBM 'LVM procedure' for your platform and version; changing LVM can cause data loss."
+   ],
+   "recommendation_type": "Optimize Existing Environment",
+   "opportunity": "Storage Expansion Review",
+   "business_opportunity": "Plan storage before the ceiling is reached.",
+   "source": "get_logs: df, lsblk, pvs/vgs/lvs, /store usage series, nva.conf. IBM QRadar documentation: LVM procedures; Adding a second hard disk.",
+   "class": null
+  },
+  {
+   "code": "CAP_FORWARD_DROPS",
+   "severity": "medium",
+   "priority": "Medium",
+   "host": "deep",
+   "title": "Events dropped at forwarding destination(s) from deep",
+   "observation": "17399 dropped-event log entries exist, all naming forwarding destination(s) FWD1 9.30.225.209:514 - this is a destination queue problem, not an EPS licence limit.",
+   "evidence": [
+    "17399 entries between 2026-11-12 and 2026-12-01",
+    "Destination(s): FWD1 9.30.225.209:514"
+   ],
+   "impact": "Events forwarded to the destination are lost while its queue is full; local storage is not affected.",
+   "root_cause_state": "confirmed",
+   "root_cause": "The forwarding destination or network path cannot keep up - not an EPS licence limit.",
+   "recommendation": [
+    "Check the destination's availability and throughput, and the forwarding destination's queue / retry settings.",
+    "Do not buy EPS licences for this symptom."
+   ],
+   "recommendation_type": "Optimize Existing Environment",
+   "opportunity": "Collection Capacity Review",
+   "business_opportunity": "Collection Capacity Review",
+   "source": "get_logs: qradar.log (ecs-ec).",
+   "class": null
+  }
+ ],
+ "collectors": [
+  {
+   "hostname": "deep",
+   "ip": "10.15.239.171",
+   "role": "Console",
+   "also_processor": true,
+   "event_processor": "deep",
+   "topology_basis": "the same host runs the Event Processor component",
+   "log_sources": 82,
+   "enabled_sources": 78,
+   "top_sources": [
+    {
+     "id": "69",
+     "name": "Health Metrics-2 :: deep",
+     "type": "IBMHealthMetrics",
+     "protocol": "SEM (internal)",
+     "status": "enabled",
+     "average_eps": 98.0,
+     "peak_eps": 59763.0,
+     "host": "deep",
+     "coalescing": false,
+     "internal": true
+    },
+    {
+     "id": "64",
+     "name": "SIM Audit-2 :: deep",
+     "type": "SIMAudit",
+     "protocol": "SEM (internal)",
+     "status": "enabled",
+     "average_eps": 13.0,
+     "peak_eps": 29484.0,
+     "host": "deep",
+     "coalescing": false,
+     "internal": true
+    },
+    {
+     "id": "65",
+     "name": "System Notification-2 :: deep",
+     "type": "SIMNotification",
+     "protocol": "SEM (internal)",
+     "status": "enabled",
+     "average_eps": 6.0,
+     "peak_eps": 2147.0,
+     "host": "deep",
+     "coalescing": false,
+     "internal": true
+    },
+    {
+     "id": "5613",
+     "name": "WindowsAuthServer @ WINCOLLECT11",
+     "type": "WindowsAuthServer",
+     "protocol": "Syslog",
+     "status": "enabled",
+     "average_eps": 3.0,
+     "peak_eps": 145.0,
+     "host": "deep",
+     "coalescing": true,
+     "internal": false
+    },
+    {
+     "id": "412",
+     "name": "ASA @ 127.0.0.1",
+     "type": "ASA",
+     "protocol": "Syslog",
+     "status": "enabled",
+     "average_eps": 1.0,
+     "peak_eps": 1618.0,
+     "host": "deep",
+     "coalescing": true,
+     "internal": false
+    }
+   ],
+   "average_eps": 124.52346153846155,
+   "peak_eps": 243.99,
+   "p95_eps": null,
+   "window": "Dec 01 03:50 - Dec 01 03:56",
+   "samples": 26,
+   "ep_allocation": 1000.0,
+   "average_util_pct": 12.5,
+   "peak_util_pct": 24.4,
+   "throttles": 9.0,
+   "queue": {
+    "persistent_queue_bytes": 450560,
+    "status": "no backlog on disk",
+    "paths": [
+     {
+      "path": "/store/persistent_queue/ecs-ec-ingress.ecs-ec-ingress",
+      "size_bytes": 442368
+     },
+     {
+      "path": "/store/persistent_queue/ecs-ec.ecs-ec",
+      "size_bytes": 4096
+     },
+     {
+      "path": "/store/persistent_queue/ecs-ep.ecs-ep",
+      "size_bytes": 4096
+     }
+    ]
+   },
+   "cpu_avg": 10.819876311502119,
+   "cpu_p95": 17.02755,
+   "mem_avg": 53.9913546240898,
+   "ram_gb": 67.0,
+   "network": {
+    "rx_kBps_avg": 32.59297809709367,
+    "tx_kBps_avg": 74.15505698848362,
+    "rx_kBps_max": 19311.424584960936,
+    "tx_kBps_max": 100610.23733984375,
+    "link_utilisation_pct": null,
+    "note": "link speed is not in the bundle, so a % cannot be calculated"
+   },
+   "collection_errors": {
+    "ingestion": 36049,
+    "connectivity": 7067,
+    "backlog": 17399
+   },
+   "forwarding_destination_drops": {
+    "FWD1 9.30.225.209:514": 17393
+   },
+   "overloaded": false,
+   "has_capacity": true,
+   "evidence_complete": true
+  }
+ ],
+ "processors": [
+  {
+   "hostname": "deep",
+   "ip": "10.15.239.171",
+   "role": "Console",
+   "cpu": 16,
+   "ram_gb": 67.0,
+   "allocated_eps": 1000.0,
+   "average_eps": 160.0,
+   "peak_eps": 791.58,
+   "p95_eps": null,
+   "average_util_pct": 16.0,
+   "peak_util_pct": 79.2,
+   "cpu_avg": 10.819876311502119,
+   "cpu_p95": 17.02755,
+   "mem_avg": 53.9913546240898,
+   "store_pct": 77.0,
+   "dropped_event_entries": 17399,
+   "status": "Healthy",
+   "causes": [
+    {
+     "cause": "Expensive rules or log sources / DSMs",
+     "state": "suspected",
+     "detail": "an 'expensive log source / parsing' notification is present; review it before adding capacity"
+    },
+    {
+     "cause": "Backlog / dropped events (not licence-related)",
+     "state": "confirmed",
+     "detail": "17399 dropped-event log entries exist, all naming forwarding destination(s) FWD1 9.30.225.209:514 - this is a destination queue problem, not an EPS licence limit."
+    }
+   ],
+   "overloaded": false,
+   "unused_allocation": 208.4,
+   "decision": {
+    "allocated": 1000.0,
+    "average_pct": 16.0,
+    "peak_pct": 79.2,
+    "calculation": null,
+    "class": "Temporary Burst",
+    "scenario": null,
+    "recommend_licence_review": false,
+    "reason": "9 collector throttle event(s) were counted since the service started, yet the sampled peak 791.58 EPS is 79.2% of the 1000 EPS allocation; recurrence is not confirmed, so this is treated as a burst, not a licence shortage"
+   },
+   "burst": {
+    "available": true,
+    "window_hours": 0.08,
+    "samples": 6,
+    "peak": 137.06,
+    "average": 121.685,
+    "peak_to_average": 1.1,
+    "allocation": 1000.0,
+    "excursions": 0,
+    "excursion_list": [],
+    "peak_exceeds_allocation": false,
+    "pattern": "no sampled excursion above the allocation",
+    "recurring_confirmed": false,
+    "recurring_note": "recurring peaks cannot be confirmed from 6 samples over 0.08 h (needs 3+ separate excursions over 24+ h)"
+   },
+   "full_series": null
+  }
+ ],
+ "storage": [
+  {
+   "host": "deep",
+   "available": true,
+   "store": {
+    "size_bytes": 192199786496,
+    "used_bytes": 147102629888,
+    "avail_bytes": 45097156608,
+    "use_pct": 77.0
+   },
+   "use_pct": 77.0,
+   "consumers": [
+    {
+     "name": "Ariel data, indexes and other /store content",
+     "bytes": 126056839579,
+     "gib": 117.4,
+     "basis": "used - known consumers (not measured separately)"
+    },
+    {
+     "name": "Configuration backups (/store/backup)",
+     "bytes": 21045339749,
+     "gib": 19.6,
+     "basis": "7 archive file(s) listed in the BACKUPS section"
+    },
+    {
+     "name": "Persistent queues (/store/persistent_queue)",
+     "bytes": 450560,
+     "gib": 0.0,
+     "basis": "SPILLOVER USAGE section"
+    }
+   ],
+   "forecast": {
+    "available": true,
+    "assumptions": {
+     "avg_payload_bytes": {
+      "value": 850,
+      "unit": "bytes",
+      "label": "Average event payload",
+      "note": "Workbook example value. Replace with the measured average payload of this environment.",
+      "source": "planning assumption"
+     },
+     "record_bytes": {
+      "value": 200,
+      "unit": "bytes",
+      "label": "Normalised record size",
+      "note": "Workbook value.",
+      "source": "planning assumption"
+     },
+     "efficiency": {
+      "value": 0.15,
+      "unit": "ratio",
+      "label": "Data storage efficiency (stored / raw)",
+      "note": "Workbook value (about 6.7:1). Depends on how repetitive the data is; the range shown below spans 0.7x to 1.5x of it.",
+      "source": "planning assumption"
+     },
+     "index_bytes_per_event": {
+      "value": 100,
+      "unit": "bytes",
+      "label": "Index bytes per event",
+      "note": "Workbook: 20 indexed properties x 5 bytes. Depends on the number of indexed properties.",
+      "source": "planning assumption"
+     },
+     "quicksearch_pct": {
+      "value": 0.3,
+      "unit": "ratio",
+      "label": "Quick-search index size (of payload)",
+      "note": "Workbook value.",
+      "source": "planning assumption"
+     },
+     "quicksearch_days": {
+      "value": 0,
+      "unit": "days",
+      "label": "Days quick-search indexing is kept",
+      "note": "Workbook default for events: 0.",
+      "source": "planning assumption"
+     },
+     "store_limit_pct": {
+      "value": 85,
+      "unit": "%",
+      "label": "Recommended maximum /store usage",
+      "note": "IBM / workbook recommendation: 85 %.",
+      "source": "planning assumption"
+     },
+     "flow_capture_bytes": {
+      "value": 64,
+      "unit": "bytes",
+      "label": "Flow content capture size",
+      "note": "Workbook value (source and destination = x2).",
+      "source": "planning assumption"
+     },
+     "flow_payload_pct": {
+      "value": 0.4,
+      "unit": "ratio",
+      "label": "Share of flows that carry payload",
+      "note": "Workbook value.",
+      "source": "planning assumption"
+     }
+    },
+    "units": "binary (GiB / TiB)",
+    "limit_pct": 85.0,
+    "growth_scenarios": [
+     0,
+     20,
+     50,
+     100
+    ],
+    "retention_scenarios": [
+     30,
+     90,
+     180,
+     365
+    ],
+    "inputs": {
+     "eps": 160.0,
+     "fpm": 10.0,
+     "event_days": 30,
+     "flow_days": 30,
+     "other_bytes": 21045790309.0,
+     "trend": {
+      "first_pct": 74.6,
+      "last_pct": 77.0,
+      "delta_pts": 2.4,
+      "days": 7.15,
+      "per_day_pts": 0.34,
+      "direction": "rising",
+      "days_to_full": 68.5
+     },
+     "eps_window_hours": 0.08,
+     "store": {
+      "size_bytes": 192199786496,
+      "used_bytes": 147102629888,
+      "avail_bytes": 45097156608,
+      "use_pct": 77.0
+     }
+    },
+    "store": {
+     "size_bytes": 192199786496.0,
+     "used_bytes": 147102629888.0,
+     "avail_bytes": 45097156608,
+     "use_pct": 77.0,
+     "size_gib": 179.0,
+     "used_gib": 137.0,
+     "avail_gib": 42.0,
+     "other_consumers_gib": 19.6,
+     "usable_for_ariel_gib": 159.4,
+     "limit_bytes": 163369818521.6,
+     "limit_gib": 152.15
+    },
+    "daily": {
+     "events": {
+      "events_per_day": 13824000.0,
+      "raw": 2177280000.0,
+      "index": 1382400000.0,
+      "quicksearch": 3525120000.0,
+      "total": 3559680000.0
+     },
+     "flows": {
+      "flows_per_day": 14400.0,
+      "raw": 542592.0,
+      "index": 1440000.0,
+      "quicksearch": 221184.0,
+      "total": 1982592.0
+     },
+     "total_bytes": 3561662592.0,
+     "total_gib": 3.32
+    },
+    "measured_growth": {
+     "bytes_per_day": 653479274.0864,
+     "gib_per_day": 0.61,
+     "pts_per_day": 0.34,
+     "window_days": 7.15,
+     "days_to_limit": 23.5,
+     "note": "Growth of the whole /store volume (events, flows, indexes, backups and everything else); it is not event data alone."
+    },
+    "configured": {
+     "events": {
+      "days": 30,
+      "required_bytes": 125635764705.88235,
+      "required_gib": 117.01,
+      "low_gib": 95.54,
+      "high_gib": 152.79
+     },
+     "flows": {
+      "days": 30,
+      "required_bytes": 69973835.29411764,
+      "required_gib": 0.07,
+      "low_gib": 0.06,
+      "high_gib": 0.07
+     },
+     "required_bytes": 125705738541.17647,
+     "required_gib": 117.07,
+     "required_low_gib": 95.6,
+     "required_high_gib": 152.86,
+     "available_bytes": 171153996187.0,
+     "available_gib": 159.4,
+     "shortfall_bytes": 0.0,
+     "shortfall_gib": 0.0,
+     "shortfall_high_gib": 0.0,
+     "sustainable_days": 40.8,
+     "sustainable_days_low": 31.3,
+     "sustainable_days_high": 50.0,
+     "retention_days": 30
+    },
+    "matrix": [
+     {
+      "growth_pct": 0,
+      "eps": 160.0,
+      "cells": [
+       {
+        "retention_days": 30,
+        "required_gib": 117.07,
+        "low_gib": 95.6,
+        "high_gib": 152.87,
+        "shortfall_gib": 0.0,
+        "status": "fits"
+       },
+       {
+        "retention_days": 90,
+        "required_gib": 351.22,
+        "low_gib": 286.79,
+        "high_gib": 458.6,
+        "shortfall_gib": 191.82,
+        "status": "short"
+       },
+       {
+        "retention_days": 180,
+        "required_gib": 702.44,
+        "low_gib": 573.58,
+        "high_gib": 917.19,
+        "shortfall_gib": 543.04,
+        "status": "short"
+       },
+       {
+        "retention_days": 365,
+        "required_gib": 1424.38,
+        "low_gib": 1163.1,
+        "high_gib": 1859.86,
+        "shortfall_gib": 1264.98,
+        "status": "short"
+       }
+      ]
+     },
+     {
+      "growth_pct": 20,
+      "eps": 192.0,
+      "cells": [
+       {
+        "retention_days": 30,
+        "required_gib": 140.49,
+        "low_gib": 114.72,
+        "high_gib": 183.44,
+        "shortfall_gib": 0.0,
+        "status": "tight"
+       },
+       {
+        "retention_days": 90,
+        "required_gib": 421.46,
+        "low_gib": 344.15,
+        "high_gib": 550.32,
+        "shortfall_gib": 262.06,
+        "status": "short"
+       },
+       {
+        "retention_days": 180,
+        "required_gib": 842.92,
+        "low_gib": 688.3,
+        "high_gib": 1100.63,
+        "shortfall_gib": 683.52,
+        "status": "short"
+       },
+       {
+        "retention_days": 365,
+        "required_gib": 1709.26,
+        "low_gib": 1395.72,
+        "high_gib": 2231.83,
+        "shortfall_gib": 1549.86,
+        "status": "short"
+       }
+      ]
+     },
+     {
+      "growth_pct": 50,
+      "eps": 240.0,
+      "cells": [
+       {
+        "retention_days": 30,
+        "required_gib": 175.61,
+        "low_gib": 143.4,
+        "high_gib": 229.3,
+        "shortfall_gib": 16.21,
+        "status": "short"
+       },
+       {
+        "retention_days": 90,
+        "required_gib": 526.83,
+        "low_gib": 430.19,
+        "high_gib": 687.89,
+        "shortfall_gib": 367.43,
+        "status": "short"
+       },
+       {
+        "retention_days": 180,
+        "required_gib": 1053.65,
+        "low_gib": 860.37,
+        "high_gib": 1375.79,
+        "shortfall_gib": 894.25,
+        "status": "short"
+       },
+       {
+        "retention_days": 365,
+        "required_gib": 2136.57,
+        "low_gib": 1744.64,
+        "high_gib": 2789.79,
+        "shortfall_gib": 1977.18,
+        "status": "short"
+       }
+      ]
+     },
+     {
+      "growth_pct": 100,
+      "eps": 320.0,
+      "cells": [
+       {
+        "retention_days": 30,
+        "required_gib": 234.15,
+        "low_gib": 191.19,
+        "high_gib": 305.73,
+        "shortfall_gib": 74.75,
+        "status": "short"
+       },
+       {
+        "retention_days": 90,
+        "required_gib": 702.44,
+        "low_gib": 573.58,
+        "high_gib": 917.19,
+        "shortfall_gib": 543.04,
+        "status": "short"
+       },
+       {
+        "retention_days": 180,
+        "required_gib": 1404.87,
+        "low_gib": 1147.16,
+        "high_gib": 1834.38,
+        "shortfall_gib": 1245.47,
+        "status": "short"
+       },
+       {
+        "retention_days": 365,
+        "required_gib": 2848.77,
+        "low_gib": 2326.19,
+        "high_gib": 3719.72,
+        "shortfall_gib": 2689.37,
+        "status": "short"
+       }
+      ]
+     }
+    ],
+    "matrix_note": "Planning scenarios only: a longer retention or higher EPS is not necessarily a supported configuration for this version and retention policy - validate against the IBM documentation before changing anything. 'fits' = even the high estimate fits, 'tight' = the expected estimate fits but the high one does not, 'short' = the expected estimate does not fit.",
+    "confidence": {
+     "level": "Low",
+     "inputs": [
+      {
+       "label": "EPS measured over 24 hours or more",
+       "available": false
+      },
+      {
+       "label": "EPS measured (any window)",
+       "available": true
+      },
+      {
+       "label": "/store usage trend measured",
+       "available": true
+      },
+      {
+       "label": "/store size and usage",
+       "available": true
+      },
+      {
+       "label": "Ariel data size and age on disk",
+       "available": false
+      },
+      {
+       "label": "Average payload size measured",
+       "available": false
+      }
+     ],
+     "note": "Estimates rest on planning assumptions for payload size and compression; the range shows their effect. Provide 'ls /store/ariel/events' and a measured average payload to raise confidence."
+    },
+    "method": "events/day = average EPS x 86,400; stored bytes = events/day x (record + payload) x efficiency; index bytes = events/day x index bytes per event; required = retention days x bytes/day / 85 % (the recommended /store ceiling). Range = efficiency x 0.7 to x 1.5."
+   },
+   "lvm": {
+    "available": true,
+    "lv": "store",
+    "vg": "storerhel",
+    "fstype": "xfs",
+    "lv_bytes": 192081674895,
+    "vg_free_bytes": 0,
+    "pv_count": 1,
+    "pvs": [
+     "/dev/vda5"
+    ],
+    "disk": "vda",
+    "disk_bytes": 322122547200,
+    "unpartitioned_bytes": 5032141,
+    "source": "log_qradar_info.20261201.txt",
+    "state": "no free space - the underlying disk must be grown or a disk added",
+    "supported": true,
+    "notes": [
+     "The volume group has no free extents and the disk has no unpartitioned space, so LVM alone cannot extend /store. The hypervisor disk must be grown (or a second disk added) first; this is a provisioning change, not an LVM change.",
+     "Back up first and follow the IBM 'LVM procedure' for your platform and version; changing LVM can cause data loss."
+    ]
+   },
+   "data_node": {
+    "existing": [],
+    "recommended": false,
+    "note": "/store is below the recommended ceiling and the configured retention fits; no Data Node is indicated."
+   },
+   "retention": {
+    "event_days": 30,
+    "flow_days": 30,
+    "observed": "Data Not Available"
+   },
+   "coalescing": {
+    "available": true,
+    "disabled_active": 7,
+    "eps_share_disabled_pct": 0.0,
+    "review": false,
+    "wording": null
+   },
+   "pressure": false,
+   "ep_count": 1
+  }
+ ],
+ "environment": {
+  "licensed": 6000.0,
+  "allocated": 1000.0,
+  "unallocated": 5000.0,
+  "average": 160.0,
+  "peak": 625.0,
+  "max_observed": 791.58,
+  "p95": null,
+  "p95_reason": "not computed: 6 samples over 0.08 h (needs at least 20 samples over 1 h)",
+  "current": 160.0,
+  "available": 5000.0,
+  "average_util_pct": 16.0,
+  "peak_util_pct": 62.5,
+  "average_util_licensed_pct": 2.7,
+  "peak_util_licensed_pct": 10.4,
+  "calculated_at": "2026-11-21T08:38:38.073000+00:00",
+  "metrics": [
+   {
+    "name": "Licensed EPS",
+    "value": 6000.0,
+    "unit": "EPS",
+    "host": "deployment",
+    "window": "deployed, unexpired licences",
+    "collected_at": "2026-12-01T23:59:00+00:00",
+    "source": "licence keys",
+    "validation": "validated",
+    "note": null
+   },
+   {
+    "name": "Allocated EPS",
+    "value": 1000.0,
+    "unit": "EPS",
+    "host": "deployment",
+    "window": "licence pool",
+    "collected_at": "2026-11-21T08:38:38.073000+00:00",
+    "source": "licence pool",
+    "validation": "validated",
+    "note": null
+   },
+   {
+    "name": "Unallocated EPS in pool",
+    "value": 5000.0,
+    "unit": "EPS",
+    "host": "deployment",
+    "window": "licensed - allocated",
+    "collected_at": "2026-11-21T08:38:38.073000+00:00",
+    "source": "derived",
+    "validation": "derived",
+    "note": null
+   },
+   {
+    "name": "Average EPS",
+    "value": 160.0,
+    "unit": "EPS",
+    "host": "deployment",
+    "window": "licence pool average at its last calculation",
+    "collected_at": "2026-11-21T08:38:38.073000+00:00",
+    "source": "licence pool",
+    "validation": "validated",
+    "note": null
+   },
+   {
+    "name": "Peak EPS",
+    "value": 625.0,
+    "unit": "EPS",
+    "host": "deployment",
+    "window": "licence pool recorded peak",
+    "collected_at": "2026-11-21T08:38:38.073000+00:00",
+    "source": "licence pool",
+    "validation": "validated",
+    "note": null
+   },
+   {
+    "name": "Highest rate seen at any pipeline stage",
+    "value": 791.58,
+    "unit": "EPS",
+    "host": "deployment",
+    "window": "pipeline files + licence pool",
+    "collected_at": "2026-11-21T08:38:38.073000+00:00",
+    "source": "pipeline CSVs",
+    "validation": "short window",
+    "note": "A maximum, not a sum: collector and processor stages count the same events."
+   }
+  ]
+ },
+ "redistribution": {
+  "candidates": [],
+  "status": "not applicable",
+  "reason": "Only one Event Collector exists in this deployment, so there is nowhere to move log sources to."
+ },
+ "recommendations": {
+  "Optimize Existing Environment": [
+   {
+    "code": "CAP_STORAGE_SHORTFALL",
+    "severity": "medium",
+    "priority": "Medium",
+    "host": "deep",
+    "title": "/store capacity on deep needs a planned review",
+    "observation": "/store is 77% used and grows about 0.61 GiB/day (0.34 points/day), reaching the 85% ceiling in about 23.5 days.",
+    "evidence": [
+     "/store 179 GiB, 42 GiB available (df)",
+     "Measured growth window: 7.15 days",
+     "Estimated need for 30 days: 117.07 GiB (range 95.6 - 152.86); available for Ariel 159.4 GiB",
+     "LVM: no free space - the underlying disk must be grown or a disk added"
+    ],
+    "impact": "Retention shortens, searches slow as data is pruned early and the host is exposed to a full /store.",
+    "root_cause_state": "suspected",
+    "root_cause": "Growth of event/flow data and other /store consumers; whole /store is not treated as events.",
+    "recommendation": [
+     "Review retention against business and compliance needs; shorten it only if policy allows.",
+     "Review noisy or low-value log sources and event coalescing eligibility.",
+     "LVM alone cannot extend /store: The volume group has no free extents and the disk has no unpartitioned space, so LVM alone cannot extend /store. The hypervisor disk must be grown (or a second disk added) first; this is a provisioning change, not an LVM change. Back up first and follow the IBM 'LVM procedure' for your platform and version; changing LVM can cause data loss."
+    ],
+    "recommendation_type": "Optimize Existing Environment",
+    "opportunity": "Storage Expansion Review",
+    "business_opportunity": "Plan storage before the ceiling is reached.",
+    "source": "get_logs: df, lsblk, pvs/vgs/lvs, /store usage series, nva.conf. IBM QRadar documentation: LVM procedures; Adding a second hard disk.",
+    "class": null
+   },
+   {
+    "code": "CAP_FORWARD_DROPS",
+    "severity": "medium",
+    "priority": "Medium",
+    "host": "deep",
+    "title": "Events dropped at forwarding destination(s) from deep",
+    "observation": "17399 dropped-event log entries exist, all naming forwarding destination(s) FWD1 9.30.225.209:514 - this is a destination queue problem, not an EPS licence limit.",
+    "evidence": [
+     "17399 entries between 2026-11-12 and 2026-12-01",
+     "Destination(s): FWD1 9.30.225.209:514"
+    ],
+    "impact": "Events forwarded to the destination are lost while its queue is full; local storage is not affected.",
+    "root_cause_state": "confirmed",
+    "root_cause": "The forwarding destination or network path cannot keep up - not an EPS licence limit.",
+    "recommendation": [
+     "Check the destination's availability and throughput, and the forwarding destination's queue / retry settings.",
+     "Do not buy EPS licences for this symptom."
+    ],
+    "recommendation_type": "Optimize Existing Environment",
+    "opportunity": "Collection Capacity Review",
+    "business_opportunity": "Collection Capacity Review",
+    "source": "get_logs: qradar.log (ecs-ec).",
+    "class": null
+   }
+  ],
+  "Increase Existing Capacity": [],
+  "Additional Investment": []
+ },
+ "decision_matrix": [
+  {
+   "key": "entitlement",
+   "label": "Insufficient entitlement",
+   "triggered": false,
+   "evidence": "pool fully allocated, recurring peaks and licence-related drops required",
+   "action": "Review additional licensing"
+  },
+  {
+   "key": "distribution",
+   "label": "Wrong distribution",
+   "triggered": false,
+   "evidence": "peak above allocation while pool or other processors have spare EPS",
+   "action": "Redistribute allocations"
+  },
+  {
+   "key": "collector",
+   "label": "Overloaded Event Collector",
+   "triggered": false,
+   "evidence": "no collector above the threshold",
+   "action": "Review collection load and redistribution"
+  },
+  {
+   "key": "no_collection_capacity",
+   "label": "No collection capacity",
+   "triggered": false,
+   "evidence": "every collector is overloaded",
+   "action": "Consider an additional Event Collector"
+  },
+  {
+   "key": "processor",
+   "label": "Overloaded Event Processor",
+   "triggered": false,
+   "evidence": "no processor above the threshold",
+   "action": "Investigate the bottleneck (rules, DSMs, backlog) before adding capacity"
+  },
+  {
+   "key": "compute",
+   "label": "Insufficient CPU / RAM",
+   "triggered": false,
+   "evidence": "CPU p95 or memory above the threshold",
+   "action": "Review compute sizing against IBM guidance"
+  },
+  {
+   "key": "uneven",
+   "label": "Uneven log-source distribution",
+   "triggered": false,
+   "evidence": "some collectors overloaded while others have capacity",
+   "action": "Reassign log sources"
+  },
+  {
+   "key": "ariel",
+   "label": "Insufficient Ariel storage",
+   "triggered": false,
+   "evidence": "shortfall 0.0 GiB",
+   "action": "Review storage expansion"
+  },
+  {
+   "key": "lvm",
+   "label": "Safe LVM expansion possible",
+   "triggered": false,
+   "evidence": "no free space - the underlying disk must be grown or a disk added",
+   "action": "Evaluate LVM expansion"
+  },
+  {
+   "key": "data_node",
+   "label": "Distributed storage justified",
+   "triggered": false,
+   "evidence": "not indicated",
+   "action": "Evaluate a Data Node"
+  },
+  {
+   "key": "noisy",
+   "label": "Excessive volume from a few sources",
+   "triggered": false,
+   "evidence": "no source dominates",
+   "action": "Review noisy log sources"
+  },
+  {
+   "key": "coalescing",
+   "label": "Coalescing off",
+   "triggered": false,
+   "evidence": "not under storage pressure or coalescing already enabled",
+   "action": "Evaluate suitability of coalescing"
+  },
+  {
+   "key": "retention",
+   "label": "Retention exceeds capacity",
+   "triggered": false,
+   "evidence": "configured 30 days, sustainable about 40.8 days",
+   "action": "Review retention"
+  }
+ ],
+ "kpi": {
+  "licensed": 6000.0,
+  "allocated": 1000.0,
+  "average": 160.0,
+  "peak": 625.0,
+  "available": 5000.0,
+  "average_util_pct": 16.0,
+  "peak_util_pct": 62.5,
+  "top_contributors": [
+   {
+    "name": "Health Metrics-2 :: deep",
+    "eps": 98.0,
+    "protocol": "SEM (internal)"
+   },
+   {
+    "name": "SIM Audit-2 :: deep",
+    "eps": 13.0,
+    "protocol": "SEM (internal)"
+   },
+   {
+    "name": "System Notification-2 :: deep",
+    "eps": 6.0,
+    "protocol": "SEM (internal)"
+   },
+   {
+    "name": "WindowsAuthServer @ WINCOLLECT11",
+    "eps": 3.0,
+    "protocol": "Syslog"
+   },
+   {
+    "name": "ASA @ 127.0.0.1",
+    "eps": 1.0,
+    "protocol": "Syslog"
+   },
+   {
+    "name": "Bind @ infoblox.nios.ibm.lab",
+    "eps": 1.0,
+    "protocol": "Syslog"
+   },
+   {
+    "name": "McAfee Network Security Platform @ proxysg.bluecoat.ibm.lab",
+    "eps": 1.0,
+    "protocol": "Syslog"
+   },
+   {
+    "name": "Microsoft Azure Monitor Agent Linux @ macosx.apple.ibm.lab",
+    "eps": 0.0,
+    "protocol": "Syslog"
+   }
+  ],
+  "processor_util_pct": 79.2,
+  "collector_util_pct": 24.4,
+  "store_pct": 77.0,
+  "storage_required_gib": 117.07
+ },
+ "risks": [
+  {
+   "area": "EPS licence",
+   "level": "Low",
+   "reason": "9 collector throttle event(s) were counted since the service started, yet the sampled peak 791.58 EPS is 79.2% of the 1000 EPS allocation; recurrence is not confirmed, so this is treated as a burst, not a licence shortage"
+  },
+  {
+   "area": "Event processing",
+   "level": "Low",
+   "reason": "deep: Healthy"
+  },
+  {
+   "area": "Event collection",
+   "level": "Low",
+   "reason": "deep ok"
+  },
+  {
+   "area": "Storage",
+   "level": "Medium",
+   "reason": "deep /store 77.0%"
+  }
+ ],
+ "decisions": {
+  "deep": {
+   "allocated": 1000.0,
+   "average_pct": 16.0,
+   "peak_pct": 79.2,
+   "calculation": null,
+   "class": "Temporary Burst",
+   "scenario": null,
+   "recommend_licence_review": false,
+   "reason": "9 collector throttle event(s) were counted since the service started, yet the sampled peak 791.58 EPS is 79.2% of the 1000 EPS allocation; recurrence is not confirmed, so this is treated as a burst, not a licence shortage"
+  }
+ },
+ "bursts": {
+  "deep": {
+   "available": true,
+   "window_hours": 0.08,
+   "samples": 6,
+   "peak": 137.06,
+   "average": 121.685,
+   "peak_to_average": 1.1,
+   "allocation": 1000.0,
+   "excursions": 0,
+   "excursion_list": [],
+   "peak_exceeds_allocation": false,
+   "pattern": "no sampled excursion above the allocation",
+   "recurring_confirmed": false,
+   "recurring_note": "recurring peaks cannot be confirmed from 6 samples over 0.08 h (needs 3+ separate excursions over 24+ h)"
+  }
+ },
+ "topology": {
+  "collectors": 1,
+  "processors": 1,
+  "data_nodes": [],
+  "confirmed_links": [
+   {
+    "collector": "deep",
+    "processor": "deep",
+    "basis": "the same host runs the Event Processor component"
+   }
+  ]
+ },
+ "units": "EPS = events/s, FPM = flows/min; storage in binary GiB/TiB (df and lvs report 1024-based sizes)",
+ "assumptions": {
+  "avg_payload_bytes": {
+   "value": 850,
+   "unit": "bytes",
+   "label": "Average event payload",
+   "note": "Workbook example value. Replace with the measured average payload of this environment.",
+   "source": "planning assumption"
+  },
+  "record_bytes": {
+   "value": 200,
+   "unit": "bytes",
+   "label": "Normalised record size",
+   "note": "Workbook value.",
+   "source": "planning assumption"
+  },
+  "efficiency": {
+   "value": 0.15,
+   "unit": "ratio",
+   "label": "Data storage efficiency (stored / raw)",
+   "note": "Workbook value (about 6.7:1). Depends on how repetitive the data is; the range shown below spans 0.7x to 1.5x of it.",
+   "source": "planning assumption"
+  },
+  "index_bytes_per_event": {
+   "value": 100,
+   "unit": "bytes",
+   "label": "Index bytes per event",
+   "note": "Workbook: 20 indexed properties x 5 bytes. Depends on the number of indexed properties.",
+   "source": "planning assumption"
+  },
+  "quicksearch_pct": {
+   "value": 0.3,
+   "unit": "ratio",
+   "label": "Quick-search index size (of payload)",
+   "note": "Workbook value.",
+   "source": "planning assumption"
+  },
+  "quicksearch_days": {
+   "value": 0,
+   "unit": "days",
+   "label": "Days quick-search indexing is kept",
+   "note": "Workbook default for events: 0.",
+   "source": "planning assumption"
+  },
+  "store_limit_pct": {
+   "value": 85,
+   "unit": "%",
+   "label": "Recommended maximum /store usage",
+   "note": "IBM / workbook recommendation: 85 %.",
+   "source": "planning assumption"
+  },
+  "flow_capture_bytes": {
+   "value": 64,
+   "unit": "bytes",
+   "label": "Flow content capture size",
+   "note": "Workbook value (source and destination = x2).",
+   "source": "planning assumption"
+  },
+  "flow_payload_pct": {
+   "value": 0.4,
+   "unit": "ratio",
+   "label": "Share of flows that carry payload",
+   "note": "Workbook value.",
+   "source": "planning assumption"
+  }
+ },
+ "growth_scenarios": [
+  0,
+  20,
+  50,
+  100
+ ],
+ "retention_scenarios": [
+  30,
+  90,
+  180,
+  365
+ ]
+}
