@@ -6,6 +6,7 @@ import { z } from "zod";
 import { ExportProgress } from "@/components/analysis/ExportProgress";
 import { Async, EmptyState, PageHeader, Section } from "@/components/common";
 import { Button } from "@/components/ui/button";
+import * as Dialog from "@radix-ui/react-dialog";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { toast } from "@/components/ui/toast";
 import { Checkbox, Input, Label, Textarea } from "@/components/ui/primitives";
@@ -13,7 +14,7 @@ import { useAssessmentCtx } from "@/pages/AssessmentLayout";
 import { api, downloadUrl } from "@/lib/api";
 import { useCreateExport, useDeleteExport, useExports, useReportConfig, useSaveReportConfig } from "@/lib/queries";
 import { errMsg, fmtBytes, fmtDate } from "@/lib/utils";
-import type { ExportRow, ReportConfigResp } from "@/types";
+import type { ExportRow, LegalTemplate, ReportConfigResp } from "@/types";
 
 export const reportSchema = z.object({
   customer_name: z.string().trim().min(1, "Customer name is required").max(255),
@@ -27,6 +28,7 @@ export const reportSchema = z.object({
   coalescing_summary: z.boolean().optional(),
   coalescing_high_risk: z.boolean().optional(),
   coalescing_recommendations: z.boolean().optional(),
+  include_legal: z.boolean().optional(),
 });
 export type ReportForm = z.infer<typeof reportSchema>;
 
@@ -146,10 +148,35 @@ function ExportsPanel({ id, canExport }: { id: string; canExport: boolean }) {
   );
 }
 
+function LegalPreview({ legal }: { legal: LegalTemplate }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <Dialog.Root open={open} onOpenChange={setOpen}>
+      <Button type="button" variant="secondary" size="sm" onClick={() => setOpen(true)}><FileText />Preview Disclaimer</Button>
+      <Dialog.Portal>
+        <Dialog.Overlay className="fixed inset-0 z-[90] bg-black/60 backdrop-blur-sm" />
+        <Dialog.Content aria-label="Legal Notes and Disclaimer preview" className="fixed left-1/2 top-1/2 z-[91] max-h-[90vh] w-[calc(100vw-2rem)] max-w-4xl -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-lg border bg-white p-8 text-neutral-900 shadow-2xl focus:outline-none">
+          <Dialog.Title className="sr-only">Legal Notes and Disclaimer preview</Dialog.Title>
+          <Dialog.Description className="sr-only">Preview of the page inserted after the cover in the PDF, Word and PowerPoint reports.</Dialog.Description>
+          <div className="grid gap-8 md:grid-cols-[1fr_2fr]" data-testid="legal-preview">
+            <h2 className="text-4xl font-normal leading-tight">{legal.title.charAt(0).toUpperCase() + legal.title.slice(1)}</h2>
+            <div className="space-y-3 text-sm leading-relaxed">
+              {legal.paragraphs.map((p, i) => <p key={i}>{p}</p>)}
+              {legal.status_note && <p className="pt-2 text-xs italic text-neutral-500">{legal.status_note}</p>}
+            </div>
+          </div>
+          <div className="mt-6 flex justify-end"><Button type="button" variant="secondary" onClick={() => setOpen(false)}>Close</Button></div>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}
+
 function Editor({ id, data, canEdit }: { id: string; data: ReportConfigResp; canEdit: boolean }) {
   const save = useSaveReportConfig(id);
   const c = data.config;
-  const defaults: ReportForm = { customer_name: c.customer_name ?? "", consultant_name: c.consultant_name ?? "", title: c.title, classification: c.classification, notes: c.notes, next_steps: c.next_steps.join("\n"), sections: c.sections, full_log_source_inventory: !!c.full_log_source_inventory, coalescing_summary: c.coalescing_summary !== false, coalescing_high_risk: c.coalescing_high_risk !== false, coalescing_recommendations: c.coalescing_recommendations !== false };
+  const legal = data.legal;
+  const defaults: ReportForm = { customer_name: c.customer_name ?? "", consultant_name: c.consultant_name ?? "", title: c.title, classification: c.classification, notes: c.notes, next_steps: c.next_steps.join("\n"), sections: c.sections, full_log_source_inventory: !!c.full_log_source_inventory, coalescing_summary: c.coalescing_summary !== false, coalescing_high_risk: c.coalescing_high_risk !== false, coalescing_recommendations: c.coalescing_recommendations !== false, include_legal: c.include_legal !== false };
   const { register, handleSubmit, control, reset, formState: { errors, isDirty, isSubmitting } } = useForm<ReportForm>({ resolver: zodResolver(reportSchema), defaultValues: defaults });
   const [saved, setSaved] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -158,7 +185,7 @@ function Editor({ id, data, canEdit }: { id: string; data: ReportConfigResp; can
   const onSubmit = handleSubmit(async (v) => {
     setErr(null); setSaved(false);
     try {
-      await save.mutateAsync({ customer_name: v.customer_name, consultant_name: v.consultant_name, title: v.title, classification: v.classification, notes: v.notes, sections: v.sections, full_log_source_inventory: !!v.full_log_source_inventory, coalescing_summary: v.coalescing_summary !== false, coalescing_high_risk: v.coalescing_high_risk !== false, coalescing_recommendations: v.coalescing_recommendations !== false, next_steps: v.next_steps.split("\n").map((s) => s.trim()).filter(Boolean) });
+      await save.mutateAsync({ customer_name: v.customer_name, consultant_name: v.consultant_name, title: v.title, classification: v.classification, notes: v.notes, sections: v.sections, full_log_source_inventory: !!v.full_log_source_inventory, coalescing_summary: v.coalescing_summary !== false, coalescing_high_risk: v.coalescing_high_risk !== false, coalescing_recommendations: v.coalescing_recommendations !== false, include_legal: v.include_legal !== false, next_steps: v.next_steps.split("\n").map((s) => s.trim()).filter(Boolean) });
       setSaved(true); setTimeout(() => setSaved(false), 2200);
     } catch (e) { setErr(errMsg(e)); }
   });
@@ -210,6 +237,22 @@ function Editor({ id, data, canEdit }: { id: string; data: ReportConfigResp; can
               <span className="block text-xs text-muted-foreground">Off by default. The report lists only critical, problematic, no-event, error, disabled, parsing and high-EPS sources (top 20 shown); turn this on to append every log source.</span></span>
           </label>)} />
       </Section>
+      {legal && (
+        <Section title="Legal Notes and Disclaimer" description="Placed on its own page / slide directly after the cover in the PDF, Word and PowerPoint exports.">
+          <div className="space-y-3">
+            <dl className="grid gap-x-6 gap-y-1 text-sm sm:grid-cols-3">
+              <div><dt className="label-caps">Legal Disclaimer Template</dt><dd>{legal.name}</dd></div>
+              <div><dt className="label-caps">Template version</dt><dd>{legal.template_version}</dd></div>
+              <div><dt className="label-caps">Approval status</dt>
+                <dd className={legal.approved ? "text-sev-ok" : "text-sev-high"} data-testid="legal-approval">{legal.approval_label}{legal.approved && legal.approved_by ? ` (${legal.approved_by})` : ""}</dd></div>
+            </dl>
+            {!legal.approved && <p role="note" className="rounded-md border border-sev-high/50 bg-sev-high/10 p-2.5 text-xs">IBM Legal approval is required before this page is used in a customer-facing report. The wording is the supplied reference text; the exports state this on the page until the approved template replaces it.</p>}
+            <Controller control={control} name="include_legal" render={({ field }) => (
+              <label className="flex items-start gap-2 text-sm"><Checkbox aria-label="Include Legal Disclaimer" checked={field.value !== false} onCheckedChange={field.onChange} />
+                <span><span className="font-medium">Include Legal Disclaimer</span><span className="block text-xs text-muted-foreground">On by default. Copyright year follows the report date ({legal.year}).</span></span></label>)} />
+            <LegalPreview legal={legal} />
+          </div>
+        </Section>)}
       <Section title="Notes and next steps" description="Notes appear in the executive summary; next steps replace the generated action plan (one per line).">
         <div className="grid gap-4 lg:grid-cols-2">
           <div className="space-y-1.5"><Label htmlFor="rc-notes">Consultant notes</Label><Textarea id="rc-notes" rows={7} disabled={!canEdit} {...register("notes")} /></div>

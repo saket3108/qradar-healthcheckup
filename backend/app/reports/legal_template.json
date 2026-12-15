@@ -1,0 +1,18 @@
+{
+  "id": "ibm-legal-notes-and-disclaimer",
+  "name": "IBM Legal Notes and Disclaimer",
+  "title": "Legal notes and disclaimer",
+  "template_version": "0.1-reference",
+  "approval_status": "pending_approval",
+  "approved_by": null,
+  "approved_on": null,
+  "copyright_year_policy": "report_year",
+  "source": "Reference text supplied by the project owner (Saket Nimdeokar). It has not been confirmed against an approved IBM Legal template.",
+  "paragraphs": [
+    {"id": "copyright", "text": "\u00a9 {year} International Business Machines Corporation (IBM). No part of this document may be reproduced or transmitted in any form without written permission from IBM."},
+    {"id": "future_plans", "text": "IBM\u2019s statements regarding its plans, directions, and intent are subject to change or withdrawal without notice and at IBM\u2019s sole discretion. Information regarding potential future products is intended to outline our general product direction and it should not be relied on in making a purchasing decision."},
+    {"id": "future_commitments", "text": "The information mentioned regarding potential future products is not a commitment, promise, or legal obligation to deliver any material, code or functionality. Information about potential future products may not be incorporated into any contract. The development, release, and timing of any future features or functionality described for our products remains at IBM\u2019s sole discretion."},
+    {"id": "availability", "text": "References in this document to IBM products, programs, or services do not imply that IBM intends to make such products, programs or services available in all countries in which IBM operates or does business."},
+    {"id": "compliance", "text": "It is the customer\u2019s responsibility to ensure its own compliance with legal requirements and to obtain advice of competent legal counsel as to the identification and interpretation of any relevant laws and regulatory requirements. IBM does not provide legal advice or represent or warrant that its services or products will ensure that the customer is in compliance with any law."}
+  ]
+}

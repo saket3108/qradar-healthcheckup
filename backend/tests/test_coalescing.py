@@ -245,10 +245,11 @@ def test_pptx_has_critical_findings_slide_after_cover_and_coalescing_slide(model
     z = zipfile.ZipFile(io.BytesIO(pptx_report.build_pptx(model)))
     names = sorted((n for n in z.namelist() if re.match(r"ppt/slides/slide\d+\.xml$", n)), key=lambda n: int(re.findall(r"\d+", n)[0]))
     text = [re.sub(r"<[^>]+>", " ", z.read(n).decode()) for n in names]
-    assert "Critical Findings" in text[1] and "1 critical and 1 high-risk" in text[1] and "License" in text[1] and "Store (/store) utilisation" in text[1]
-    assert "Log Sources, Performance" in text[1]           # coalescing evidence is merged into the one correlated storage finding
+    assert "Legal notes and disclaimer" in text[1]        # slide 2 is the Legal Notes and Disclaimer; Critical Findings follow it
+    assert "Critical Findings" in text[2] and "1 critical and 1 high-risk" in text[2] and "License" in text[2] and "Store (/store) utilisation" in text[2]
+    assert "Log Sources, Performance" in text[2]           # coalescing evidence is merged into the one correlated storage finding
     assert any("Event Coalescing &amp; Storage Optimization" in t and "Firewall01" in t for t in text)
-    assert next(i for i, t in enumerate(text) if "Executive Summary" in t) > 1
+    assert next(i for i, t in enumerate(text) if "Executive Summary" in t) > 2
 
 
 def test_pptx_lists_every_critical_finding_over_extra_slides():

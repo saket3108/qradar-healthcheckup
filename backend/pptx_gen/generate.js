@@ -25,6 +25,8 @@ pptx.defineSlideMaster({
   slideNumber: { x: 12.4, y: 7.05, fontSize: 9, color: GREY },
 });
 
+pptx.defineSlideMaster({ title: "LEGAL", background: { color: WHITE }, slideNumber: { x: 12.3, y: 7.0, w: 0.6, h: 0.3, fontSize: 11, color: "161616", align: "right" } });
+
 function slide(title, notes) {
   const s = pptx.addSlide({ masterName: "BODY" });
   s.addText(title, { x: 0.4, y: 0.12, w: 12.5, h: 0.65, fontSize: 24, bold: true, color: WHITE, fontFace: "Calibri" });
@@ -65,6 +67,20 @@ const ov = model.overall || {};
   s.addText(`Overall health score ${ov.score ?? "n/a"}/100  |  Risk: ${ov.risk_level ?? "n/a"}`, { x: 0.7, y: 4.1, w: 12, h: 0.5, fontSize: 18, color: WHITE, bold: true });
   s.addText(`Prepared by ${model.consultant || "IBM Security"}  -  ${model.generated}  -  QRadar ${model.version || ""}`, { x: 0.7, y: 5.3, w: 12, h: 0.4, fontSize: 14, color: "C6D4F0" });
   s.addText(model.classification.toUpperCase(), { x: 0.7, y: 6.6, w: 6, h: 0.3, fontSize: 11, color: "C6D4F0" });
+}
+
+/* 1a Legal Notes and Disclaimer: dedicated white slide directly after the cover (text comes from the shared legal template) */
+if (model.legal && model.legal.paragraphs) {
+  const L = model.legal;
+  const s = pptx.addSlide({ masterName: "LEGAL" });
+  s.addNotes("Legal Notes and Disclaimer - template " + L.template_version + " (" + L.approval_label + ")");
+  s.addText(L.title.charAt(0).toUpperCase() + L.title.slice(1), { x: 0.7, y: 0.7, w: 4.4, h: 1.9, fontSize: 36, fontFace: "Calibri", color: "161616", valign: "top", margin: 0 });
+  // font size is chosen from the amount of text so the five paragraphs always fit on one slide without shrinking below a readable size
+  const chars = L.paragraphs.reduce((n, t) => n + t.length, 0);
+  const fs = chars > 1700 ? 11 : 12;
+  s.addText(L.paragraphs.map((t, i) => ({ text: t, options: { breakLine: i < L.paragraphs.length - 1, paraSpaceAfter: 9 } })),
+    { x: 5.6, y: 0.75, w: 7.1, h: L.status_note ? 5.3 : 5.9, fontSize: fs, fontFace: "Calibri", color: "161616", valign: "top", align: "left", margin: 0, lineSpacingMultiple: 1.1 });
+  if (L.status_note) s.addText(L.status_note, { x: 5.6, y: 6.15, w: 7.1, h: 0.7, fontSize: 9, italic: true, color: GREY, valign: "top", margin: 0, fit: "shrink" });
 }
 
 /* 1b Critical findings (P0): every Critical + High item, ranked, 10 per slide - always present, directly after the cover; never truncated */

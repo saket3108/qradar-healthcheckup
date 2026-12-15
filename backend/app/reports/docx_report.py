@@ -15,6 +15,7 @@ from docx.shared import Cm, Pt, RGBColor
 
 from app.analysis.storage_reco import plain
 from app.reports import app_reco_report as arr
+from app.reports import legal as legal_tpl
 from app.reports import app_rows, arch_diagram, capacity_report, charts, eps_report, coalescing_report, deploy_lic, hosts_report, offenses_report, dbstats_report, perf_report, refset_report, sizing_report
 
 NAVY, BLUE, GREY = RGBColor(0x0F, 0x2A, 0x4A), RGBColor(0x0F, 0x62, 0xFE), RGBColor(0x6F, 0x77, 0x82)
@@ -112,6 +113,41 @@ def _portrait_section(doc: Document) -> None:
     sec.top_margin, sec.bottom_margin = Cm(2.2), Cm(2)
 
 
+def _no_borders(table) -> None:
+    tblPr = table._tbl.tblPr
+    b = OxmlElement("w:tblBorders")
+    for edge in ("top", "left", "bottom", "right", "insideH", "insideV"):
+        e = OxmlElement(f"w:{edge}")
+        e.set(qn("w:val"), "nil")
+        b.append(e)
+    tblPr.append(b)
+
+
+def _legal_page(doc: Document, lg: dict[str, Any]) -> None:
+    """Two-column, borderless table: large regular-weight heading on the left, legal paragraphs on the right (all native text)."""
+    t = doc.add_table(rows=1, cols=2)
+    t.autofit = False
+    _no_borders(t)
+    left, right = t.cell(0, 0), t.cell(0, 1)
+    left.width, right.width = Cm(5.6), Cm(11.4)
+    h = left.paragraphs[0]
+    h.style = doc.styles["Heading 1"]            # keeps the page in the navigable table of contents
+    h.paragraph_format.space_before = Pt(18)
+    r = h.add_run(lg["title"][:1].upper() + lg["title"][1:])
+    r.font.size, r.font.bold, r.font.color.rgb = Pt(30), False, RGBColor(0x16, 0x16, 0x16)
+    right.paragraphs[0].paragraph_format.space_before = Pt(24)
+    for n, text in enumerate(lg["paragraphs"]):
+        p = right.paragraphs[0] if n == 0 else right.add_paragraph()
+        p.paragraph_format.space_after, p.paragraph_format.line_spacing = Pt(9), 1.25
+        p.alignment = WD_ALIGN_PARAGRAPH.LEFT
+        run = p.add_run(text)
+        run.font.size, run.font.color.rgb = Pt(10.5), RGBColor(0x16, 0x16, 0x16)
+    if lg["status_note"]:
+        p = right.add_paragraph()
+        run = p.add_run(lg["status_note"])
+        run.font.size, run.font.color.rgb, run.italic = Pt(8), GREY, True
+
+
 def _p(doc: Document, text: str, bold: bool = False, italic: bool = False, size: float = 10, color: RGBColor | None = None, style: str | None = None):
     p = doc.add_paragraph(style=style)
     r = p.add_run(text)
@@ -197,6 +233,10 @@ def build_docx(model: dict[str, Any]) -> bytes:
         _p(doc, f"Prepared by: {a['consultant'] or 'IBM Security'}", size=11)
         _p(doc, f"Date: {a['generated']}", size=11)
         _p(doc, cfg["classification"].upper(), size=10, color=GREY)
+        pb()
+    lg = legal_tpl.of(model)
+    if lg:                                    # Legal Notes and Disclaimer: its own page directly after the cover; native, editable Word text
+        _legal_page(doc, lg)
         pb()
     # TOC
     doc.add_heading("Contents", 1)

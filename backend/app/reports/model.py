@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from app.analysis import kb
 from app.analysis.ha_summary import clean_ha_finding, refresh_ha_check
 from app.analysis.storage_reco import plain
+from app.reports import legal
 from app.db.models import Assessment, AssessmentData, Comment, Finding, ReportConfig
 
 ALL_SECTIONS = ["cover", "executive_summary", "health_score", "environment", "deployment", "notifications", "offenses", "logsources", "coalescing", "wincollect",
@@ -155,7 +156,8 @@ def build_report_model(db: Session, a: Assessment, include_all_findings: bool = 
                    **{k: bool(cfg.get(k, True)) for k in COALESCING_OPTIONS},
                    "notes": cfg.get("notes") or "", "classification": cfg.get("classification") or "Confidential",
                    "next_steps": cfg.get("next_steps") or default_next_steps(findings), "logo_path": cfg_row.logo_path if cfg_row else None,
-                   "full_log_source_inventory": bool(cfg.get("full_log_source_inventory"))},
+                   "full_log_source_inventory": bool(cfg.get("full_log_source_inventory")), "include_legal": bool(cfg.get("include_legal", True))},
+        "legal": legal.render(datetime.now(timezone.utc).strftime("%d %B %Y")),
         "comments": comments, "scores": scores, "summary": get_data(db, a.id, "executive_summary") or {"headline": "", "paragraphs": [], "highlights": []},
         "environment": get_data(db, a.id, "a_environment") or {}, "topology": get_data(db, a.id, "a_topology") or {"nodes": [], "edges": [], "ha": {"pairs": []}},
         "deployment_checks": refresh_ha_check(get_data(db, a.id, "a_deployment_checks"), get_data(db, a.id, "a_topology")), "notifications": notif,

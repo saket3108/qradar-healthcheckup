@@ -16,6 +16,7 @@ from xml.sax.saxutils import escape
 
 from app.analysis.storage_reco import plain
 from app.reports import app_reco_report as arr
+from app.reports import legal as legal_tpl
 from app.reports import app_rows, arch_diagram, capacity_report, charts, eps_report, coalescing_report, deploy_lic, hosts_report, offenses_report, dbstats_report, perf_report, refset_report, sizing_report
 from app.reports.model import SECTION_LABELS
 
@@ -24,6 +25,8 @@ LIGHT, GREYC = colors.HexColor("#f2f4f8"), colors.HexColor("#6f7782")
 SEV = {"critical": colors.HexColor("#da1e28"), "high": colors.HexColor("#ff832b"), "medium": colors.HexColor("#d2a106"), "low": colors.HexColor("#24a148"), "info": BLUE}
 W, H = A4
 M = 18 * mm
+LEGAL_X = 100 * mm       # left edge of the legal text column (heading at LEGAL_TITLE_PT is ~70 mm wide)
+LEGAL_TITLE_PT = 28
 
 
 def esc(s: Any) -> str:
@@ -39,7 +42,9 @@ class Doc(BaseDocTemplate):
         body = Frame(M, 20 * mm, W - 2 * M, H - 44 * mm, id="body")
         cover = Frame(0, 0, W, H, id="cover", leftPadding=0, rightPadding=0, topPadding=0, bottomPadding=0)
         land = Frame(M, 20 * mm, H - 2 * M, W - 44 * mm, id="arch")                      # A4 landscape body frame (width/height swapped)
-        self.addPageTemplates([PageTemplate(id="cover", frames=[cover], onPage=self._cover_bg), PageTemplate(id="body", frames=[body], onPage=self._decor),
+        legal = Frame(LEGAL_X, 28 * mm, W - LEGAL_X - M, H - 28 * mm - 30 * mm, id="legal", leftPadding=0, rightPadding=0, topPadding=0, bottomPadding=0)
+        self.addPageTemplates([PageTemplate(id="cover", frames=[cover], onPage=self._cover_bg), PageTemplate(id="legal", frames=[legal], onPage=self._legal_page),
+                               PageTemplate(id="body", frames=[body], onPage=self._decor),
                                PageTemplate(id="arch", frames=[land], onPage=self._decor_land, pagesize=(H, W))])
 
     def _cover_bg(self, c, doc):
@@ -48,6 +53,19 @@ class Doc(BaseDocTemplate):
         c.rect(0, 0, W, H, fill=1, stroke=0)
         c.setFillColor(BLUE)
         c.rect(0, H * 0.34, W, 3 * mm, fill=1, stroke=0)
+        c.restoreState()
+
+    def _legal_page(self, c, doc):
+        """Legal Notes and Disclaimer: white page, large regular-weight heading on the left, page number bottom right (IBM document style)."""
+        c.saveState()
+        c.setFillColor(colors.white)
+        c.rect(0, 0, W, H, fill=1, stroke=0)
+        c.setFillColor(colors.HexColor("#161616"))
+        c.setFont("Helvetica", LEGAL_TITLE_PT)
+        for n, line in enumerate(self.meta.get("legal_title_lines") or []):
+            c.drawString(M, H - 37 * mm - n * 12 * mm, line)
+        c.setFont("Helvetica", 9)
+        c.drawRightString(W - M, 14 * mm, str(doc.page))
         c.restoreState()
 
     def _decor(self, c, doc):
@@ -80,6 +98,11 @@ class Doc(BaseDocTemplate):
         self._toc_n = 0   # deterministic bookmark keys on every multiBuild pass
 
     def afterFlowable(self, f):
+        if isinstance(f, Paragraph) and f.style.name == "LegalFirst":
+            self._toc_n += 1
+            key = f"toc{self._toc_n}"
+            self.canv.bookmarkPage(key)
+            self.notify("TOCEntry", (0, self.meta.get("legal_title") or "Legal Notes and Disclaimer", self.page, key))
         if isinstance(f, Paragraph) and f.style.name in ("H1", "H2"):
             lvl = 0 if f.style.name == "H1" else 1
             self._toc_n += 1
@@ -100,6 +123,8 @@ def styles():
         "Cell": ParagraphStyle("Cell", parent=base, fontSize=8, leading=10),
         "CellB": ParagraphStyle("CellB", parent=base, fontSize=8, leading=10, fontName="Helvetica-Bold"),
         "Bullet": ParagraphStyle("Bullet", parent=base, leftIndent=12, bulletIndent=2, spaceAfter=2),
+        "Legal": ParagraphStyle("Legal", parent=base, fontSize=10.5, leading=16, textColor=colors.HexColor("#161616"), spaceAfter=9),
+        "LegalNote": ParagraphStyle("LegalNote", parent=base, fontSize=8, leading=11, textColor=GREYC, spaceBefore=6),
         "Comment": ParagraphStyle("Comment", parent=base, backColor=colors.HexColor("#fff8e1"), borderPadding=5, leftIndent=4, fontSize=9, textColor=colors.HexColor("#5b4a00")),
     }
 
@@ -138,7 +163,9 @@ def sev_pill(sev: str, st: dict) -> Paragraph:
 def build_pdf(model: dict[str, Any]) -> bytes:
     st = styles()
     a, cfg = model["assessment"], model["config"]
-    meta = {"title": cfg["title"], "customer": a["customer"], "consultant": a["consultant"], "generated": a["generated"], "classification": cfg["classification"]}
+    lg = legal_tpl.of(model)
+    meta = {"title": cfg["title"], "customer": a["customer"], "consultant": a["consultant"], "generated": a["generated"], "classification": cfg["classification"],
+            "legal_title": lg["title"][:1].upper() + lg["title"][1:] if lg else None, "legal_title_lines": ["Legal notes", "and disclaimer"] if lg else []}
     buf = io.BytesIO()
     doc = Doc(buf, meta)
     secs = [s for s in cfg["sections"]]
@@ -178,6 +205,12 @@ def build_pdf(model: dict[str, Any]) -> bytes:
                   Paragraph(f"QRadar version: {esc(deploy_lic.vtext(model, 'version'))}", small),
                   Paragraph(f"Prepared by: {esc(a['consultant'] or 'IBM Security')}", small), Paragraph(f"Date: {esc(a['generated'])}", small),
                   Paragraph(esc(cfg["classification"]).upper(), small)]
+    if lg:                                    # Legal Notes and Disclaimer: its own page directly after the cover
+        story += [NextPageTemplate("legal"), PageBreak()]
+        for n, para in enumerate(lg["paragraphs"]):
+            story.append(Paragraph(esc(para), ParagraphStyle("LegalFirst", parent=st["Legal"]) if n == 0 else st["Legal"]))
+        if lg["status_note"]:
+            story.append(Paragraph(esc(lg["status_note"]), st["LegalNote"]))
     story.append(NextPageTemplate("body"))
     story.append(PageBreak())
 

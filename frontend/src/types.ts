@@ -345,8 +345,9 @@ export interface PerformanceResp { hosts: Record<string, PerfHost>; assessments:
 
 export interface ChatMsg { id?: number; role: "user" | "assistant"; content: string; meta?: { intent?: string; references?: unknown[] } | null; created_at?: string }
 export interface ReportConfig { customer_name: string | null; consultant_name: string | null; title: string; sections: string[]; notes: string; classification: string; next_steps: string[]; comments: Record<string, string>; full_log_source_inventory?: boolean
-  coalescing_summary?: boolean; coalescing_high_risk?: boolean; coalescing_recommendations?: boolean }
-export interface ReportConfigResp { config: ReportConfig; has_logo: boolean; available_sections: { key: string; label: string }[]; protected_sections?: Record<string, number> }
+  coalescing_summary?: boolean; coalescing_high_risk?: boolean; coalescing_recommendations?: boolean; include_legal?: boolean }
+export interface LegalTemplate { id: string; name: string; title: string; template_version: string; year: number; approved: boolean; approval_status: string; approved_by: string | null; approval_label: string; status_note: string | null; paragraphs: string[] }
+export interface ReportConfigResp { config: ReportConfig; has_logo: boolean; available_sections: { key: string; label: string }[]; protected_sections?: Record<string, number>; legal?: LegalTemplate }
 export interface ExportRow { id: string; format: "pdf" | "docx" | "pptx"; size: number; created_at: string; created_by: string | null; download: string }
 export interface AuditRow { id: number; ts: string; user: string | null; action: string; assessment_id: string | null; target: string | null; detail: unknown; ip: string | null }
 export interface CommentRow { target_type: string; target_key: string; text: string; updated_by: string | null; updated_at: string }
