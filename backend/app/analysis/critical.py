@@ -11,7 +11,7 @@ from typing import Any
 
 SEV_RANK = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
 INDICATOR = {"critical": "Critical", "high": "High", "medium": "Medium", "low": "Low", "info": "Info"}
-HEX = {"critical": "#da1e28", "high": "#ff832b", "medium": "#f1c21b", "low": "#24a148", "info": "#4589ff"}
+HEX = {"critical": "#da1e28", "high": "#ff832b", "medium": "#f1c21b", "low": "#4589ff", "info": "#4589ff"}
 MODULE_LABEL = {"deployment": "Deployment", "notifications": "Notifications", "logsources": "Log Sources", "applications": "Applications", "performance": "Performance",
                 "licensing": "Licensing", "wincollect": "WinCollect", "infrastructure": "Infrastructure", "referencesets": "Reference Sets", "retention": "Retention",
                 "hosts": "Host Health", "offenses": "Offenses", "dbstats": "PSQL Database"}

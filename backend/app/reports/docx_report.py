@@ -13,6 +13,7 @@ from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Cm, Pt, RGBColor
 
+from app.analysis import scoring
 from app.analysis.storage_reco import plain
 from app.reports import app_reco_report as arr
 from app.reports import legal as legal_tpl
@@ -292,8 +293,11 @@ def build_docx(model: dict[str, Any]) -> bytes:
         _img(doc, charts.gauge(ov["score"], f"Grade {ov['grade']}"), 8)
         _table(doc, [["Overall", "Risk score", "Risk level", "Maturity"], [f"{ov['score']}/100", f"{ov['risk_score']}/100", ov["risk_level"], f"{ov['maturity_level']} ({ov['maturity_index']}/5)"]])
         _img(doc, charts.category_bars(cats), 16)
-        rows = [["Category", "Score", "Critical", "High", "Medium", "Low"]] + [[c["label"], c["score"], c["findings"]["critical"], c["findings"]["high"], c["findings"]["medium"], c["findings"]["low"]] for c in cats.values()]
+        rows = [["Category", "Score", "Assessment status", "Critical", "High", "Medium", "Low"]] + [[c["label"], scoring.score_text(c), scoring.status_label(c), c["findings"]["critical"], c["findings"]["high"], c["findings"]["medium"], c["findings"]["low"]] for c in cats.values()]
         _table(doc, rows)
+        cov = ov.get("coverage") or {}
+        if cov.get("not_assessed"):
+            _p(doc, f"Assessment coverage: {cov['assessed']} of {cov['total']} categories assessed. Not assessed (insufficient data in the collected logs, excluded from the overall score): {', '.join(cov['not_assessed'])}.", size=8, color=GREY)
         _img(doc, charts.severity_donut(ov.get("severity_totals", {})), 7)
         sc("health_score")
         pb()
@@ -458,7 +462,7 @@ def build_docx(model: dict[str, Any]) -> bytes:
         pb()
     if "wincollect" in secs:
         w = model["wincollect"]
-        doc.add_heading("WinCollect Analysis", 1)
+        doc.add_heading("WinCollect Analysis", 1 if w.get("total") else 2)
         if w.get("total"):
             _table(doc, [["Total", "Managed", "Standalone", "Unmanaged", "Disconnected", "Outdated"], [w["total"], w["managed"], w["standalone"], w["unmanaged"], w["disconnected"], w["outdated"]]])
             v = w.get("versions", [])
@@ -468,13 +472,14 @@ def build_docx(model: dict[str, Any]) -> bytes:
                     doc.add_heading(title, 2)
                     _table(doc, [["Agent", "Version", "Status", "Detail"]] + [[x["name"], x.get("version") or "-", x["status"], x.get("reason") or ""] for x in w[key][:20]])
         else:
-            _p(doc, "No WinCollect agent data was present in the collected bundle.")
+            _table(doc, [["Status", "Score", "Reason"], ["Not Assessed", scoring.NA, scoring.WINCOLLECT_NA_REASON]])
         for f in [f for f in model["findings"] if f["category"] == "wincollect"][:5]:
             doc.add_heading(f["title"], 3)
             _p(doc, f["observation"])
             _bullets(doc, f["recommendation"][:3])
         sc("wincollect")
-        pb()
+        if w.get("total"):
+            pb()
     if "applications" in secs:
         ap = model["applications"]
         doc.add_heading("Application Analysis", 1)

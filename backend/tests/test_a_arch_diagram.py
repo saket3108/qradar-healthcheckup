@@ -262,20 +262,52 @@ def _model(topo):
     return model
 
 
-def test_pdf_architecture_is_one_landscape_page_even_for_200_hosts(client, admin_headers, completed_assessment):
+def test_pdf_architecture_is_one_portrait_page_with_standard_furniture_even_for_200_hosts(client, admin_headers, completed_assessment):
+    """The deployment page uses the same portrait margins, header and footer as every page; the diagram is centred, keeps its aspect and sits inside the frame."""
     fitz = pytest.importorskip("pymupdf")
     from app.reports import pdf
-    for kw in (SIZES[0], SIZES[2]):
+    for kw in (SIZES[0], SIZES[2], SIZES[3]):
         doc = fitz.open(stream=pdf.build_pdf(_model(synth(**kw))), filetype="pdf")
-        arch = [p for p in doc if p.rect.width > p.rect.height]
-        assert len(arch) == 1, "exactly one landscape page"
+        assert not [p for p in doc if p.rect.width > p.rect.height], "no landscape pages any more"
+        arch = [p for p in doc if "Architecture diagram" in p.get_text() and p.get_images()]
+        assert len(arch) == 1, "exactly one deployment page"
         pg = arch[0]
-        assert "Deployment Architecture" in pg.get_text() and len(pg.get_images()) == 1
+        txt = pg.get_text()
+        assert "Environment Summary" in txt and "QRadar Health Check" in txt and "Page " in txt                                      # same header / footer as other pages
+        assert "Key Observations" in " ".join(p.get_text() for p in doc)
+        assert "deployment.xml" not in txt and "parent id" not in txt.lower()
+        assert len(pg.get_images()) == 1
         r = pg.get_image_rects(pg.get_images()[0][0])[0]
-        assert r.x0 >= 0 and r.x1 <= pg.rect.width and r.y1 <= pg.rect.height - 40       # fully on the page, above the footer
-        assert [p for p in doc if p.rect.width < p.rect.height and "Deployment Architecture Summary" in p.get_text()]
+        assert 18 * 72 / 25.4 - 1 <= r.x0 and r.x1 <= pg.rect.width - 18 * 72 / 25.4 + 1       # inside the page margins
+        assert r.y0 > 120 and r.y1 < pg.rect.height - 20 * 72 / 25.4                            # below the summary strip, above the footer
+        assert abs((r.x0 + r.x1) / 2 - pg.rect.width / 2) < 2                                   # centred
+        assert [p for p in doc if "Deployment Architecture Summary" in p.get_text()]
     text = " ".join(p.get_text() for p in doc)
-    assert "High Availability" in text and "Event Collectors" in text
+    assert "High Availability" in text
+
+
+def test_pdf_diagram_keeps_its_aspect_ratio(client, admin_headers, completed_assessment):
+    fitz = pytest.importorskip("pymupdf")
+    from app.reports import arch_diagram, pdf
+    from PIL import Image as PI
+    import io
+    for kw in (SIZES[0], SIZES[2]):
+        topo = synth(**kw)
+        tg = "pdf_portrait_small" if len(topo["nodes"]) <= 5 else "pdf_portrait"
+        w, h = PI.open(io.BytesIO(arch_diagram.architecture_png(topo, tg))).size
+        doc = fitz.open(stream=pdf.build_pdf(_model(topo)), filetype="pdf")
+        pg = [p for p in doc if "Architecture diagram" in p.get_text() and p.get_images()][0]
+        r = pg.get_image_rects(pg.get_images()[0][0])[0]
+        assert abs((r.width / r.height) - (w / h)) < 0.02
+
+
+def test_large_estates_get_a_role_detail_table(client, admin_headers, completed_assessment):
+    fitz = pytest.importorskip("pymupdf")
+    from app.reports import pdf
+    big = " ".join(p.get_text() for p in fitz.open(stream=pdf.build_pdf(_model(synth(**SIZES[2]))), filetype="pdf"))
+    assert "Deployment detail by role" in big
+    small = " ".join(p.get_text() for p in fitz.open(stream=pdf.build_pdf(_model(synth(**SIZES[3]))), filetype="pdf"))
+    assert "Deployment detail by role" not in small
 
 
 def test_docx_architecture_gets_a_landscape_section_and_fits_it(client, admin_headers, completed_assessment):

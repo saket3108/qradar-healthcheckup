@@ -82,16 +82,20 @@ def _why_score_low(q: str, ctx: AssessmentContext) -> dict[str, Any]:
     ov, cats = sc.get("overall") or {}, sc.get("categories") or {}
     if not ov:
         return {"answer": "Scores are not available yet for this assessment.", "references": []}
-    weakest = sorted(cats.values(), key=lambda c: c["score"])
+    from app.analysis import scoring
+    weakest = sorted(scoring.assessed_categories(cats), key=lambda c: c["score"])
+    unassessed = [c["label"] for c in cats.values() if not scoring.is_assessed(c)]
     lines = [f"The overall health score is **{ov['score']}/100 (grade {ov['grade']}, {ov['risk_level']} risk, maturity: {ov['maturity_level']})**.",
              "", "Category scores (lowest first):"]
     for c in weakest:
         f = c["findings"]
-        lines.append(f"- **{c['label']}: {c['score']}** - {f['critical']} critical, {f['high']} high, {f['medium']} medium, {f['low']} low findings" + ("" if c["data_available"] else " _(no data in bundle)_"))
+        lines.append(f"- **{c['label']}: {c['score']}** - {f['critical']} critical, {f['high']} high, {f['medium']} medium, {f['low']} low findings")
+    if unassessed:
+        lines.append(f"- Not assessed (insufficient data, excluded from the overall score): {', '.join(unassessed)}")
     crit = ov["severity_totals"]["critical"]
     if crit:
         lines.append(f"\nBecause {crit} critical finding(s) exist, the overall score is capped below 90 regardless of other categories.")
-    fs = [f for f in _sorted_findings(ctx) if f["category"] == weakest[0]["key"]][:3]
+    fs = [f for f in _sorted_findings(ctx) if weakest and f["category"] == weakest[0]["key"]][:3]
     if fs:
         lines.append(f"\nMain drivers in **{weakest[0]['label']}**:")
         lines += [_fmt_f(f, i + 1) for i, f in enumerate(fs)]

@@ -4,7 +4,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from app.analysis import kb
+from app.analysis import kb, scoring
 
 SEV_ORDER = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
 
@@ -394,8 +394,10 @@ def _ha_code(c: dict[str, Any]) -> str:
 def executive_summary(a: dict[str, Any], score: dict[str, Any], cats: dict[str, Any], findings: list[dict[str, Any]]) -> dict[str, Any]:
     env = a.get("environment", {})
     tot = score["severity_totals"]
-    weakest = sorted(cats.values(), key=lambda c: c["score"])[:3]
-    strongest = sorted(cats.values(), key=lambda c: -c["score"])[:2]
+    assessed = scoring.assessed_categories(cats)          # categories with no data (score None / NOT_ASSESSED) are never ranked
+    not_assessed = [c["label"] for c in cats.values() if not scoring.is_assessed(c)]
+    weakest = sorted(assessed, key=lambda c: c["score"])[:3]
+    strongest = sorted([c for c in assessed if c not in weakest], key=lambda c: -c["score"])[:2]
     top = top_recommendations(findings, 5)
     n_hosts = len(a.get("topology", {}).get("nodes", []))
     verdict = ("is operating in good health with minor tuning opportunities" if score["score"] >= 85 else
@@ -405,8 +407,12 @@ def executive_summary(a: dict[str, Any], score: dict[str, Any], cats: dict[str, 
     p1 = (f"The QRadar deployment{' (version ' + env['version'] + ')' if env.get('version') else ''} comprising {n_hosts} managed host(s) "
           f"{verdict}, with an overall health score of {score['score']}/100 (grade {score['grade']}) and a {score['risk_level'].lower()} risk rating.")
     p2 = (f"The assessment identified {tot['critical']} critical, {tot['high']} high, {tot['medium']} medium and {tot['low']} low severity findings. "
-          f"The weakest areas are {', '.join(f'{c['label']} ({c['score']})' for c in weakest)}; "
-          f"strongest areas are {', '.join(f'{c['label']} ({c['score']})' for c in strongest)}.")
+          + (f"The weakest assessed areas are {', '.join(f'{c['label']} ({c['score']})' for c in weakest)}"
+             + (f"; the strongest assessed areas are {', '.join(f'{c['label']} ({c['score']})' for c in strongest)}." if strongest else ".") if weakest else
+             "No category had sufficient data to be scored."))
+    if not_assessed:
+        p2 += (f" {', '.join(not_assessed)} could not be assessed because sufficient information was unavailable in the collected logs; "
+               f"{'it is' if len(not_assessed) == 1 else 'they are'} excluded from the rankings and the overall score is based on the {len(assessed)} assessed categories.")
     p3 = "Priority actions: " + "; ".join(f"{i + 1}) {t['title']}" for i, t in enumerate(top)) + "." if top else "No priority actions identified."
     bullets = []
     topo = a.get("topology") or {}

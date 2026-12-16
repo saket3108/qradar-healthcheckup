@@ -11,7 +11,7 @@ import matplotlib.pyplot as plt  # noqa: E402
 from matplotlib.patches import Wedge  # noqa: E402
 
 NAVY, BLUE, TEAL, PURPLE = "#0f2a4a", "#0f62fe", "#009d9a", "#8a3ffc"
-SEV_COLORS = {"critical": "#da1e28", "high": "#ff832b", "medium": "#f1c21b", "low": "#42be65", "info": "#78a9ff"}
+SEV_COLORS = {"critical": "#da1e28", "high": "#ff832b", "medium": "#f1c21b", "low": "#4589ff", "info": "#78a9ff"}
 GREY = "#6f7782"
 
 
@@ -61,14 +61,15 @@ def usage_gauge(pct: float | None, label: str) -> bytes:
 
 
 def category_bars(cats: dict[str, Any]) -> bytes:
+    from app.analysis.scoring import is_assessed
     items = list(cats.values())
     fig, ax = plt.subplots(figsize=(7, 0.42 * len(items) + 0.6))
-    names = [c["label"] for c in items][::-1]
-    vals = [c["score"] for c in items][::-1]
+    names = [c["label"] + ("" if is_assessed(c) else " (Not Assessed)") for c in items][::-1]
+    vals = [c["score"] if is_assessed(c) else 0 for c in items][::-1]          # not-assessed categories get an empty bar labelled N/A, never a score
     bars = ax.barh(names, vals, color=[_score_color(v) for v in vals], height=0.62)
     ax.set_xlim(0, 100)
-    for b, v in zip(bars, vals):
-        ax.text(v + 1.5, b.get_y() + b.get_height() / 2, f"{v}", va="center", fontsize=9, color=NAVY, fontweight="bold")
+    for b, v, c in zip(bars, vals, items[::-1]):
+        ax.text(v + 1.5, b.get_y() + b.get_height() / 2, f"{v}" if is_assessed(c) else "N/A", va="center", fontsize=9, color=NAVY if is_assessed(c) else GREY, fontweight="bold")
     _style(ax)
     ax.grid(axis="x", color="#eceff1")
     ax.set_axisbelow(True)
@@ -78,7 +79,8 @@ def category_bars(cats: dict[str, Any]) -> bytes:
 def radar(cats: dict[str, Any]) -> bytes:
     import numpy as np
 
-    items = list(cats.values())
+    from app.analysis.scoring import assessed_categories
+    items = assessed_categories(cats)
     labels = [c["label"] for c in items]
     vals = [c["score"] for c in items]
     ang = np.linspace(0, 2 * np.pi, len(vals), endpoint=False).tolist()

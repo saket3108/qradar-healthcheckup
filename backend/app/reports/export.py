@@ -12,11 +12,21 @@ from app.db.models import Assessment, Export, utcnow
 from app.reports.model import build_report_model
 
 
-def generate(db: Session, a: Assessment, fmt: str, user_email: str | None) -> Export:
+REPORT_TYPES = ("executive", "detailed")
+
+
+def generate(db: Session, a: Assessment, fmt: str, user_email: str | None, report_type: str | None = None) -> Export:
+    """Build one export from the validated report model.  ``report_type`` (executive | detailed) applies to PDF only; PDF defaults to detailed."""
+    if report_type is not None and report_type not in REPORT_TYPES:
+        raise ValueError(report_type)
     model = build_report_model(db, a)
+    meta = None
     if fmt == "pdf":
-        from app.reports.pdf import build_pdf
-        data = build_pdf(model)
+        from app.reports.pdf import build_pdf, report_meta
+        report_type = report_type or "detailed"
+        data = build_pdf(model, report_type)
+        m = report_meta(model, report_type)
+        meta = {k: m[k] for k in ("assessment_id", "report_type", "timestamp", "customer", "version", "fix_pack", "report_version")}
     elif fmt == "docx":
         from app.reports.docx_report import build_docx
         data = build_docx(model)
@@ -27,7 +37,7 @@ def generate(db: Session, a: Assessment, fmt: str, user_email: str | None) -> Ex
         raise ValueError(fmt)
     s = get_settings()
     s.ensure_dirs()
-    exp = Export(assessment_id=a.id, fmt=fmt, path="", size=len(data), created_by=user_email)
+    exp = Export(assessment_id=a.id, fmt=fmt, path="", size=len(data), created_by=user_email, report_type=report_type if fmt == "pdf" else None, meta=meta)
     db.add(exp)
     db.flush()
     path = s.exports_dir / f"{a.id}_{exp.id}.{fmt}"

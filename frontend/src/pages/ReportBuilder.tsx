@@ -8,6 +8,7 @@ import { Async, EmptyState, PageHeader, Section } from "@/components/common";
 import { Button } from "@/components/ui/button";
 import * as Dialog from "@radix-ui/react-dialog";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { ReportTypeDialog, type ReportType } from "@/components/ReportTypeDialog";
 import { toast } from "@/components/ui/toast";
 import { Checkbox, Input, Label, Textarea } from "@/components/ui/primitives";
 import { useAssessmentCtx } from "@/pages/AssessmentLayout";
@@ -33,7 +34,7 @@ export const reportSchema = z.object({
 export type ReportForm = z.infer<typeof reportSchema>;
 
 const FORMATS = [
-  { key: "pdf", label: "PDF report", desc: "Consulting-style customer deliverable", icon: FileText },
+  { key: "pdf", label: "PDF report", desc: "Executive or Detailed customer deliverable", icon: FileText },
   { key: "docx", label: "Word report", desc: "Editable DOCX with tables and charts", icon: FileType2 },
   { key: "pptx", label: "PowerPoint", desc: "Executive presentation with infrastructure sizing", icon: Presentation },
 ] as const;
@@ -98,21 +99,23 @@ function ExportsPanel({ id, canExport }: { id: string; canExport: boolean }) {
     setSelected(failed.map((f) => f.eid));                                  // failed rows stay listed (and selected) for a retry
     setPending(null);
   }
-  async function gen(fmt: string) {
+  const [chooser, setChooser] = useState(false);                              // PDF report-type dialog
+  async function gen(fmt: string, report_type?: ReportType) {
     setErr(null); setBusy(fmt);
-    try { const r = await create.mutateAsync(fmt); window.location.assign(downloadUrl(r.download)); } catch (e) { setErr(errMsg(e)); } finally { setBusy(null); }
+    try { const r = await create.mutateAsync({ fmt, report_type }); window.location.assign(downloadUrl(r.download)); setChooser(false); } catch (e) { setErr(errMsg(e)); } finally { setBusy(null); }
   }
   return (
     <Section title="Export" description="Generated from the saved report settings. Save your changes first.">
       <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-1 xl:grid-cols-3">
         {FORMATS.map((f) => (
-          <button key={f.key} onClick={() => void gen(f.key)} disabled={!canExport || busy !== null} aria-label={`Generate ${f.label}`}
+          <button key={f.key} onClick={() => (f.key === "pdf" ? setChooser(true) : void gen(f.key))} disabled={!canExport || busy !== null} aria-label={`Generate ${f.label}`}
             className="group rounded-lg border bg-background/40 p-4 text-left transition-all hover:-translate-y-0.5 hover:border-primary/50 disabled:opacity-50 disabled:hover:translate-y-0">
             <f.icon className="mb-2 size-6 text-primary" /><div className="text-sm font-semibold">{f.label}</div><div className="text-xs text-muted-foreground">{f.desc}</div>
             <div className="mt-3 flex items-center gap-1.5 text-xs font-medium text-primary">{busy === f.key ? <><Loader2 className="size-3.5 animate-spin" />In progress…</> : <><Download className="size-3.5" />Generate &amp; download</>}</div>
           </button>
         ))}
       </div>
+      <ReportTypeDialog open={chooser} busy={busy === "pdf"} onCancel={() => setChooser(false)} onGenerate={(t) => void gen("pdf", t)} />
       {busy && <ExportProgress format={busy} label={FORMATS.find((f) => f.key === busy)?.label ?? busy} />}
       {!canExport && <p className="mt-3 text-xs text-muted-foreground">Your role cannot generate exports.</p>}
       {err && <p role="alert" className="mt-3 text-sm text-sev-critical">{err}</p>}
@@ -131,7 +134,7 @@ function ExportsPanel({ id, canExport }: { id: string; canExport: boolean }) {
           <ul className="divide-y rounded-lg border">{rows.map((e: ExportRow) => (
             <li key={e.id} className="flex items-center gap-3 px-3 py-2 text-sm">
               {canExport && <Checkbox aria-label={`Select ${e.format.toUpperCase()} export from ${fmtDate(e.created_at)}`} checked={selected.includes(e.id)} onCheckedChange={(v) => toggle(e.id, v)} />}
-              <span className="w-12 font-mono text-xs font-semibold uppercase">{e.format}</span><span className="text-muted-foreground">{fmtBytes(e.size)}</span><span className="text-xs text-muted-foreground">{fmtDate(e.created_at)} · {e.created_by}</span>
+              <span className="w-12 font-mono text-xs font-semibold uppercase">{e.format}</span>{e.report_type && <span className="rounded-full bg-primary/15 px-2 py-0.5 text-[11px] font-medium capitalize text-primary" data-testid="export-type">{e.report_type}</span>}<span className="text-muted-foreground">{fmtBytes(e.size)}</span><span className="text-xs text-muted-foreground">{fmtDate(e.created_at)} · {e.created_by}</span>
               {canExport && (
                 <span className="ml-auto flex items-center gap-2">
                   <a className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline" href={downloadUrl(e.download)} download><Download className="size-3.5" />Download</a>

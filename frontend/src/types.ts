@@ -4,8 +4,8 @@ export type Role = "administrator" | "consultant" | "manager" | "read_only";
 export interface User { id: string; email: string; full_name: string | null; role: Role; is_active: boolean; last_login?: string | null; created_at?: string }
 
 export interface StageInfo { name: string; label: string; order: number; status: "pending" | "running" | "done" | "failed" | "skipped" | string; progress: number; attempts: number; message?: string | null; warnings?: string[] | null; started_at?: string | null; finished_at?: string | null }
-export interface CategoryScore { key: string; label: string; score: number; grade: string; findings: Record<"critical" | "high" | "medium" | "low", number>; weight: number; data_available: boolean }
-export interface OverallScore { score: number; grade: string; risk_score: number; risk_level: string; maturity_level: string; maturity_index: number; severity_totals: Record<"critical" | "high" | "medium" | "low", number> }
+export interface CategoryScore { key: string; label: string; score: number | null; grade: string; findings: Record<"critical" | "high" | "medium" | "low", number>; weight: number; data_available: boolean; assessment_status?: "ASSESSED" | "NOT_ASSESSED" }
+export interface OverallScore { score: number; grade: string; risk_score: number; risk_level: string; maturity_level: string; maturity_index: number; severity_totals: Record<"critical" | "high" | "medium" | "low", number>; coverage?: { assessed: number; total: number; not_assessed: string[] } }
 export interface Scores { categories: Record<string, CategoryScore>; overall: OverallScore; available?: Record<string, boolean> }
 
 export interface Assessment {
@@ -348,7 +348,7 @@ export interface ReportConfig { customer_name: string | null; consultant_name: s
   coalescing_summary?: boolean; coalescing_high_risk?: boolean; coalescing_recommendations?: boolean; include_legal?: boolean }
 export interface LegalTemplate { id: string; name: string; title: string; template_version: string; year: number; approved: boolean; approval_status: string; approved_by: string | null; approval_label: string; status_note: string | null; paragraphs: string[] }
 export interface ReportConfigResp { config: ReportConfig; has_logo: boolean; available_sections: { key: string; label: string }[]; protected_sections?: Record<string, number>; legal?: LegalTemplate }
-export interface ExportRow { id: string; format: "pdf" | "docx" | "pptx"; size: number; created_at: string; created_by: string | null; download: string }
+export interface ExportRow { id: string; format: "pdf" | "docx" | "pptx"; report_type?: "executive" | "detailed" | null; size: number; created_at: string; created_by: string | null; download: string }
 export interface AuditRow { id: number; ts: string; user: string | null; action: string; assessment_id: string | null; target: string | null; detail: unknown; ip: string | null }
 export interface CommentRow { target_type: string; target_key: string; text: string; updated_by: string | null; updated_at: string }
 

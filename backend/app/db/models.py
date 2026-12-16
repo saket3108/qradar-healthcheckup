@@ -171,6 +171,8 @@ class Export(Base):
     fmt: Mapped[str] = mapped_column(String(8))
     path: Mapped[str] = mapped_column(String(1024))
     size: Mapped[int] = mapped_column(BigInteger, default=0)
+    report_type: Mapped[str | None] = mapped_column(String(16), nullable=True)      # "executive" | "detailed" for PDF reports, else NULL
+    meta: Mapped[dict | None] = mapped_column(JSONType, nullable=True)              # assessment id, customer, QRadar version, fix pack, report version, timestamp
     created_by: Mapped[str | None] = mapped_column(String(255), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 

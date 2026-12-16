@@ -506,6 +506,17 @@ describe("analysis tabs render real assessment data", () => {
     expect(screen.getAllByText(/Maturity/i).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/Risk/i).length).toBeGreaterThan(0);
   });
+
+  it("health score shows N/A and Not Assessed for a category without data, never 100", async () => {
+    const h = JSON.parse(JSON.stringify(fx.health));
+    h.scores.categories.wincollect = { ...h.scores.categories.wincollect, score: null, grade: "N/A", data_available: false, assessment_status: "NOT_ASSESSED", findings: { critical: 0, high: 0, medium: 0, low: 0 } };
+    mockApi({ [`GET /api/assessments/${AID}/health`]: h }); open("health");
+    expect(await screen.findByRole("heading", { name: /Health Score/ })).toBeInTheDocument();
+    const row = (await screen.findAllByRole("row")).find((r) => r.textContent?.startsWith("WinCollect"))!;
+    expect(row).toHaveTextContent("N/A");
+    expect(row).toHaveTextContent("Not Assessed");
+    expect(row).not.toHaveTextContent("100");
+  });
 });
 
 describe("AI assistant", () => {
@@ -550,7 +561,47 @@ describe("report builder", () => {
     const put = calls.find((c) => c.method === "PUT" && c.path.endsWith("/report-config"))!;
     expect(put.body).toMatchObject({ customer_name: "Globex" });
     await userEvent.click(screen.getByRole("button", { name: "Generate PDF report" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Generate Executive report" }));
     await waitFor(() => expect(assign).toHaveBeenCalledWith(expect.stringContaining("/api/exports/E1/download?token=tok")));
+  });
+
+  it("PDF opens a report-type dialog with both cards; the chosen type is sent to the backend", async () => {
+    const { calls } = mockApi({
+      [`POST /api/assessments/${AID}/exports/pdf`]: { id: "E2", download: "/api/exports/E2/download", size: 10, report_type: "detailed" },
+      [`GET /api/assessments/${AID}/exports`]: [{ id: "E7", format: "pdf", report_type: "executive", size: 2048, created_at: "2026-03-01T10:00:00Z", created_by: "x", download: "/api/exports/E7/download" }],
+    });
+    const assign = vi.fn();
+    Object.defineProperty(window, "location", { configurable: true, value: { ...window.location, assign } });
+    open("report");
+    expect(await screen.findByTestId("export-type")).toHaveTextContent("executive");          // history shows the type
+    await userEvent.click(await screen.findByRole("button", { name: "Generate PDF report" }));
+    expect(calls.some((c) => c.method === "POST" && c.path.endsWith("/exports/pdf"))).toBe(false);          // choosing comes first
+    const dlg = await screen.findByTestId("report-type-dialog");
+    expect(dlg).toHaveTextContent("Executive Health Check");
+    expect(dlg).toHaveTextContent("Recommended");
+    expect(dlg).toHaveTextContent("20–25 pages");
+    expect(dlg).toHaveTextContent("Detailed Technical Health Check");
+    expect(dlg).toHaveTextContent("No page limit");
+    expect(dlg).toHaveTextContent("Remediation roadmap");
+    expect(dlg).toHaveTextContent("Supporting evidence");
+    expect(screen.getByRole("radio", { name: "Executive Health Check" })).toHaveAttribute("aria-checked", "true");
+    await userEvent.click(screen.getByRole("radio", { name: "Detailed Technical Health Check" }));
+    expect(screen.getByRole("radio", { name: "Detailed Technical Health Check" })).toHaveAttribute("aria-checked", "true");
+    await userEvent.click(screen.getByRole("button", { name: "Generate Detailed report" }));
+    await waitFor(() => expect(assign).toHaveBeenCalledWith(expect.stringContaining("/api/exports/E2/download")));
+    const post = calls.find((c) => c.method === "POST" && c.path.endsWith("/exports/pdf"))!;
+    expect(post.body).toEqual({ report_type: "detailed", format: "pdf" });
+  });
+
+  it("Word and PowerPoint are generated directly with no report type", async () => {
+    const { calls } = mockApi({ [`POST /api/assessments/${AID}/exports/docx`]: { id: "E3", download: "/api/exports/E3/download", size: 10 } });
+    const assign = vi.fn();
+    Object.defineProperty(window, "location", { configurable: true, value: { ...window.location, assign } });
+    open("report");
+    await userEvent.click(await screen.findByRole("button", { name: "Generate Word report" }));
+    await waitFor(() => expect(assign).toHaveBeenCalled());
+    expect(screen.queryByTestId("report-type-dialog")).not.toBeInTheDocument();
+    expect(calls.find((c) => c.method === "POST" && c.path.endsWith("/exports/docx"))!.body).toBeUndefined();
   });
 
   it("disables exporting for read-only users", async () => {

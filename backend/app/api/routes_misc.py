@@ -4,6 +4,7 @@ from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse, Response
+from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -17,6 +18,10 @@ from app.reports.model import get_data
 from app.services import audit
 
 router = APIRouter(prefix="/api", tags=["assistant", "exports"])
+
+
+class ExportIn(BaseModel):
+    report_type: str | None = None
 
 
 def _ctx(db: Session, aid: str) -> AssessmentContext:
@@ -57,25 +62,28 @@ def clear_history(aid: str, user: User = Depends(current_user), db: Session = De
 
 # ------------------------------------------------------------------ exports
 @router.post("/assessments/{aid}/exports/{fmt}")
-def create_export(aid: str, fmt: str, request: Request, user: User = Depends(require(Perm.export)), db: Session = Depends(get_db)):
-    from app.reports.export import generate
+def create_export(aid: str, fmt: str, request: Request, body: ExportIn | None = None, user: User = Depends(require(Perm.export)), db: Session = Depends(get_db)):
+    from app.reports.export import REPORT_TYPES, generate
 
     if fmt not in ("pdf", "docx", "pptx"):
         raise HTTPException(400, "Format must be pdf, docx or pptx")
+    report_type = body.report_type if body else None
+    if report_type is not None and (fmt != "pdf" or report_type not in REPORT_TYPES):
+        raise HTTPException(400, "report_type must be 'executive' or 'detailed' and applies to PDF only")
     a = db.get(Assessment, aid)
     if not a:
         raise HTTPException(404, "Assessment not found")
     if a.status not in ("completed", "partial"):
         raise HTTPException(409, "Assessment results not available yet")
-    exp = generate(db, a, fmt, user.email)
-    audit.record(db, "export_generated", user.email, aid, target=fmt, detail={"export_id": exp.id, "size": exp.size}, ip=client_ip(request))
-    return {"id": exp.id, "format": fmt, "size": exp.size, "download": f"/api/exports/{exp.id}/download"}
+    exp = generate(db, a, fmt, user.email, report_type)
+    audit.record(db, "export_generated", user.email, aid, target=fmt, detail={"export_id": exp.id, "size": exp.size, "report_type": exp.report_type}, ip=client_ip(request))
+    return {"id": exp.id, "format": fmt, "report_type": exp.report_type, "size": exp.size, "download": f"/api/exports/{exp.id}/download"}
 
 
 @router.get("/assessments/{aid}/exports")
 def list_exports(aid: str, user: User = Depends(current_user), db: Session = Depends(get_db)):
     rows = db.scalars(select(Export).where(Export.assessment_id == aid).order_by(Export.created_at.desc()))
-    return [{"id": e.id, "format": e.fmt, "size": e.size, "created_at": e.created_at, "created_by": e.created_by, "download": f"/api/exports/{e.id}/download"} for e in rows]
+    return [{"id": e.id, "format": e.fmt, "report_type": e.report_type, "meta": e.meta, "size": e.size, "created_at": e.created_at, "created_by": e.created_by, "download": f"/api/exports/{e.id}/download"} for e in rows]
 
 
 _MEDIA = {"pdf": "application/pdf", "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -106,5 +114,6 @@ def download(eid: str, user: User = Depends(require(Perm.export)), db: Session =
     if not e or not Path(e.path).exists():
         raise HTTPException(404, "Export not found")
     a = db.get(Assessment, e.assessment_id)
-    fname = f"QRadar-Health-Check-{(a.customer_name or a.name or 'report').replace(' ', '_')[:40]}.{e.fmt}"
+    cust = (a.customer_name or a.name or "report").replace(" ", "_")[:40]
+    fname = f"QRadar_Health_Check_{cust}_{e.report_type.title()}.pdf" if e.fmt == "pdf" and e.report_type else f"QRadar-Health-Check-{cust}.{e.fmt}"
     return FileResponse(e.path, media_type=_MEDIA[e.fmt], filename=fname)

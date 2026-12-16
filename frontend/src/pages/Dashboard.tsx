@@ -16,12 +16,22 @@ export const CATEGORY_LINK: Record<string, string> = { deployment: "deployment",
 
 export function CategoryCard({ c, to }: { c: CategoryScore; to: string }) {
   const total = c.findings.critical + c.findings.high + c.findings.medium + c.findings.low;
+  const assessed = c.data_available && c.score != null;
   return (
-    <Link to={to} className="card-surface group block p-4 transition-all hover:-translate-y-0.5 hover:border-primary/40" aria-label={`${c.label} score ${c.score}`}>
+    <Link to={to} className="card-surface group block p-4 transition-all hover:-translate-y-0.5 hover:border-primary/40" aria-label={assessed ? `${c.label} score ${c.score}` : `${c.label} not assessed`}>
       <div className="flex items-center justify-between"><span className="label-caps">{c.label}</span><ChevronRight className="size-4 text-muted-foreground transition-transform group-hover:translate-x-0.5" /></div>
-      <div className="mt-2 flex items-baseline gap-1.5"><span className="text-3xl font-semibold tabular-nums leading-none" style={{ color: scoreColor(c.score) }}>{c.score}</span><span className="text-xs text-muted-foreground">/100 · grade {c.grade}</span></div>
-      <Meter className="mt-3" value={c.score} color={scoreColor(c.score)} />
-      <div className="mt-2.5 text-xs text-muted-foreground">{c.data_available ? (total ? `${total} open finding${total === 1 ? "" : "s"}` : "No findings") : "No data in bundle"}</div>
+      {assessed ? (
+        <>
+          <div className="mt-2 flex items-baseline gap-1.5"><span className="text-3xl font-semibold tabular-nums leading-none" style={{ color: scoreColor(c.score) }}>{c.score}</span><span className="text-xs text-muted-foreground">/100 · grade {c.grade}</span></div>
+          <Meter className="mt-3" value={c.score!} color={scoreColor(c.score)} />
+        </>
+      ) : (
+        <>
+          <div className="mt-2 flex items-baseline gap-1.5"><span className="text-3xl font-semibold leading-none text-muted-foreground">N/A</span><span className="text-xs text-muted-foreground">Not Assessed</span></div>
+          <Meter className="mt-3" value={0} />
+        </>
+      )}
+      <div className="mt-2.5 text-xs text-muted-foreground">{assessed ? (total ? `${total} open finding${total === 1 ? "" : "s"}` : "No findings") : "Insufficient data in bundle"}</div>
     </Link>
   );
 }

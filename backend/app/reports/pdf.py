@@ -2,50 +2,44 @@
 from __future__ import annotations
 
 import io
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_LEFT
 from reportlab.lib.pagesizes import A4
-from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
-from reportlab.platypus import (BaseDocTemplate, Frame, Image, KeepTogether, PageBreak, PageTemplate, Paragraph, Spacer, Table, TableStyle)
+from reportlab.platypus import (BaseDocTemplate, CondPageBreak, Frame, Image, KeepTogether, NextPageTemplate, PageBreak, PageTemplate, Paragraph, Spacer, Table, TableStyle)
 from reportlab.platypus.tableofcontents import TableOfContents
-from xml.sax.saxutils import escape
 
+from app.analysis import scoring
 from app.analysis.storage_reco import plain
 from app.reports import app_reco_report as arr
 from app.reports import legal as legal_tpl
 from app.reports import app_rows, arch_diagram, capacity_report, charts, eps_report, coalescing_report, deploy_lic, hosts_report, offenses_report, dbstats_report, perf_report, refset_report, sizing_report
 from app.reports.model import SECTION_LABELS
 
-NAVY, BLUE = colors.HexColor("#0f2a4a"), colors.HexColor("#0f62fe")
-LIGHT, GREYC = colors.HexColor("#f2f4f8"), colors.HexColor("#6f7782")
-SEV = {"critical": colors.HexColor("#da1e28"), "high": colors.HexColor("#ff832b"), "medium": colors.HexColor("#d2a106"), "low": colors.HexColor("#24a148"), "info": BLUE}
-W, H = A4
-M = 18 * mm
+from app.reports import pdf_deploy, findings_register
+from app.reports.pdf_design import (BLUE, BOTTOM, INNER_W, GREYC, H, LIGHT, M, NAVY, SEV, TOP, W, esc, furniture, img, kpi_row, sev_hex, sev_pill, styles, tbl)
+
 LEGAL_X = 100 * mm       # left edge of the legal text column (heading at LEGAL_TITLE_PT is ~70 mm wide)
 LEGAL_TITLE_PT = 28
 
 
-def esc(s: Any) -> str:
-    return escape(str(s if s is not None else ""))
-
-
 class Doc(BaseDocTemplate):
     def __init__(self, buf, meta: dict[str, Any], **kw):
-        super().__init__(buf, pagesize=A4, leftMargin=M, rightMargin=M, topMargin=24 * mm, bottomMargin=20 * mm,
-                         title=meta["title"], author=meta.get("consultant") or "IBM", **kw)
+        super().__init__(buf, pagesize=A4, leftMargin=M, rightMargin=M, topMargin=TOP, bottomMargin=BOTTOM,
+                         title=meta["title"], author=meta.get("consultant") or "IBM", subject=meta.get("subject") or "", keywords=meta.get("keywords") or [],
+                         creator="QRadar Health Check", **kw)
         self.meta = meta
         self._toc_n = 0
-        body = Frame(M, 20 * mm, W - 2 * M, H - 44 * mm, id="body")
+        body = Frame(M, BOTTOM, W - 2 * M, H - TOP - BOTTOM, id="body")
         cover = Frame(0, 0, W, H, id="cover", leftPadding=0, rightPadding=0, topPadding=0, bottomPadding=0)
-        land = Frame(M, 20 * mm, H - 2 * M, W - 44 * mm, id="arch")                      # A4 landscape body frame (width/height swapped)
         legal = Frame(LEGAL_X, 28 * mm, W - LEGAL_X - M, H - 28 * mm - 30 * mm, id="legal", leftPadding=0, rightPadding=0, topPadding=0, bottomPadding=0)
         self.addPageTemplates([PageTemplate(id="cover", frames=[cover], onPage=self._cover_bg), PageTemplate(id="legal", frames=[legal], onPage=self._legal_page),
-                               PageTemplate(id="body", frames=[body], onPage=self._decor),
-                               PageTemplate(id="arch", frames=[land], onPage=self._decor_land, pagesize=(H, W))])
+                               PageTemplate(id="body", frames=[body], onPage=self._decor)])
 
     def _cover_bg(self, c, doc):
         c.saveState()
@@ -69,30 +63,19 @@ class Doc(BaseDocTemplate):
         c.restoreState()
 
     def _decor(self, c, doc):
-        c.saveState()
-        c.setStrokeColor(colors.HexColor("#dde1e6"))
-        c.line(M, H - 18 * mm, W - M, H - 18 * mm)
-        c.setFont("Helvetica", 8)
-        c.setFillColor(GREYC)
-        c.drawString(M, H - 14 * mm, f"{self.meta['title']}  |  {self.meta['customer']}")
-        c.drawRightString(W - M, H - 14 * mm, self.meta["classification"])
-        c.line(M, 16 * mm, W - M, 16 * mm)
-        c.drawString(M, 11 * mm, f"Prepared by {self.meta.get('consultant') or 'IBM Security'}  -  {self.meta['generated']}")
-        c.drawRightString(W - M, 11 * mm, f"Page {doc.page}")
-        c.restoreState()
+        furniture(c, self.meta, doc.page)
 
-    def _decor_land(self, c, doc):
-        c.saveState()
-        c.setStrokeColor(colors.HexColor("#dde1e6"))
-        c.line(M, W - 18 * mm, H - M, W - 18 * mm)
-        c.setFont("Helvetica", 8)
-        c.setFillColor(GREYC)
-        c.drawString(M, W - 14 * mm, f"{self.meta['title']}  |  {self.meta['customer']}")
-        c.drawRightString(H - M, W - 14 * mm, self.meta["classification"])
-        c.line(M, 16 * mm, H - M, 16 * mm)
-        c.drawString(M, 11 * mm, f"Prepared by {self.meta.get('consultant') or 'IBM Security'}  -  {self.meta['generated']}")
-        c.drawRightString(H - M, 11 * mm, f"Page {doc.page}")
-        c.restoreState()
+    def handle_keepWithNext(self, flowables):
+        """A heading is kept with the START of a following table, not with all of it - otherwise a table that fits on an empty page is pushed
+        there whole and the page before it is left half empty.  Tables repeat their header row when they split."""
+        i, n = 0, len(flowables)
+        while i < n and flowables[i].getKeepWithNext():
+            i += 1
+        if i and i < n and isinstance(flowables[i], Table):
+            heads = flowables[:i]
+            flowables[:i] = [CondPageBreak(42 * mm), KeepTogether(heads)]
+            return
+        super().handle_keepWithNext(flowables)
 
     def beforeDocument(self):
         self._toc_n = 0   # deterministic bookmark keys on every multiBuild pass
@@ -102,70 +85,88 @@ class Doc(BaseDocTemplate):
             self._toc_n += 1
             key = f"toc{self._toc_n}"
             self.canv.bookmarkPage(key)
+            self.canv.addOutlineEntry(self.meta.get("legal_title") or "Legal Notes and Disclaimer", key, 0, 0)
             self.notify("TOCEntry", (0, self.meta.get("legal_title") or "Legal Notes and Disclaimer", self.page, key))
         if isinstance(f, Paragraph) and f.style.name in ("H1", "H2"):
             lvl = 0 if f.style.name == "H1" else 1
             self._toc_n += 1
             key = f"toc{self._toc_n}"
             self.canv.bookmarkPage(key)
+            self.canv.addOutlineEntry(f.getPlainText(), key, lvl, 1)
             self.notify("TOCEntry", (lvl, f.getPlainText(), self.page, key))
 
 
-def styles():
-    ss = getSampleStyleSheet()
-    base = ParagraphStyle("B", parent=ss["BodyText"], fontName="Helvetica", fontSize=9.5, leading=14, textColor=colors.HexColor("#1f2328"))
-    return {
-        "B": base,
-        "Small": ParagraphStyle("Small", parent=base, fontSize=8, leading=11, textColor=GREYC),
-        "H1": ParagraphStyle("H1", parent=base, fontName="Helvetica-Bold", fontSize=18, leading=22, textColor=NAVY, spaceBefore=4, spaceAfter=10),
-        "H2": ParagraphStyle("H2", parent=base, fontName="Helvetica-Bold", fontSize=12.5, leading=16, textColor=BLUE, spaceBefore=12, spaceAfter=5),
-        "H3": ParagraphStyle("H3", parent=base, fontName="Helvetica-Bold", fontSize=10, leading=13, textColor=NAVY, spaceBefore=6, spaceAfter=2),
-        "Cell": ParagraphStyle("Cell", parent=base, fontSize=8, leading=10),
-        "CellB": ParagraphStyle("CellB", parent=base, fontSize=8, leading=10, fontName="Helvetica-Bold"),
-        "Bullet": ParagraphStyle("Bullet", parent=base, leftIndent=12, bulletIndent=2, spaceAfter=2),
-        "Legal": ParagraphStyle("Legal", parent=base, fontSize=10.5, leading=16, textColor=colors.HexColor("#161616"), spaceAfter=9),
-        "LegalNote": ParagraphStyle("LegalNote", parent=base, fontSize=8, leading=11, textColor=GREYC, spaceBefore=6),
-        "Comment": ParagraphStyle("Comment", parent=base, backColor=colors.HexColor("#fff8e1"), borderPadding=5, leftIndent=4, fontSize=9, textColor=colors.HexColor("#5b4a00")),
-    }
+REPORT_VERSION = "2.0"
+TYPE_LABEL = {"executive": "Executive Health Check Report", "detailed": "Detailed Technical Health Check Report"}
 
 
-def tbl(rows: list[list[Any]], widths: list[float], st: dict, header: bool = True, zebra: bool = True) -> Table:
-    hdr_style = ParagraphStyle("hd", parent=st["CellB"], textColor=colors.white)
-    data = []
-    for ri, r in enumerate(rows):
-        style = hdr_style if (header and ri == 0) else st["Cell"]
-        data.append([c if not isinstance(c, (str, int, float)) else Paragraph(esc(c), style) for c in r])
-    t = Table(data, colWidths=widths, repeatRows=1 if header else 0)
-    style = [("VALIGN", (0, 0), (-1, -1), "TOP"), ("LINEBELOW", (0, 0), (-1, -1), 0.25, colors.HexColor("#dde1e6")),
-             ("LEFTPADDING", (0, 0), (-1, -1), 4), ("RIGHTPADDING", (0, 0), (-1, -1), 4), ("TOPPADDING", (0, 0), (-1, -1), 3), ("BOTTOMPADDING", (0, 0), (-1, -1), 3)]
-    if header:
-        style.append(("BACKGROUND", (0, 0), (-1, 0), NAVY))
-    if zebra:
-        for i in range(1, len(rows)):
-            if i % 2 == 0:
-                style.append(("BACKGROUND", (0, i), (-1, i), LIGHT))
-    t.setStyle(TableStyle(style))
-    return t
+def report_meta(model: dict[str, Any], report_type: str) -> dict[str, Any]:
+    """Document metadata shared by both report types (embedded in the PDF info dictionary and returned for the export record)."""
+    a, cfg = model["assessment"], model["config"]
+    lg = legal_tpl.of(model)
+    ver = deploy_lic.vtext(model, "version")
+    fp = deploy_lic.vtext(model, "fix_pack")
+    stamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return {"title": cfg["title"], "customer": a["customer"], "consultant": a["consultant"], "generated": a["generated"], "classification": cfg["classification"],
+            "legal_title": lg["title"][:1].upper() + lg["title"][1:] if lg else None, "legal_title_lines": ["Legal notes", "and disclaimer"] if lg else [],
+            "report_type": report_type, "type_label": TYPE_LABEL[report_type], "assessment_id": a["id"], "timestamp": stamp, "version": ver, "fix_pack": fp,
+            "report_version": REPORT_VERSION,
+            "subject": f"{TYPE_LABEL[report_type]} | assessment {a['id']} | QRadar {ver} {fp} | generated {stamp} | report version {REPORT_VERSION}",
+            "keywords": [f"assessment_id={a['id']}", f"report_type={report_type}", f"customer={a['customer']}", f"qradar_version={ver}", f"fix_pack={fp}",
+                         f"generated={stamp}", f"report_version={REPORT_VERSION}"]}
 
 
-def img(png: bytes, width_mm: float) -> Image:
-    from PIL import Image as PI
+def front_matter(model: dict[str, Any], st: dict, meta: dict[str, Any], secs: list[str]) -> list[Any]:
+    """Cover, then the Legal Notes and Disclaimer page, then the switch to the body template - identical for both report types."""
+    a, cfg = model["assessment"], model["config"]
+    lg = legal_tpl.of(model)
+    story: list[Any] = []
+    story.append(NextPageTemplate("cover"))
+    if "cover" in secs:
+        logo = cfg.get("logo_path")
+        cov = ParagraphStyle("cov", fontName="Helvetica-Bold", fontSize=32, leading=38, textColor=colors.white, leftIndent=M)
+        sub = ParagraphStyle("sub", fontName="Helvetica", fontSize=14, leading=20, textColor=colors.HexColor("#c6d4f0"), leftIndent=M)
+        small = ParagraphStyle("sm", fontName="Helvetica", fontSize=10, leading=15, textColor=colors.HexColor("#c6d4f0"), leftIndent=M)
+        story.append(Spacer(1, 62 * mm))
+        if logo and Path(logo).exists():
+            try:
+                from PIL import Image as PI
+                lw, lh = PI.open(logo).size
+                im = Image(logo, width=45 * mm, height=45 * mm * lh / lw)
+                im.hAlign = "LEFT"
+                t = Table([[im]], colWidths=[W])
+                t.setStyle(TableStyle([("LEFTPADDING", (0, 0), (-1, -1), M), ("BACKGROUND", (0, 0), (-1, -1), colors.white), ("TOPPADDING", (0, 0), (-1, -1), 6), ("BOTTOMPADDING", (0, 0), (-1, -1), 6)]))
+                story += [t, Spacer(1, 10 * mm)]
+            except Exception:  # noqa: BLE001
+                pass
+        story += [Paragraph(esc(cfg["title"]), cov), Spacer(1, 6 * mm), Paragraph(esc(a["customer"]), sub), Spacer(1, 30 * mm)]
+        score = (model["scores"].get("overall") or {})
+        story += [Paragraph(f"Overall health score: <b>{score.get('score', 'n/a')}/100</b> &nbsp; Risk: <b>{esc(score.get('risk_level', 'n/a'))}</b>", sub), Spacer(1, 8 * mm),
+                  Paragraph(f"QRadar version: {esc(deploy_lic.vtext(model, 'version'))}  |  Fix pack: {esc(deploy_lic.vtext(model, 'fix_pack'))}", small),
+                  Paragraph(esc(meta["type_label"]), small),
+                  Paragraph(f"Prepared by: {esc(a['consultant'] or 'IBM Security')}", small), Paragraph(f"Date: {esc(a['generated'])}", small),
+                  Paragraph(esc(cfg["classification"]).upper(), small)]
+    if lg:                                    # Legal Notes and Disclaimer: its own page directly after the cover
+        story += [NextPageTemplate("legal"), PageBreak()]
+        for n, para in enumerate(lg["paragraphs"]):
+            story.append(Paragraph(esc(para), ParagraphStyle("LegalFirst", parent=st["Legal"]) if n == 0 else st["Legal"]))
+        if lg["status_note"]:
+            story.append(Paragraph(esc(lg["status_note"]), st["LegalNote"]))
+    story.append(NextPageTemplate("body"))
+    story.append(PageBreak())
 
-    w, h = PI.open(io.BytesIO(png)).size
-    wd = width_mm * mm
-    return Image(io.BytesIO(png), width=wd, height=wd * h / w)
+    return story
 
 
-def sev_pill(sev: str, st: dict) -> Paragraph:
-    return Paragraph(f'<font color="{SEV.get(sev, BLUE).hexval().replace("0x", "#")}"><b>{esc(sev.upper())}</b></font>', st["Cell"])
-
-
-def build_pdf(model: dict[str, Any]) -> bytes:
+def build_pdf(model: dict[str, Any], report_type: str = "detailed") -> bytes:
+    if report_type == "executive":
+        from app.reports.pdf_executive import build_executive
+        return build_executive(model)
     st = styles()
     a, cfg = model["assessment"], model["config"]
     lg = legal_tpl.of(model)
-    meta = {"title": cfg["title"], "customer": a["customer"], "consultant": a["consultant"], "generated": a["generated"], "classification": cfg["classification"],
-            "legal_title": lg["title"][:1].upper() + lg["title"][1:] if lg else None, "legal_title_lines": ["Legal notes", "and disclaimer"] if lg else []}
+    meta = report_meta(model, "detailed")
+    reg = findings_register.of(model)
     buf = io.BytesIO()
     doc = Doc(buf, meta)
     secs = [s for s in cfg["sections"]]
@@ -178,41 +179,7 @@ def build_pdf(model: dict[str, Any]) -> bytes:
             story.append(Spacer(1, 4))
             story.append(Paragraph("<b>Consultant comment:</b> " + esc(c).replace("\n", "<br/>"), st["Comment"]))
 
-    # ---- cover ---------------------------------------------------------------
-    from reportlab.platypus import NextPageTemplate
-
-    story.append(NextPageTemplate("cover"))
-    if "cover" in secs:
-        logo = cfg.get("logo_path")
-        cov = ParagraphStyle("cov", fontName="Helvetica-Bold", fontSize=32, leading=38, textColor=colors.white, leftIndent=M)
-        sub = ParagraphStyle("sub", fontName="Helvetica", fontSize=14, leading=20, textColor=colors.HexColor("#c6d4f0"), leftIndent=M)
-        small = ParagraphStyle("sm", fontName="Helvetica", fontSize=10, leading=15, textColor=colors.HexColor("#c6d4f0"), leftIndent=M)
-        story.append(Spacer(1, 70 * mm))
-        if logo and Path(logo).exists():
-            try:
-                from PIL import Image as PI
-                lw, lh = PI.open(logo).size
-                im = Image(logo, width=45 * mm, height=45 * mm * lh / lw)
-                im.hAlign = "LEFT"
-                t = Table([[im]], colWidths=[W])
-                t.setStyle(TableStyle([("LEFTPADDING", (0, 0), (-1, -1), M), ("BACKGROUND", (0, 0), (-1, -1), colors.white), ("TOPPADDING", (0, 0), (-1, -1), 6), ("BOTTOMPADDING", (0, 0), (-1, -1), 6)]))
-                story += [t, Spacer(1, 10 * mm)]
-            except Exception:  # noqa: BLE001
-                pass
-        story += [Paragraph(esc(cfg["title"]), cov), Spacer(1, 6 * mm), Paragraph(esc(a["customer"]), sub), Spacer(1, 40 * mm)]
-        score = (model["scores"].get("overall") or {})
-        story += [Paragraph(f"Overall health score: <b>{score.get('score', 'n/a')}/100</b> &nbsp; Risk: <b>{esc(score.get('risk_level', 'n/a'))}</b>", sub), Spacer(1, 12 * mm),
-                  Paragraph(f"QRadar version: {esc(deploy_lic.vtext(model, 'version'))}", small),
-                  Paragraph(f"Prepared by: {esc(a['consultant'] or 'IBM Security')}", small), Paragraph(f"Date: {esc(a['generated'])}", small),
-                  Paragraph(esc(cfg["classification"]).upper(), small)]
-    if lg:                                    # Legal Notes and Disclaimer: its own page directly after the cover
-        story += [NextPageTemplate("legal"), PageBreak()]
-        for n, para in enumerate(lg["paragraphs"]):
-            story.append(Paragraph(esc(para), ParagraphStyle("LegalFirst", parent=st["Legal"]) if n == 0 else st["Legal"]))
-        if lg["status_note"]:
-            story.append(Paragraph(esc(lg["status_note"]), st["LegalNote"]))
-    story.append(NextPageTemplate("body"))
-    story.append(PageBreak())
+    story += front_matter(model, st, meta, secs)
 
     # ---- toc -----------------------------------------------------------------
     toc = TableOfContents()
@@ -225,11 +192,11 @@ def build_pdf(model: dict[str, Any]) -> bytes:
     # P0: every Critical / High finding is shown up-front, regardless of the selected sections
     crit = model.get("critical_findings") or []
     story.append(Paragraph("Critical Findings Summary", st["H1"]))
-    story.append(Paragraph(esc(coalescing_report.counts_line(crit)), st["B"]))
+    story.append(Paragraph(esc(findings_register.reconciliation(reg)), st["B"]))
     if crit:
         story += [Spacer(1, 4), tbl([["#", "Risk", "Finding", "Module", "Recommended action"]] +
                                     [[c["rank"], sev_pill(c["severity"], st), c["title"], ", ".join(c["modules"]), coalescing_report.clip(plain(c["recommendation"]), 200)] for c in crit],
-                                    [8 * mm, 17 * mm, 52 * mm, 28 * mm, 65 * mm], st)]
+                                    [8 * mm, 21 * mm, 50 * mm, 27 * mm, 64 * mm], st)]
         for b in coalescing_report.finding_blocks(crit):
             ev = "<br/>".join(esc(e) for e in b["evidence"]) or "n/a"
             story.append(KeepTogether([Paragraph(f'{b["rank"]}. <font color="{SEV[b["severity"]].hexval().replace("0x", "#")}"><b>[{esc(b["indicator"]).upper()}]</b></font> {esc(b["title"])}', st["H3"]),
@@ -260,7 +227,7 @@ def build_pdf(model: dict[str, Any]) -> bytes:
         if cfg.get("notes"):
             story += [Paragraph("Consultant notes", st["H3"]), Paragraph(esc(cfg["notes"]).replace("\n", "<br/>"), st["Comment"])]
         section_comment("executive_summary")
-        story.append(PageBreak())
+        story.append(CondPageBreak(110 * mm))
 
     if "health_score" in secs and ov:
         story.append(Paragraph("Health Score", st["H1"]))
@@ -270,13 +237,17 @@ def build_pdf(model: dict[str, Any]) -> bytes:
         story += [t, Spacer(1, 4)]
         story.append(tbl([["Overall", "Risk score", "Risk level", "Maturity"], [f"{ov['score']}/100 ({ov['grade']})", f"{ov['risk_score']}/100", ov["risk_level"], f"{ov['maturity_level']} ({ov['maturity_index']}/5)"]], [42 * mm] * 4, st))
         story += [Spacer(1, 6), img(charts.category_bars(cats), 165)]
-        rows = [["Category", "Score", "Critical", "High", "Medium", "Low"]]
+        rows = [["Category", "Score", "Assessment status", "Critical", "High", "Medium", "Low"]]
         for c in cats.values():
             f = c["findings"]
-            rows.append([c["label"] + ("" if c["data_available"] else " (no data)"), c["score"], f["critical"], f["high"], f["medium"], f["low"]])
-        story += [Spacer(1, 6), tbl(rows, [58 * mm, 22 * mm, 22 * mm, 22 * mm, 22 * mm, 22 * mm], st)]
+            rows.append([c["label"], scoring.score_text(c), scoring.status_label(c), f["critical"], f["high"], f["medium"], f["low"]])
+        story += [Spacer(1, 6), tbl(rows, [44 * mm, 18 * mm, 36 * mm, 18 * mm, 18 * mm, 18 * mm, 18 * mm], st)]
+        cov = ov.get("coverage") or {}
+        if cov.get("not_assessed"):
+            story.append(Paragraph(esc(f"Assessment coverage: {cov['assessed']} of {cov['total']} categories assessed. Not assessed (insufficient data in the collected logs, excluded from the overall score): "
+                                       f"{', '.join(cov['not_assessed'])}."), st["Small"]))
         section_comment("health_score")
-        story.append(PageBreak())
+        story.append(CondPageBreak(110 * mm))
 
     if "environment" in secs:
         e = model["environment"]
@@ -301,37 +272,22 @@ def build_pdf(model: dict[str, Any]) -> bytes:
                                                              [au.get("current_version") or "n/a", au.get("latest_version") or "n/a", au.get("pending_updates", 0),
                                                               {True: "Reachable", False: "Unreachable", None: "Unknown"}[au.get("repo_reachable")]]], [42 * mm] * 4, st)]
         section_comment("environment")
-        story.append(PageBreak())
+        story.append(CondPageBreak(110 * mm))
 
     if "deployment" in secs:
+        story += pdf_deploy.page(model, st, detailed=True, title="Deployment Architecture")
         topo = model["topology"]
-        from reportlab.platypus import NextPageTemplate
-        if story and isinstance(story[-1], PageBreak):                  # switch to the landscape template before the break that opens the page
-            story.insert(len(story) - 1, NextPageTemplate("arch"))
-        else:
-            story += [NextPageTemplate("arch"), PageBreak()]
-        story += [Paragraph("Deployment", st["H1"]), Paragraph("Deployment Architecture", st["H2"]),
-                  arch_diagram.fit_image(arch_diagram.architecture_png(topo, "pdf"), 720, 365, Image), NextPageTemplate("body"), PageBreak()]
         story += [Paragraph("Deployment Architecture Summary", st["H2"])]
         for line in arch_diagram.architecture_summary(topo):
             story.append(Paragraph("&bull; " + esc(line), st["B"]))
-        summ = deploy_lic.deployment_summary_rows(topo)
-        sw = [(170 - 34) / (len(summ) - 1) * mm] * (len(summ) - 1) + [34 * mm]
-        story += [Paragraph("Environment Summary", st["H2"]), tbl([[r[0] for r in summ], [r[1] for r in summ]], sw, st)]
-        story += [Paragraph("High Availability Assessment", st["H2"]), tbl([["Item", "Assessment"]] + deploy_lic.ha_assessment_rows(topo), [38 * mm, 132 * mm], st)]
+        story += [Paragraph("High Availability Assessment", st["H2"]), tbl([["Item", "Assessment"]] + deploy_lic.ha_assessment_rows(topo), [38 * mm, INNER_W - 38 * mm], st)]
         hdr, host_rows = deploy_lic.host_table(topo)
-        if host_rows:
+        if host_rows and len(topo.get("nodes") or []) <= pdf_deploy.CLUSTER_OVER:
             wmap = {"Hostname": 30, "IP Address": 24, "Role": 26, "Version": 18, "Appliance Type": 22, "Platform": 24, "Hypervisor": 24, "HA Status": 26, "Health Status": 22}
             w = [wmap.get(c, 24) for c in hdr]
-            story += [Paragraph("Hosts", st["H2"]), tbl([hdr] + host_rows, [x * mm * 170 / sum(w) for x in w], st)]
-        story.append(Paragraph("Key Observations", st["H2"]))
-        for o in deploy_lic.deployment_observations(topo, model["deployment_checks"]):
-            story.append(Paragraph("&bull; " + esc(o), st["B"]))
-        story.append(Paragraph("Recommendations", st["H2"]))
-        for r in deploy_lic.deployment_recommendations(topo, model["deployment_checks"]):
-            story.append(Paragraph("&bull; " + esc(r), st["B"]))
+            story += [Paragraph("Hosts", st["H2"]), tbl([hdr] + host_rows, [x * INNER_W / sum(w) for x in w], st)]
         section_comment("deployment")
-        story.append(PageBreak())
+        story.append(CondPageBreak(60 * mm))
 
     if "notifications" in secs:
         n = model["notifications"]
@@ -362,7 +318,7 @@ def build_pdf(model: dict[str, Any]) -> bytes:
         if len(n.get("items", [])) > len(shown):
             story.append(Paragraph(f"{len(n['items']) - len(shown)} lower-severity notification(s) are listed in the appendix.", st["Small"]))
         section_comment("notifications")
-        story.append(PageBreak())
+        story.append(CondPageBreak(110 * mm))
 
     if "offenses" in secs:
         off = model.get("offenses") or {}
@@ -389,7 +345,7 @@ def build_pdf(model: dict[str, Any]) -> bytes:
         else:
             story.append(Paragraph("Offense counts are not included in a get_logs bundle. Counts can be entered manually from the QRadar Console or REST API.", st["B"]))
         section_comment("offenses")
-        story.append(PageBreak())
+        story.append(CondPageBreak(110 * mm))
 
     if "logsources" in secs:
         l = model["logsources"]
@@ -436,7 +392,7 @@ def build_pdf(model: dict[str, Any]) -> bytes:
         else:
             story.append(Paragraph("No log source data was present in the collected bundle.", st["B"]))
         section_comment("logsources")
-        story.append(PageBreak())
+        story.append(CondPageBreak(110 * mm))
 
     co = coalescing_report.of(model)
     if "coalescing" in secs and coalescing_report.has_data(co):
@@ -473,11 +429,12 @@ def build_pdf(model: dict[str, Any]) -> bytes:
         story.append(Paragraph(f"Source: {esc(co.get('source', ''))}. Thresholds: high volume above {co['high_eps_threshold']:g} EPS, low volume below {co['low_eps_threshold']:g} EPS, "
                                f"storage pressure at {co['thresholds']['store_pressure_pct']:g}% /store.", st["Small"]))
         section_comment("coalescing")
-        story.append(PageBreak())
+        story.append(CondPageBreak(110 * mm))
 
     if "wincollect" in secs:
         w = model["wincollect"]
-        story.append(Paragraph("WinCollect Analysis", st["H1"]))
+        wc_ok = bool(w.get("total"))
+        story.append(Paragraph("WinCollect Analysis", st["H1"] if wc_ok else st["H2"]))
         if w.get("total"):
             story.append(tbl([["Total", "Managed", "Standalone", "Unmanaged", "Disconnected", "Outdated"], [w["total"], w["managed"], w["standalone"], w["unmanaged"], w["disconnected"], w["outdated"]]], [28 * mm] * 6, st))
             v = w.get("versions", [])
@@ -486,11 +443,11 @@ def build_pdf(model: dict[str, Any]) -> bytes:
                 if w.get(key):
                     story += [Paragraph(title, st["H2"]), tbl([["Agent", "Version", "Status", "Detail"]] + [[x["name"], x.get("version") or "-", x["status"], x.get("reason") or ""] for x in w[key][:15]], [45 * mm, 24 * mm, 28 * mm, 73 * mm], st)]
         else:
-            story.append(Paragraph("No WinCollect agent data was present in the collected bundle.", st["B"]))
+            story.append(tbl([["Status", "Score", "Reason"], ["Not Assessed", scoring.NA, scoring.WINCOLLECT_NA_REASON]], [32 * mm, 18 * mm, 120 * mm], st))
         for f in [f for f in model["findings"] if f["category"] == "wincollect"][:5]:
             story += _finding_block(f, st)
         section_comment("wincollect")
-        story.append(PageBreak())
+        story.append(CondPageBreak(110 * mm) if wc_ok else Spacer(1, 8))        # a not-assessed WinCollect note stays inline instead of taking its own page
 
     if "applications" in secs:
         ap = model["applications"]
@@ -528,7 +485,7 @@ def build_pdf(model: dict[str, Any]) -> bytes:
             story.append(tbl([["Phase", "Items", "Notes"]] + arr.plan_rows(rc), [38 * mm, 70 * mm, 66 * mm], st))
             story.append(Paragraph(esc(arr.privacy_line(rc)), st["Small"]))
         section_comment("applications")
-        story.append(PageBreak())
+        story.append(CondPageBreak(110 * mm))
 
     if "referencesets" in secs:
         rs = model.get("referencesets") or {}
@@ -569,7 +526,7 @@ def build_pdf(model: dict[str, Any]) -> bytes:
         else:
             story.append(Paragraph("No reference set data (reference_data) was present in the collected bundle.", st["B"]))
         section_comment("referencesets")
-        story.append(PageBreak())
+        story.append(CondPageBreak(110 * mm))
 
     if "dbstats" in secs:
         ds = model.get("dbstats") or {}
@@ -610,7 +567,7 @@ def build_pdf(model: dict[str, Any]) -> bytes:
         else:
             story.append(Paragraph("No PostgreSQL statistics (q_db_size, q_table_size, q_table_bloat) were present in the collected bundle.", st["B"]))
         section_comment("dbstats")
-        story.append(PageBreak())
+        story.append(CondPageBreak(110 * mm))
 
     if "performance" in secs:
         story.append(Paragraph("Performance Analysis", st["H1"]))
@@ -654,7 +611,7 @@ def build_pdf(model: dict[str, Any]) -> bytes:
         else:
             story.append(Paragraph(esc(perf_report.no_findings_text(model)), st["B"]))
         section_comment("performance")
-        story.append(PageBreak())
+        story.append(CondPageBreak(110 * mm))
 
     if "sizing" in secs:
         sz = model.get("sizing") or {}
@@ -692,7 +649,7 @@ def build_pdf(model: dict[str, Any]) -> bytes:
         else:
             story.append(Paragraph("Infrastructure sizing could not be validated: the QRadar version or the host hardware inventory was not present in the collected bundle.", st["B"]))
         section_comment("sizing")
-        story.append(PageBreak())
+        story.append(CondPageBreak(110 * mm))
 
     if "capacity" in secs:
         cap = capacity_report.of(model)
@@ -759,7 +716,7 @@ def build_pdf(model: dict[str, Any]) -> bytes:
         else:
             story.append(Paragraph("EPS and capacity planning could not be assessed: the deployment topology or licence pool data was not present in the collected bundle.", st["B"]))
         section_comment("capacity")
-        story.append(PageBreak())
+        story.append(CondPageBreak(110 * mm))
 
     if "hosts" in secs:
         hs = model.get("hosts") or {}
@@ -810,7 +767,7 @@ def build_pdf(model: dict[str, Any]) -> bytes:
         else:
             story.append(Paragraph("No managed host could be identified in the collected bundle.", st["B"]))
         section_comment("hosts")
-        story.append(PageBreak())
+        story.append(CondPageBreak(110 * mm))
 
     if "licensing" in secs:
         lic = model["licensing"]
@@ -833,7 +790,7 @@ def build_pdf(model: dict[str, Any]) -> bytes:
         eh = eps_report.of(model)
         if eps_report.has_data(eh):
             ev = eps_report.view(eh)
-            story.append(PageBreak())
+            story.append(CondPageBreak(110 * mm))
             story.append(Paragraph(eps_report.PDF_TITLE, st["H1"]))
             story.append(tbl(eps_report.kpi_rows(eh, ev), [40 * mm, 34 * mm, 96 * mm], st))
             story.append(Spacer(1, 6))
@@ -849,7 +806,7 @@ def build_pdf(model: dict[str, Any]) -> bytes:
         elif eh:
             story.append(Paragraph(esc(eps_report.unavailable_text(eh)), st["Small"]))
         section_comment("licensing")
-        story.append(PageBreak())
+        story.append(CondPageBreak(110 * mm))
 
     if "recommendations" in secs:
         story.append(Paragraph("Recommendations", st["H1"]))
@@ -858,13 +815,13 @@ def build_pdf(model: dict[str, Any]) -> bytes:
                      Paragraph(f"<b>Impact:</b> {esc(t['impact'])}", st["B"])] + [Paragraph(esc(r), st["Bullet"], bulletText="\u2022") for r in t["recommendation"][:5]] + [Paragraph(f"<b>IBM best practice:</b> {esc(t['best_practice'])}", st["Small"])]
             story.append(KeepTogether(block))
         section_comment("recommendations")
-        story.append(PageBreak())
+        story.append(CondPageBreak(110 * mm))
 
     if "next_steps" in secs:
         story.append(Paragraph("Next Steps", st["H1"]))
         story += [Paragraph(esc(s), st["Bullet"], bulletText=f"{i}.") for i, s in enumerate(cfg["next_steps"], 1)]
         section_comment("next_steps")
-        story.append(PageBreak())
+        story.append(CondPageBreak(110 * mm))
 
     if "appendix" in secs:
         story.append(Paragraph("Appendix", st["H1"]))

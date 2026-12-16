@@ -122,7 +122,11 @@ export function useDeleteExport(id: string) {
 }
 export function useCreateExport(id: string) {
   const qc = useQueryClient();
-  return useMutation({ mutationFn: (fmt: string) => post<{ id: string; download: string; size: number }>(`/api/assessments/${id}/exports/${fmt}`), onSuccess: () => { void qc.invalidateQueries({ queryKey: qk.data(id, "exports") }); } });
+  return useMutation({
+    mutationFn: (a: string | { fmt: string; report_type?: "executive" | "detailed" }) => {
+      const { fmt, report_type } = typeof a === "string" ? { fmt: a, report_type: undefined } : a;
+      return post<{ id: string; download: string; size: number; report_type?: string | null }>(`/api/assessments/${id}/exports/${fmt}`, report_type ? { report_type, format: fmt } : undefined);
+    }, onSuccess: () => { void qc.invalidateQueries({ queryKey: qk.data(id, "exports") }); } });
 }
 
 export const useChat = (id: string) => useQuery({ queryKey: qk.data(id, "chat"), queryFn: () => get<ChatMsg[]>(`/api/assessments/${id}/assistant`) });

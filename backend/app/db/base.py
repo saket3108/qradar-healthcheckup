@@ -89,4 +89,19 @@ def init_db() -> None:
     """Create tables directly (used by tests / SQLite dev). Production uses Alembic migrations."""
     from app.db import models  # noqa: F401
 
-    Base.metadata.create_all(get_engine())
+    eng = get_engine()
+    Base.metadata.create_all(eng)
+    _add_missing_columns(eng)
+
+
+def _add_missing_columns(eng) -> None:
+    """SQLite dev databases pre-date some columns and ``create_all`` never alters existing tables: add them (idempotent)."""
+    from sqlalchemy import inspect, text
+    insp = inspect(eng)
+    if "exports" in insp.get_table_names():
+        have = {c["name"] for c in insp.get_columns("exports")}
+        with eng.begin() as cx:
+            if "report_type" not in have:
+                cx.execute(text("ALTER TABLE exports ADD COLUMN report_type VARCHAR(16)"))
+            if "meta" not in have:
+                cx.execute(text("ALTER TABLE exports ADD COLUMN meta JSON"))

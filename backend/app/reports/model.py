@@ -128,6 +128,7 @@ def build_report_model(db: Session, a: Assessment, include_all_findings: bool = 
                  "hosts": f.hosts or [], "status": f.status, "comment": comments.get(f"finding:{f.id}", "")}, topo_raw, f.source, f.source_ref)
                 for f in db.scalars(select(Finding).where(Finding.assessment_id == a.id))
                 if f.status != "dismissed"]
+    meta = {f.id: {"source": f.source, "source_ref": f.source_ref, "evidence": f.evidence} for f in db.scalars(select(Finding).where(Finding.assessment_id == a.id))}
     findings.sort(key=lambda f: (SEV_ORDER.get(f["severity"], 5), f["priority"]))
     notif = get_data(db, a.id, "a_notifications") or {"items": []}
     for n in notif.get("items", []):
@@ -137,11 +138,14 @@ def build_report_model(db: Session, a: Assessment, include_all_findings: bool = 
     apps = get_data(db, a.id, "a_applications") or {"items": []}
     for ap in apps.get("items", []):
         ap["comment"] = comments.get(f"application:{ap['id']}", "")
-    scores = get_data(db, a.id, "scores") or {}
+    from app.analysis.scoring import normalise_stored
+    scores = normalise_stored(get_data(db, a.id, "scores") or {})
     from app.analysis.findings import top_recommendations
     from app.analysis import critical as crit_an
     top = top_recommendations(findings, 10)
     critical = crit_an.critical_findings(findings)
+    from app.reports import findings_register
+    register = findings_register.build(findings, meta, critical, topo_raw)
     ls_data = get_data(db, a.id, "a_logsources") or {}
     from app.analysis.logsources import report_view
     ls_report = report_view(ls_data, bool(cfg.get("full_log_source_inventory"))) if ls_data.get("total") else {}
@@ -170,6 +174,7 @@ def build_report_model(db: Session, a: Assessment, include_all_findings: bool = 
         "autoupdate": get_data(db, a.id, "a_autoupdate") or {}, "findings": findings, "top_recommendations": top,
         "coalescing": ls_report.get("coalescing") or {}, "protected_sections": protected_sections(findings),
         "critical_findings": critical, "critical_lines": crit_an.executive_lines(critical), "remediation_actions": crit_an.remediation_actions(critical),
+        "register": register, "retention": get_data(db, a.id, "a_retention") or {},
         "manifest": {k: v for k, v in (get_data(db, a.id, "manifest") or {}).items() if k != "entries"},
         "kb": {c: kb.BY_CODE[c].title for c in {f["code"] for f in findings}},
     }

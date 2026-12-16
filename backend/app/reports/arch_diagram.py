@@ -42,7 +42,11 @@ STATUS_COLORS = {"healthy": "#24a148", "warning": "#f1c21b", "critical": "#da1e2
 
 # export targets: (max scene width px, picture box on the page in points: width, height).  A group is collapsed further until the
 # body text (10 px) would print at >= MIN_PT on that box, so exported diagrams stay readable for any deployment size.
-TARGETS = {"pdf": (1500, (720, 365)), "docx": (1500, (700, 380)), "pptx": (1500, (888, 380)), "screen": (1500, None)}
+TARGETS = {"pdf": (1500, (720, 365)), "docx": (1500, (700, 380)), "pptx": (1500, (888, 380)), "screen": (1500, None),
+           "pdf_portrait": (760, (493, 400)), "pdf_portrait_small": (560, (493, 330))}
+# extra layout options per target: portrait PDF pages carry their own summary strip and caption, so the picture omits summary tiles and the note line
+TARGET_OPTS: dict[str, dict[str, Any]] = {"pdf_portrait": {"summary": False, "note": False, "min_width": 600},
+                                          "pdf_portrait_small": {"summary": False, "note": False, "min_width": 470}}
 MIN_PT = 6.5
 
 CARD_W, CARD_H = 168, 64
@@ -238,7 +242,8 @@ def _node_tip(n: dict[str, Any]) -> str:
 
 
 def build_scene(topo: dict[str, Any], *, expand: set[str] | None = None, collapse: set[str] | None = None, max_width: int = 1500,
-                box: tuple[float, float] | None = None, summary: bool = True, interactive: bool = False, collapse_over: int = 6) -> dict[str, Any]:
+                box: tuple[float, float] | None = None, summary: bool = True, interactive: bool = False, collapse_over: int = 6,
+                min_width: int = 720, note: bool = True) -> dict[str, Any]:
     """Layout the deployment as a layered architecture diagram.
 
     ``expand`` / ``collapse``: group keys (a role, or ``U:<role>`` for unlinked hosts) the user forced open / closed.
@@ -250,7 +255,7 @@ def build_scene(topo: dict[str, Any], *, expand: set[str] | None = None, collaps
     thresholds = [collapse_over] if not box else [collapse_over, 5, 4, 3, 2, 1, 0]
     scene: dict[str, Any] = {}
     for t in thresholds:
-        scene = _layout(m, t, expand, collapse, max_width, summary, interactive)
+        scene = _layout(m, t, expand, collapse, max_width, summary, interactive, min_width, note)
         scene["auto_collapsed"] = t < collapse_over
         if not box:
             break
@@ -278,7 +283,7 @@ def _wrap(s: str, size: float, maxw: float, lines: int) -> list[str]:
     return [fit(x, size, False, maxw) for x in out]
 
 
-def _layout(m: _Model, threshold: int, expand: set[str], collapse: set[str], max_width: int, summary: bool, interactive: bool) -> dict[str, Any]:
+def _layout(m: _Model, threshold: int, expand: set[str], collapse: set[str], max_width: int, summary: bool, interactive: bool, min_width: int = 720, note: bool = True) -> dict[str, Any]:
     layers = m.layers
     nl = len(layers)
 
@@ -372,7 +377,7 @@ def _layout(m: _Model, threshold: int, expand: set[str], collapse: set[str], max
             gdim[i["g"]["key"]] = i
         layer_w.append(total())
     area_w = max([*layer_w, 0]) if layers else 0
-    content_w = max(LABEL_W + 16 + area_w, tiles_w, 720)
+    content_w = max(LABEL_W + 16 + area_w, tiles_w, min_width)
     W = 2 * MARGIN + gl + gr + content_w
     ox = MARGIN + gl
     for li, ly in enumerate(layers):                                           # groups centred in the area right of the label column
@@ -606,8 +611,11 @@ def _layout(m: _Model, threshold: int, expand: set[str], collapse: set[str], max
     sc.text(lx + 12, ly_ - 0.5, "HA", 7.5, "#ffffff", True, "middle")
     sc.text(lx + 25, ly_, "High Availability pair member", 9, MUTED)
     ly_ += 13
-    notes = "Arrows run parent to child exactly as declared in deployment.xml; a number on an arrow aggregates host-level relationships. No relationship is inferred."
-    sc.text(ox, ly_, fit(notes, 8.5, False, content_w), 8.5, "#6f7782")
+    if note:
+        notes = "Arrows run from parent to child as declared in the deployment configuration; a number on an arrow aggregates host-level relationships. No relationship is inferred."
+        sc.text(ox, ly_, fit(notes, 8.5, False, content_w), 8.5, "#6f7782")
+    else:
+        ly_ -= 8
     H = ly_ + MARGIN
 
     return {"width": round(W, 1), "height": round(H, 1), "threshold": threshold, "items": sc.items, "groups": groups_meta, "cards": cards_meta,
@@ -686,12 +694,12 @@ def _collapsed_card(sc: _Scene, m: _Model, g: dict[str, Any], d: dict[str, Any],
 # --------------------------------------------------------------------------------------------------------------------- renderers
 def scene_args(target: str) -> dict[str, Any]:
     width, box = TARGETS.get(target, TARGETS["screen"])
-    return {"max_width": width, "box": box, "summary": True, "interactive": False}
+    return {"max_width": width, "box": box, "summary": True, "interactive": False, **TARGET_OPTS.get(target, {})}
 
 
 def export_scene(topo: dict[str, Any], target: str = "pdf") -> dict[str, Any]:
     width, box = TARGETS.get(target, TARGETS["pdf"])
-    return build_scene(topo, max_width=width, box=box, summary=True, interactive=False)
+    return build_scene(topo, max_width=width, box=box, **{"summary": True, "interactive": False, **TARGET_OPTS.get(target, {})})
 
 
 def to_svg(scene: dict[str, Any]) -> str:

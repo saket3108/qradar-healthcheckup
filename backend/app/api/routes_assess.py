@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 import hashlib
 import mimetypes
 import os
@@ -422,7 +423,8 @@ def capacity_forecast(aid: str, body: ForecastIn, user: User = Depends(current_u
 _data_endpoint("hosts", {"hosts": "a_hosts"})
 _data_endpoint("performance", {"hosts": "a_performance_hosts", "assessments": "a_performance_assessments",
                                "fleet": "a_performance_fleet", "diagnostics": "a_performance_diagnostics"})
-_data_endpoint("health", {"scores": "scores", "summary": "executive_summary", "top_recommendations": "top_recommendations"})
+_data_endpoint("health", {"scores": "scores", "summary": "executive_summary", "top_recommendations": "top_recommendations"},
+               computed={"scores": lambda db, aid: __import__("app.analysis.scoring", fromlist=["x"]).normalise_stored(copy.deepcopy(get_data(db, aid, "scores") or {}))})
 
 
 @router.get("/assessments/{aid}/notifications")

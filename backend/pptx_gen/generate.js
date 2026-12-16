@@ -252,7 +252,7 @@ if (sec("wincollect")) {
     kpi(s, 6.7, 1.2, 2.0, "Disconnected", w.disconnected, "DA1E28"); kpi(s, 8.8, 1.2, 2.0, "Outdated", w.outdated, "FF832B"); kpi(s, 10.9, 1.2, 2.0, "Errors", w.error, "DA1E28");
     if (img("wc_versions")) s.addImage({ data: img("wc_versions"), x: 0.4, y: 2.5, w: 6.2, h: 3.6, sizing: { type: "contain", w: 6.2, h: 3.6 } });
     table(s, ["Issue", "Agents"], [["Old versions", w.old_versions.length], ["Communication problems", w.communication_problems.length], ["Configuration issues", w.config_issues.length], ["Deployment problems", w.deployment_problems.length]], { x: 6.8, y: 2.6, w: 6.1, fontSize: 11, colW: [4.6, 1.5] });
-  } else s.addText("No WinCollect agent data was present in the collected bundle.", { x: 0.5, y: 1.4, w: 12, h: 0.6, fontSize: 16, color: GREY });
+  } else table(s, ["Status", "Score", "Reason"], [["Not Assessed", "N/A", "WinCollect agent information was not available in the uploaded get_logs."]], { x: 0.5, y: 1.4, w: 12, fontSize: 13, colW: [2.2, 1.2, 8.6] });
   commentBox(s, cm("wincollect"));
 }
 
