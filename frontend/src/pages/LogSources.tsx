@@ -10,7 +10,7 @@ import { FILTERS, applyFilter, filterCount, searchSources, type FilterKey } from
 import { useAssessmentCtx } from "@/pages/AssessmentLayout";
 import { useComments, useLogSourceAnalysis, useSaveComment } from "@/lib/queries";
 import { fmtDate, fmtNum, sevColor, timeAgo } from "@/lib/utils";
-import type { CoalescingSummary, LogSourceRow, LogSourceSummary, WcAgent, WinCollectSummary } from "@/types";
+import type { CoalescingSummary, LogSourceRow, LogSourceSummary, WcAgent, WcLogSource, WinCollectSummary } from "@/types";
 
 export const PROTOCOL_GROUPS = ["Syslog", "TCP Syslog", "UDP Syslog", "TLS Syslog", "WinCollect", "JDBC", "SNMP", "SMB", "SFTP", "FTP", "Log File", "LEEF", "CEF", "REST API", "AWS", "Amazon S3", "CloudWatch", "Azure", "Office365", "Microsoft Graph", "OPSEC", "Cisco eStreamer", "NetFlow", "sFlow", "JFlow", "Universal DSM", "Raw TCP/UDP", "Security Directory Server", "SEM"];
 
@@ -32,13 +32,18 @@ export function generalRecommendation(ls: LogSourceSummary): string {
   out.push("Follow IBM guidance: keep log source names consistent, group by log source extension, and periodically audit sources against the asset inventory.");
   return out.join("\n");
 }
+export function wincollectCoverage(wc: WinCollectSummary): "assessed" | "partial" | "not_assessed" {
+  return wc.coverage ?? (wc.total ? "assessed" : wc.wincollect_log_sources ? "partial" : "not_assessed");
+}
 export function wincollectRecommendation(wc: WinCollectSummary): string {
+  const cov = wincollectCoverage(wc);
+  if (cov === "not_assessed") return "WinCollect agent information was not available in the uploaded get_logs, so WinCollect health was not assessed.";
+  if (cov === "partial") return "WinCollect-related log sources were identified, but the collected logs do not contain a registered-agent inventory with runtime status. Review the agent status in the QRadar Agent Management / WinCollect console, or re-collect get_logs from a Console where the agent tables are populated.";
   const out: string[] = [];
-  if (wc.outdated) out.push(`Upgrade the ${wc.outdated} outdated WinCollect agent(s) to ${wc.latest_seen ?? "the latest supported version"} using the WinCollect agent update workflow.`);
   if (wc.communication_problems.length) out.push(`Resolve connectivity for ${wc.communication_problems.length} agent(s) not checking in (verify service state, firewall rules on TCP 514/8413 and certificate validity).`);
   if (wc.config_issues.length) out.push(`Fix configuration errors reported by ${wc.config_issues.length} agent(s) and redeploy the agent configuration from the Console.`);
   if (wc.standalone) out.push(`Consider migrating ${wc.standalone} standalone agent(s) to managed mode so configuration and upgrades are centrally controlled.`);
-  if (!out.length) out.push("WinCollect agents are healthy. Continue to review versions quarterly.");
+  if (!out.length) out.push("All registered WinCollect agents are reporting as connected.");
   return out.join("\n");
 }
 
@@ -201,12 +206,47 @@ function LogSourcePart({ ls, id, canEdit }: { ls: LogSourceSummary; id: string; 
   );
 }
 
-function AgentTable({ title, rows, empty }: { title: string; rows: WcAgent[]; empty: string }) {
+const NA = "Not Available";
+type AgentSort = "name" | "version" | "status" | "last_checkin";
+
+function AgentInventory({ agents }: { agents: WcAgent[] }) {
+  const [q, setQ] = useState("");
+  const [status, setStatus] = useState("all");
+  const [sort, setSort] = useState<AgentSort>("name");
+  const rows = useMemo(() => {
+    const t = q.trim().toLowerCase();
+    const f = agents.filter((a) => (status === "all" || a.status === status) && (!t || [a.name, a.hostname, a.ip, a.version, a.status_label, a.mode_label].some((v) => (v ?? "").toLowerCase().includes(t))));
+    const key = (a: WcAgent) => sort === "last_checkin" ? (a.last_checkin ?? "") : String((sort === "status" ? a.status_label ?? a.status : sort === "version" ? a.version : a.name) ?? "");
+    return [...f].sort((x, y) => (sort === "last_checkin" ? key(y).localeCompare(key(x)) : key(x).localeCompare(key(y))));
+  }, [agents, q, status, sort]);
   return (
-    <Section title={title} description={`${rows.length} agent${rows.length === 1 ? "" : "s"}`} bodyClassName="max-h-[320px] overflow-auto p-0">
-      {rows.length === 0 ? <div className="p-4 text-sm text-muted-foreground">{empty}</div> : (
-        <table className="w-full text-sm"><thead className="sticky top-0 bg-card"><tr className="border-b text-left [&>th]:px-4 [&>th]:py-2"><th className="label-caps">Agent</th><th className="label-caps">IP</th><th className="label-caps">Version</th><th className="label-caps">Last check-in</th><th className="label-caps">Detail</th></tr></thead>
-          <tbody>{rows.map((a) => <tr key={a.id} className="border-b last:border-0 [&>td]:px-4 [&>td]:py-2"><td className="font-medium">{a.name}</td><td className="font-mono text-xs">{a.ip ?? "—"}</td><td>{a.version ?? "—"}</td><td className="text-xs">{timeAgo(a.last_checkin)}</td><td className="text-xs text-muted-foreground">{a.reason ?? a.config_error ?? a.status}</td></tr>)}</tbody></table>
+    <Section title="Agent inventory" description={`${rows.length} of ${agents.length} registered agent${agents.length === 1 ? "" : "s"}`} bodyClassName="p-0">
+      <div className="flex flex-wrap items-center gap-2 border-b p-3">
+        <div className="relative min-w-[220px] flex-1"><Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" aria-hidden />
+          <Input aria-label="Search agents" placeholder="Search agent, host, version, status…" className="pl-8" value={q} onChange={(e) => setQ(e.target.value)} /></div>
+        <select aria-label="Filter by status" className="h-9 rounded-md border bg-card px-2 text-sm" value={status} onChange={(e) => setStatus(e.target.value)}>
+          {["all", "connected", "disconnected", "error", "unknown"].map((v) => <option key={v} value={v}>{v === "all" ? "All statuses" : v[0].toUpperCase() + v.slice(1)}</option>)}</select>
+        <select aria-label="Sort agents" className="h-9 rounded-md border bg-card px-2 text-sm" value={sort} onChange={(e) => setSort(e.target.value as AgentSort)}>
+          <option value="name">Sort: Name</option><option value="version">Sort: Version</option><option value="status">Sort: Status</option><option value="last_checkin">Sort: Last heartbeat</option></select>
+      </div>
+      <div className="max-h-[420px] overflow-auto">
+        {rows.length === 0 ? <div className="p-4 text-sm text-muted-foreground">No agent matches the current filter.</div> : (
+          <table className="w-full text-sm"><thead className="sticky top-0 bg-card"><tr className="border-b text-left [&>th]:px-4 [&>th]:py-2">{["Agent", "ID", "Version", "Mode", "Status", "Last heartbeat", "Log sources", "Health"].map((h) => <th key={h} className="label-caps">{h}</th>)}</tr></thead>
+            <tbody>{rows.map((a) => <tr key={a.id} className="border-b last:border-0 [&>td]:px-4 [&>td]:py-2"><td className="font-medium">{a.name}</td><td className="font-mono text-xs">{a.id}</td><td>{a.version ?? NA}</td><td>{a.mode_label ?? "Unable to Determine"}</td>
+              <td>{a.status_label ?? a.status}</td><td className="text-xs" title={fmtDate(a.last_checkin)}>{a.last_checkin ? timeAgo(a.last_checkin) : NA}</td><td className="tabular-nums">{a.log_sources ?? NA}</td><td>{a.health ?? "Unknown"}</td></tr>)}</tbody></table>
+        )}
+      </div>
+    </Section>
+  );
+}
+
+function WcLogSourceTable({ rows }: { rows: WcLogSource[] }) {
+  return (
+    <Section title="WinCollect-related log sources" description={`${rows.length} identified from protocol / DSM metadata`} bodyClassName="max-h-[320px] overflow-auto p-0">
+      {rows.length === 0 ? <div className="p-4 text-sm text-muted-foreground">No WinCollect-related log source was identified.</div> : (
+        <table className="w-full text-sm"><thead className="sticky top-0 bg-card"><tr className="border-b text-left [&>th]:px-4 [&>th]:py-2">{["Log source", "Role", "Protocol", "DSM", "Status", "Last event"].map((h) => <th key={h} className="label-caps">{h}</th>)}</tr></thead>
+          <tbody>{rows.map((r) => <tr key={r.id} className="border-b last:border-0 [&>td]:px-4 [&>td]:py-2"><td className="font-medium">{r.name}</td><td className="text-xs">{r.role_label}</td><td className="text-xs">{r.protocol ?? NA}</td><td className="text-xs">{r.dsm ?? NA}</td>
+            <td className="text-xs">{r.status ?? NA}</td><td className="text-xs" title={fmtDate(r.last_event)}>{r.last_event ? timeAgo(r.last_event) : NA}</td></tr>)}</tbody></table>
       )}
     </Section>
   );
@@ -214,27 +254,34 @@ function AgentTable({ title, rows, empty }: { title: string; rows: WcAgent[]; em
 
 function WinCollectPart({ wc, id, canEdit }: { wc: WinCollectSummary; id: string; canEdit: boolean }) {
   const reco = useRecoComment(id, "wincollect-recommendation", wincollectRecommendation(wc));
+  const cov = wincollectCoverage(wc);
+  const nLs = wc.wincollect_log_sources ?? 0;
+  const label = cov === "assessed" ? "Assessed" : cov === "partial" ? "Partially Assessed" : "Not Assessed";
   return (
     <div className="space-y-6">
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
-        <Kpi label="Total agents" value={fmtNum(wc.total)} /><Kpi label="Managed" value={fmtNum(wc.managed)} tone="ok" /><Kpi label="Standalone" value={fmtNum(wc.standalone)} /><Kpi label="Unmanaged" value={fmtNum(wc.unmanaged)} tone="medium" /><Kpi label="Disconnected" value={fmtNum(wc.disconnected)} tone="critical" />
+      <div role="status" className="rounded-lg border bg-card p-4 text-sm" data-testid="wc-coverage">
+        <div className="flex flex-wrap items-center gap-2"><span className="font-semibold">WinCollect assessment</span><Badge tone={cov === "assessed" ? "ok" : "neutral"}>{label}</Badge>{cov !== "assessed" && <span className="text-muted-foreground">Health score: N/A</span>}</div>
+        {cov !== "assessed" && <p className="mt-2 text-muted-foreground">{wc.coverage_reason ?? "WinCollect agent information was not available in the uploaded get_logs."}</p>}
       </div>
-      <div className="grid gap-4 lg:grid-cols-2">
-        <Section title="Version distribution" description={wc.latest_seen ? `Latest version seen: ${wc.latest_seen}` : undefined}>
-          <div className="h-[260px]" role="img" aria-label="WinCollect version distribution"><ResponsiveContainer><BarChart data={wc.versions} margin={{ left: -10 }}>
-            <CartesianGrid {...gridProps} /><XAxis dataKey="version" {...axisProps} /><YAxis {...axisProps} allowDecimals={false} /><Tooltip content={<ChartTooltip />} cursor={{ fill: "hsl(var(--accent))" }} />
-            <Bar dataKey="count" name="Agents" radius={[6, 6, 0, 0]}>{wc.versions.map((v, i) => <Cell key={i} fill={v.version === wc.latest_seen ? sevColor("ok") : sevColor("high")} />)}</Bar></BarChart></ResponsiveContainer></div>
-        </Section>
-        <Section title="Agent health"><div className="grid items-center gap-4 sm:grid-cols-2"><Donut data={[{ name: "Connected", value: wc.connected }, { name: "Disconnected", value: wc.disconnected }, { name: "Error", value: wc.error }].filter((d) => d.value)} centerLabel="Agents" colors={[sevColor("ok"), sevColor("high"), sevColor("critical")]} />
-          <Legend items={[{ name: "Connected", value: wc.connected, color: sevColor("ok") }, { name: "Disconnected", value: wc.disconnected, color: sevColor("high") }, { name: "Error", value: wc.error, color: sevColor("critical") }, { name: "Outdated version", value: wc.outdated, color: sevColor("medium") }]} /></div></Section>
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+        <Kpi label="WinCollect log sources" value={fmtNum(nLs)} /><Kpi label="WinCollect agents" value={wc.total ? fmtNum(wc.total) : NA} />
+        {wc.total > 0 && <><Kpi label="Connected" value={fmtNum(wc.connected)} tone="ok" /><Kpi label="Disconnected" value={fmtNum(wc.disconnected)} tone="critical" /><Kpi label="Errors" value={fmtNum(wc.error)} tone="critical" />
+          {wc.managed > 0 && <Kpi label="Managed" value={fmtNum(wc.managed)} tone="ok" />}{wc.standalone > 0 && <Kpi label="Standalone" value={fmtNum(wc.standalone)} />}</>}
       </div>
-      <div className="grid gap-4 xl:grid-cols-2">
-        <AgentTable title="Old versions" rows={wc.old_versions} empty="All agents run a current version." />
-        <AgentTable title="Communication problems" rows={wc.communication_problems} empty="All agents are checking in." />
-        <AgentTable title="Configuration issues" rows={wc.config_issues} empty="No configuration errors reported." />
-        <AgentTable title="Deployment problems" rows={wc.deployment_problems} empty="No deployment problems detected." />
-      </div>
-      <Section title="WinCollect recommendations" description="Generated from agent data. Editable."><CommentBox label="Recommendation (editable)" value={reco.value} readOnly={!canEdit} onSave={reco.save} /></Section>
+      {(wc.log_sources?.length ?? 0) > 0 && <WcLogSourceTable rows={wc.log_sources!} />}
+      {wc.total > 0 && <>
+        <div className="grid gap-4 lg:grid-cols-2">
+          <Section title="Version distribution" description="Reported agent versions (not compared with a supported-version list)">
+            <div className="h-[260px]" role="img" aria-label="WinCollect version distribution"><ResponsiveContainer><BarChart data={wc.versions} margin={{ left: -10 }}>
+              <CartesianGrid {...gridProps} /><XAxis dataKey="version" {...axisProps} /><YAxis {...axisProps} allowDecimals={false} /><Tooltip content={<ChartTooltip />} cursor={{ fill: "hsl(var(--accent))" }} />
+              <Bar dataKey="count" name="Agents" radius={[6, 6, 0, 0]}>{wc.versions.map((_, i) => <Cell key={i} fill={PALETTE[i % PALETTE.length]} />)}</Bar></BarChart></ResponsiveContainer></div>
+          </Section>
+          <Section title="Agent health"><div className="grid items-center gap-4 sm:grid-cols-2"><Donut data={[{ name: "Connected", value: wc.connected }, { name: "Disconnected", value: wc.disconnected }, { name: "Error", value: wc.error }].filter((d) => d.value)} centerLabel="Agents" colors={[sevColor("ok"), sevColor("high"), sevColor("critical")]} />
+            <Legend items={[{ name: "Connected", value: wc.connected, color: sevColor("ok") }, { name: "Disconnected", value: wc.disconnected, color: sevColor("high") }, { name: "Error", value: wc.error, color: sevColor("critical") }]} /></div></Section>
+        </div>
+        <AgentInventory agents={wc.agents} />
+      </>}
+      <Section title="WinCollect recommendations" description="Generated from the evidence above. Editable."><CommentBox label="Recommendation (editable)" value={reco.value} readOnly={!canEdit} onSave={reco.save} /></Section>
     </div>
   );
 }
@@ -246,7 +293,7 @@ export default function LogSources() {
   return (
     <div>
       <PageHeader title="Log Source Analysis" description="Collection health, protocol mix and WinCollect agent status."
-        actions={<Segmented layoutId="ls-tab" value={tab} onChange={setTab} items={[{ key: "ls", label: "Log sources" }, { key: "wc", label: "WinCollect", badge: q.data ? <Badge tone="neutral">{q.data.wincollect.total}</Badge> : undefined }]} />} />
+        actions={<Segmented layoutId="ls-tab" value={tab} onChange={setTab} items={[{ key: "ls", label: "Log sources" }, { key: "wc", label: "WinCollect", badge: q.data ? <Badge tone="neutral">{q.data.wincollect.total || (q.data.wincollect.wincollect_log_sources ?? 0)}</Badge> : undefined }]} />} />
       <Async q={q} rows={3}>{(d) => (tab === "ls" ? <LogSourcePart ls={d.logsources} id={id} canEdit={canEdit} /> : <WinCollectPart wc={d.wincollect} id={id} canEdit={canEdit} />)}</Async>
     </div>
   );

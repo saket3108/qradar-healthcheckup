@@ -34,7 +34,7 @@ def test_overall_excludes_not_assessed_and_reports_coverage():
     with_wc = overall(score_categories(fs, _avail()))["score"]
     without = overall(score_categories(fs, _avail(wincollect=False)))
     assert without["score"] <= with_wc                                  # a synthetic 100 must not lift the overall score
-    assert without["coverage"] == {"assessed": 7, "total": 8, "not_assessed": ["WinCollect"]}
+    assert without["coverage"] == {"assessed": 7, "total": 8, "not_assessed": ["WinCollect"], "partial": []}
     assert overall(score_categories(fs, _avail()))["coverage"]["not_assessed"] == []
 
 
@@ -77,7 +77,7 @@ def test_executive_pdf_has_no_wincollect_page_but_keeps_coverage_note():
     st = styles()
     story = px.wincollect_note({"wincollect": {}}, st)
     assert any(getattr(f, "text", "") == "WinCollect Assessment" for f in story)
-    assert px.wincollect_note({"wincollect": {"total": 5}}, st) == []
+    assert any(getattr(f, "text", "") == "WinCollect Assessment" for f in px.wincollect_note({"wincollect": {"total": 5, "coverage": "assessed"}}, st))
     assert "wincollect" not in __import__("inspect").getsource(px.build_executive).split("names = ")[1].split("]")[0]
 
 
@@ -139,4 +139,4 @@ def test_exports_show_na_in_every_format(na_model):
     import zipfile
     z = zipfile.ZipFile(io.BytesIO(build_pptx(na_model)))
     xml = " ".join(z.read(n).decode("utf8", "ignore") for n in z.namelist() if n.startswith("ppt/slides/slide") and n.endswith(".xml"))
-    assert "Not Assessed" in xml and ">N/A<" in xml and scoring.WINCOLLECT_NA_REASON in xml
+    assert "WinCollect: Not Assessed (score N/A)" in xml and scoring.WINCOLLECT_NA_REASON in xml      # compact note on the Log Source slide, no extra slide

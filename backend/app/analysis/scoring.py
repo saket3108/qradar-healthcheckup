@@ -14,10 +14,12 @@ SEV_WEIGHT = {"critical": 10, "high": 6, "medium": 3, "low": 1, "info": 0}
 MATURITY = [(90, "Optimised", 5), (78, "Managed", 4), (62, "Defined", 3), (45, "Developing", 2), (0, "Initial", 1)]
 
 
-ASSESSED, NOT_ASSESSED = "ASSESSED", "NOT_ASSESSED"
-STATUS_LABEL = {ASSESSED: "Assessed", NOT_ASSESSED: "Not Assessed"}
+ASSESSED, PARTIAL, NOT_ASSESSED = "ASSESSED", "PARTIAL", "NOT_ASSESSED"
+STATUS_LABEL = {ASSESSED: "Assessed", PARTIAL: "Partially Assessed", NOT_ASSESSED: "Not Assessed"}
 NA = "N/A"
 WINCOLLECT_NA_REASON = "WinCollect agent information was not available in the uploaded get_logs."
+WINCOLLECT_PARTIAL_REASON = ("WinCollect-related log sources were identified, but agent-level health could not be validated because the collected logs "
+                             "do not contain an agent inventory with runtime status.")
 
 
 def _grade(score: float) -> str:
@@ -37,14 +39,31 @@ def score_text(cat: dict[str, Any]) -> str:
 
 
 def status_label(cat: dict[str, Any]) -> str:
-    return STATUS_LABEL[ASSESSED if is_assessed(cat) else NOT_ASSESSED]
+    """Partial = related configuration was found but health could not be determined: still N/A and excluded from the overall score."""
+    if is_assessed(cat):
+        return STATUS_LABEL[ASSESSED]
+    return STATUS_LABEL[PARTIAL if cat.get("assessment_status") == PARTIAL else NOT_ASSESSED]
+
+
+def coverage_text(cov: dict[str, Any] | None) -> str | None:
+    """One sentence for report footers: which categories are not (fully) assessed and that they are excluded from the overall score."""
+    cov = cov or {}
+    na, part = cov.get("not_assessed") or [], cov.get("partial") or []
+    if not na and not part:
+        return None
+    out = f"Assessment coverage: {cov['assessed']} of {cov['total']} categories assessed."
+    if part:
+        out += f" Partially assessed (related configuration found, health could not be validated): {', '.join(part)}."
+    if na:
+        out += f" Not assessed (insufficient data in the collected logs): {', '.join(na)}."
+    return out + " These categories are excluded from the overall score."
 
 
 def assessed_categories(cats: dict[str, Any]) -> list[dict[str, Any]]:
     return [c for c in cats.values() if is_assessed(c)]
 
 
-def score_categories(findings: list[dict[str, Any]], available: dict[str, bool]) -> dict[str, Any]:
+def score_categories(findings: list[dict[str, Any]], available: dict[str, bool], partial: set[str] | frozenset[str] = frozenset()) -> dict[str, Any]:
     """Penalty model with diminishing returns per category so one noisy source cannot zero a category.
 
     A category whose source data is unavailable is NOT_ASSESSED with score None: an empty findings list is only "healthy" when there was data to check."""
@@ -62,7 +81,7 @@ def score_categories(findings: list[dict[str, Any]], available: dict[str, bool])
         data_available = bool(available.get(c, True))
         if not data_available:
             cats[c] = {"key": c, "label": LABELS[c], "score": None, "grade": NA, "findings": counts, "weight": WEIGHTS[c], "data_available": False,
-                       "assessment_status": NOT_ASSESSED}
+                       "assessment_status": PARTIAL if c in partial else NOT_ASSESSED}
             continue
         score = 100.0 * math.exp(-penalty / 60.0)   # smooth saturating curve: 1 critical ~66, 1 high ~79, 1 medium ~90
         cats[c] = {"key": c, "label": LABELS[c], "score": round(score), "grade": _grade(score), "findings": counts,
@@ -72,7 +91,8 @@ def score_categories(findings: list[dict[str, Any]], available: dict[str, bool])
 
 def overall(cats: dict[str, Any]) -> dict[str, Any]:
     rated = {k: v for k, v in cats.items() if is_assessed(v)}
-    coverage = {"assessed": len(rated), "total": len(cats), "not_assessed": [v["label"] for v in cats.values() if not is_assessed(v)]}
+    coverage = {"assessed": len(rated), "total": len(cats), "not_assessed": [v["label"] for v in cats.values() if not is_assessed(v) and v.get("assessment_status") != PARTIAL],
+                "partial": [v["label"] for v in cats.values() if not is_assessed(v) and v.get("assessment_status") == PARTIAL]}
     if not rated:   # nothing could be assessed: keep the legacy neutral fallback (such assessments are reported as unsupported upstream)
         rated = {k: {**v, "score": 100} for k, v in cats.items()}
     wsum = sum(v["weight"] for v in rated.values())
@@ -97,10 +117,12 @@ def normalise_stored(scores: dict[str, Any]) -> dict[str, Any]:
     cats = scores.get("categories") or {}
     for c in cats.values():
         if not c.get("data_available", True):
-            c.update(score=None, grade=NA, assessment_status=NOT_ASSESSED)
+            c.update(score=None, grade=NA, assessment_status=c["assessment_status"] if c.get("assessment_status") == PARTIAL else NOT_ASSESSED)
         else:
             c.setdefault("assessment_status", ASSESSED)
     ov = scores.get("overall")
     if ov is not None and cats and "coverage" not in ov:
-        ov["coverage"] = {"assessed": len(assessed_categories(cats)), "total": len(cats), "not_assessed": [c["label"] for c in cats.values() if not is_assessed(c)]}
+        ov["coverage"] = {"assessed": len(assessed_categories(cats)), "total": len(cats),
+                          "not_assessed": [c["label"] for c in cats.values() if not is_assessed(c) and c.get("assessment_status") != PARTIAL],
+                          "partial": [c["label"] for c in cats.values() if not is_assessed(c) and c.get("assessment_status") == PARTIAL]}
     return scores

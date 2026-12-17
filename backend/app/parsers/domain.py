@@ -36,6 +36,8 @@ WANTED_TABLES = [
     "q_db_size", "q_table_size", "q_table_bloat",
     # content extension inventory (Extensions Management) and flow sources, for the application / content recommendation engine
     "content_package", "content_localization", "content_status", "flowsource", "flowsource_type",
+    # WinCollect agent management (ale_* = agent lifecycle tables): agent registrations, status codes, destinations and log source mappings
+    "ale_client", "ale_client_status", "ale_component_type", "ale_destination", "ale_sensor_device_mapping",
 ]
 
 # Tables whose authoritative copy lives on the Console.  A get_logs bundle can also nest a managed host's own bundle
@@ -311,6 +313,51 @@ def parse_wincollect(rows: list[Row]) -> list[dict[str, Any]]:
             "log_sources": to_int(pick(r, "log_sources", "sources", "device_count")),
         })
     return out
+
+
+_ALE_STATUS = {"1": ("disconnected", "No communication"), "2": ("connected", "Running"), "3": ("disconnected", "Stopped"), "4": ("disconnected", "Unavailable")}
+
+
+def parse_ale_clients(clients: list[Row], mappings: list[Row] | None = None, destinations: list[Row] | None = None) -> dict[str, Any]:
+    """WinCollect agent registrations from ``ale_client`` (agent) with the state decoded from ``ale_client.status`` (ale_client_status ids 1-4) and, for associated log sources,
+    ``ale_client.logsourceid`` and ``ale_sensor_device_mapping`` (ale_client_id -> sensor_device_id).  Joins use declared foreign keys only.
+
+    Deleted rows and QRadar's template 'default client' placeholder are not agents and are excluded (and counted, never listed)."""
+    linked: dict[str, set[str]] = {}
+    for m in mappings or []:
+        a, d = pick(m, "ale_client_id"), pick(m, "sensor_device_id")
+        if a is not None and d is not None:
+            linked.setdefault(str(a), set()).add(str(d))
+    agents: list[dict[str, Any]] = []
+    excluded = {"deleted": 0, "placeholder": 0}
+    for r in clients:
+        name = str(pick(r, "name", default="")).strip()
+        host = str(pick(r, "hostname", default="")).strip()
+        version = str(pick(r, "version", default="")).strip()
+        if to_bool(pick(r, "deleted")) is True:
+            excluded["deleted"] += 1
+            continue
+        if name.lower() == "default client" or host in ("", "?") and version.upper() in ("", "N/A"):
+            excluded["placeholder"] += 1
+            continue
+        sid = str(pick(r, "status", default=""))
+        status, label = _ALE_STATUS.get(sid, ("unknown", "Unknown"))
+        beat = parse_ts(pick(r, "last_heartbeat"))
+        if sid == "1" and not beat:
+            status, label = "unknown", "Unknown"          # a client that never reported has no operational state yet
+        enabled = to_bool(pick(r, "enabled"))
+        ls_ids = set(linked.get(str(pick(r, "id")), set()))
+        if pick(r, "logsourceid") not in (None, "", "\\N"):
+            ls_ids.add(str(pick(r, "logsourceid")))
+        agents.append({
+            "id": str(pick(r, "id")), "name": name or host, "ip": None, "hostname": host or None,
+            "version": version if version and version.upper() != "N/A" else None,
+            "managed": True, "mode": "managed",           # a row in ale_client is a registration with the QRadar agent management service
+            "status": status, "status_label": label, "enabled": enabled, "deployed": to_bool(pick(r, "deployed")),
+            "destination": None, "last_checkin": beat, "os": pick(r, "os_version") or None, "config_error": None,
+            "log_sources": len(ls_ids), "log_source_ids": sorted(ls_ids), "source": "ale_client",
+        })
+    return {"agents": agents, "excluded": excluded, "destinations": [str(pick(d, "name", default="")) for d in (destinations or []) if pick(d, "name")]}
 
 
 def _parse_app_status(raw: Any, restarts: int | None = None) -> str:

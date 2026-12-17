@@ -274,7 +274,7 @@ def analyse_log_sources(sources: list[dict[str, Any]], now: datetime | None = No
     hs = co_an.apply_to_health(hs, coalescing)
     inv = [{k: r.get(k) for k in ("id", "name", "identifier", "sending_ip", "target_host", "type", "type_name", "category", "protocol", "protocol_group", "protocol_id",
                                   "protocol_method", "protocol_table", "protocol_source_file", "protocol_confidence", "status", "enabled", "eps", "peak_eps", "last_event", "host",
-                                  "severity", "health", "flags", "issue", "impact", "recommendation", "internal", "wincollect", "autodiscovered",
+                                  "severity", "health", "flags", "issue", "impact", "recommendation", "internal", "wincollect", "autodiscovered", "age_hours",
                                   "coalescing_enabled", "coalescing_status", "coalescing_risk")} for r in
            sorted(rows, key=lambda r: (SEV_RANK[r["severity"]], -r["eps"], str(r["name"])))[:SOURCE_CAP]]
     return {
@@ -371,20 +371,17 @@ def analyse_wincollect(agents: list[dict[str, Any]], sources: list[dict[str, Any
     wc_sources = [s for s in sources if s.get("wincollect")]
     versions = Counter((a.get("version") or "unknown") for a in agents)
     latest = max((_ver_tuple(a.get("version")) for a in agents), default=(0,))
-    # a supported baseline: anything older than 10.x is legacy; also behind newest seen by 2 minors
-    def outdated(a: dict[str, Any]) -> bool:
-        v = _ver_tuple(a.get("version"))
-        return bool(a.get("version")) and (v < (10, 0) or (len(latest) >= 2 and v[:2] < latest[:2] and (latest[0] - v[0]) * 100 + (latest[1] - v[1] if len(v) > 1 and len(latest) > 1 else 0) >= 2))
-    old = [a for a in agents if outdated(a)]
+    # Agent versions are reported, never judged: "outdated" needs the vendor's supported-version list, which a get_logs bundle does not contain.
+    old: list[dict[str, Any]] = []
     disc = [a for a in agents if a["status"] == "disconnected"]
     stale = []
     for a in agents:
         ci = _dt(a.get("last_checkin"))
-        if ci and (now - ci).total_seconds() > 48 * 3600 and a["status"] != "disconnected":
+        if ci and (now - ci).total_seconds() > 48 * 3600 and a["status"] not in ("disconnected", "unknown"):
             stale.append(a)
     errors = [a for a in agents if a["status"] == "error"]
     cfg = [a for a in agents if a.get("config_error")]
-    no_dest = [a for a in agents if a["managed"] and not a.get("destination")]
+    no_dest = [a for a in agents if a["managed"] and not a.get("destination") and a.get("source") != "ale_client"]   # ale_client carries no destination column: absence is not evidence
     managed = [a for a in agents if a["mode"] == "managed"]
     standalone = [a for a in agents if a["mode"] == "standalone"]
     unmanaged = [a for a in agents if a["mode"] == "unknown"]
@@ -392,7 +389,7 @@ def analyse_wincollect(agents: list[dict[str, Any]], sources: list[dict[str, Any
         "total": len(agents), "managed": len(managed), "standalone": len(standalone), "unmanaged": len(unmanaged),
         "disconnected": len(disc) + len(stale), "error": len(errors), "outdated": len(old), "connected": sum(1 for a in agents if a["status"] == "connected"),
         "wincollect_log_sources": len(wc_sources),
-        "versions": [{"version": k, "count": v} for k, v in sorted(versions.items(), key=lambda kv: _ver_tuple(kv[0]), reverse=True)],
+        "versions": [{"version": k if k != "unknown" else "Not Available", "count": v} for k, v in sorted(versions.items(), key=lambda kv: _ver_tuple(kv[0]), reverse=True)],
         "latest_seen": ".".join(map(str, latest)) if latest != (0,) else None,
         "old_versions": [_slim(a) for a in old],
         "communication_problems": [_slim(a, "Disconnected") for a in disc] + [_slim(a, "No check-in for >48h") for a in stale],

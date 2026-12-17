@@ -12,6 +12,7 @@ from reportlab.lib.units import mm
 from reportlab.platypus import CondPageBreak, KeepTogether, PageBreak, Paragraph, Spacer, Table
 
 from app.analysis import scoring
+from app.analysis import wincollect_discovery as wc_disc
 from app.analysis.storage_reco import plain
 from app.reports import app_reco_report as arr
 from app.reports import (capacity_report, charts, coalescing_report, deploy_lic, eps_report, findings_register, hosts_report, offenses_report, pdf_deploy,
@@ -64,8 +65,8 @@ def dashboard(model: dict[str, Any], st: dict) -> list[Any]:
     if cats:
         story += [Paragraph("Environment health by category", st["H2"]), img(charts.category_bars(cats), 140, 66)]
         cov = ov.get("coverage") or {}
-        if cov.get("not_assessed"):
-            story.append(Paragraph(esc(f"Assessment coverage: {cov['assessed']} of {cov['total']} categories assessed; not assessed (insufficient data, excluded from the overall score): {', '.join(cov['not_assessed'])}."), st["Small"]))
+        if scoring.coverage_text(cov):
+            story.append(Paragraph(esc(scoring.coverage_text(cov)), st["Small"]))
     story.append(Paragraph("Top risks", st["H2"]))
     for i in reg["issues"][:5]:
         story.append(Paragraph(f'<font color="{sev_hex(i["severity"])}"><b>{esc(i["severity"].upper())}</b></font> &nbsp;{esc(i["title"])} <font color="#6f7782">- {esc(i["host"])}</font>',
@@ -134,11 +135,11 @@ def notifications(model: dict[str, Any], st: dict) -> list[Any]:
 
 # ------------------------------------------------------------------------------------------------------------------------------ 10. log sources
 def wincollect_note(model: dict[str, Any], st: dict) -> list[Any]:
-    """Concise assessment-coverage note; the Executive report never gets a dedicated (mostly empty) WinCollect page."""
-    if (model.get("wincollect") or {}).get("total"):
-        return []
-    return [Spacer(1, 6), Paragraph("WinCollect Assessment", st["H2"]),
-            tbl([["Status", "Score", "Reason"], ["Not Assessed", scoring.NA, scoring.WINCOLLECT_NA_REASON]], cw(22, 14, 134), st)]
+    """Compact WinCollect assessment block (status, counts, reason); the Executive report never gets a dedicated (mostly empty) WinCollect page."""
+    wv = wc_disc.report_view(model.get("wincollect"))
+    rows = [["Status", "Score", "Log sources", "Agents"], [wv["coverage_label"], scoring.NA if wv["coverage"] != wc_disc.ASSESSED else "See Health Score", wv["log_sources"],
+                                                          wv["agents"] if wv["agents"] else wc_disc.NOT_AVAILABLE]]
+    return [Spacer(1, 6), Paragraph("WinCollect Assessment", st["H2"]), tbl(rows, cw(40, 40, 45, 45), st), Paragraph(esc(wv["narrative"]), st["Small"])]
 
 
 def logsources(model: dict[str, Any], st: dict) -> list[Any]:

@@ -519,6 +519,45 @@ describe("analysis tabs render real assessment data", () => {
   });
 });
 
+describe("WinCollect coverage", () => {
+  const wcPartial = {
+    total: 0, managed: 0, standalone: 0, unmanaged: 0, disconnected: 0, error: 0, outdated: 0, connected: 0, latest_seen: null, versions: [], old_versions: [], communication_problems: [], config_issues: [], deployment_problems: [], agents: [],
+    wincollect_log_sources: 2, wincollect_agents: 0, coverage: "partial", coverage_label: "Partial", coverage_reason: "WinCollect-related log sources were identified, but the collected logs do not contain an agent inventory with runtime status, so agent-level health could not be validated.",
+    log_sources: [{ id: "10", name: "Declan-WinCollect11", role: "agent_management", role_label: "Agent Management log source", protocol: "Agent Management", dsm: "Universal DSM", status: "enabled", enabled: true, last_event: null, eps: 0, collector: "ec1", issue: null }],
+  };
+
+  it("partial coverage shows log sources and the reason, never agents or a health score", async () => {
+    const ls = { ...JSON.parse(JSON.stringify(fx.logsources)), wincollect: wcPartial };
+    mockApi({ [`GET /api/assessments/${AID}/logsources-analysis`]: ls }); open("logsources");
+    await userEvent.click(await screen.findByRole("tab", { name: /WinCollect/ }));
+    const banner = await screen.findByTestId("wc-coverage");
+    expect(banner).toHaveTextContent("Partially Assessed");
+    expect(banner).toHaveTextContent("Health score: N/A");
+    expect(screen.getByText("WinCollect log sources")).toBeInTheDocument();
+    expect(screen.getByText("Declan-WinCollect11")).toBeInTheDocument();
+    expect(screen.queryByText("Agent inventory")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Healthy/)).not.toBeInTheDocument();
+  });
+
+  it("agent inventory supports search and status filtering", async () => {
+    const agents = [
+      { id: "2", name: "WIN-A", version: "7.3.1", mode: "managed", status: "connected", status_label: "Running", mode_label: "Managed", health: "Healthy", last_checkin: "2026-11-30T10:00:00Z", log_sources: 2, ip: null },
+      { id: "3", name: "WIN-B", version: null, mode: "managed", status: "disconnected", status_label: "Stopped", mode_label: "Managed", health: "Critical", last_checkin: null, log_sources: 0, ip: null },
+    ];
+    const wc = { ...wcPartial, total: 2, connected: 1, disconnected: 1, coverage: "assessed", coverage_label: "Assessed", agents, versions: [{ version: "7.3.1", count: 1 }] };
+    mockApi({ [`GET /api/assessments/${AID}/logsources-analysis`]: { ...JSON.parse(JSON.stringify(fx.logsources)), wincollect: wc } }); open("logsources");
+    await userEvent.click(await screen.findByRole("tab", { name: /WinCollect/ }));
+    expect(await screen.findByText("WIN-A")).toBeInTheDocument();
+    expect(screen.getAllByText("Not Available").length).toBeGreaterThan(0);          // missing version / heartbeat are never shown as 0
+    await userEvent.selectOptions(screen.getByLabelText("Filter by status"), "disconnected");
+    expect(screen.queryByText("WIN-A")).not.toBeInTheDocument();
+    expect(screen.getByText("WIN-B")).toBeInTheDocument();
+    await userEvent.selectOptions(screen.getByLabelText("Filter by status"), "all");
+    await userEvent.type(screen.getByLabelText("Search agents"), "win-a");
+    expect(screen.queryByText("WIN-B")).not.toBeInTheDocument();
+  });
+});
+
 describe("AI assistant", () => {
   it("sends questions, shows answers and supports suggestions and clearing", async () => {
     const msgs: unknown[] = [];

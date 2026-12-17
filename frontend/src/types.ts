@@ -4,8 +4,8 @@ export type Role = "administrator" | "consultant" | "manager" | "read_only";
 export interface User { id: string; email: string; full_name: string | null; role: Role; is_active: boolean; last_login?: string | null; created_at?: string }
 
 export interface StageInfo { name: string; label: string; order: number; status: "pending" | "running" | "done" | "failed" | "skipped" | string; progress: number; attempts: number; message?: string | null; warnings?: string[] | null; started_at?: string | null; finished_at?: string | null }
-export interface CategoryScore { key: string; label: string; score: number | null; grade: string; findings: Record<"critical" | "high" | "medium" | "low", number>; weight: number; data_available: boolean; assessment_status?: "ASSESSED" | "NOT_ASSESSED" }
-export interface OverallScore { score: number; grade: string; risk_score: number; risk_level: string; maturity_level: string; maturity_index: number; severity_totals: Record<"critical" | "high" | "medium" | "low", number>; coverage?: { assessed: number; total: number; not_assessed: string[] } }
+export interface CategoryScore { key: string; label: string; score: number | null; grade: string; findings: Record<"critical" | "high" | "medium" | "low", number>; weight: number; data_available: boolean; assessment_status?: "ASSESSED" | "PARTIAL" | "NOT_ASSESSED" }
+export interface OverallScore { score: number; grade: string; risk_score: number; risk_level: string; maturity_level: string; maturity_index: number; severity_totals: Record<"critical" | "high" | "medium" | "low", number>; coverage?: { assessed: number; total: number; not_assessed: string[]; partial?: string[] } }
 export interface Scores { categories: Record<string, CategoryScore>; overall: OverallScore; available?: Record<string, boolean> }
 
 export interface Assessment {
@@ -150,10 +150,12 @@ export interface LogSourceSummary {
   groups?: LsGroup[]; sources?: LogSourceRow[]; sources_truncated?: boolean; coalescing?: CoalescingSummary
   silent_count: number; unparsed_types: number
 }
-export interface WcAgent { id: string; name: string; ip: string | null; version: string | null; managed?: boolean; mode: string; status: string; destination?: string | null; last_checkin: string | null; os?: string | null; config_error?: string | null; reason?: string | null; log_sources?: number | null }
+export interface WcAgent { id: string; name: string; ip: string | null; version: string | null; managed?: boolean; mode: string; status: string; destination?: string | null; last_checkin: string | null; os?: string | null; config_error?: string | null; reason?: string | null; log_sources?: number | null; hostname?: string | null; status_label?: string; mode_label?: string; health?: string; linked_log_sources?: { id: string; name: string; status: string }[] }
+export interface WcLogSource { id: string; name: string; role: string; role_label: string; protocol: string | null; dsm: string | null; status: string | null; enabled: boolean | null; last_event: string | null; eps: number | null; collector: string | null; issue: string | null }
 export interface WinCollectSummary {
   total: number; managed: number; standalone: number; unmanaged: number; disconnected: number; error: number; outdated: number; connected: number; latest_seen: string | null
   versions: { version: string; count: number }[]; old_versions: WcAgent[]; communication_problems: WcAgent[]; config_issues: WcAgent[]; deployment_problems: WcAgent[]; agents: WcAgent[]
+  wincollect_log_sources?: number; wincollect_agents?: number; unknown?: number; coverage?: "assessed" | "partial" | "not_assessed"; coverage_label?: string; coverage_reason?: string | null; log_sources?: WcLogSource[]
 }
 export interface AppIssue { code: string; observation: string; severity: Severity }
 export interface AppItem {

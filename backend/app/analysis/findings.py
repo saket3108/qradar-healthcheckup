@@ -178,13 +178,15 @@ def build_findings(a: dict[str, Any]) -> list[dict[str, Any]]:
                                     observation=f"{ls['unknown']} log sources have no status information in the export."))
 
     # ---- wincollect ------------------------------------------------------------
+    # Evidence rules: agent findings need an agent inventory with runtime state; log-source findings use only WinCollect-related log sources;
+    # versions are never called outdated here (no supported-version list in a bundle).
     wc = a.get("wincollect") or {}
     if wc.get("total"):
-        if wc["disconnected"] or wc["error"]:
-            n = wc["disconnected"] + wc["error"]
-            pct = 100.0 * n / wc["total"]
-            out.append(make_finding("WINCOLLECT_COMM", source="wincollect", severity="high" if pct >= 10 else "medium", category="wincollect",
-                                    observation=f"{n} of {wc['total']} WinCollect agents ({pct:.1f}%) are disconnected, silent or in error.",
+        bad = wc["disconnected"] + wc["error"]
+        if bad:
+            pct = 100.0 * bad / wc["total"]
+            out.append(make_finding("WINCOLLECT_COMM", source="wincollect", severity="critical" if pct >= 50 else "high" if pct >= 10 else "medium", category="wincollect",
+                                    observation=f"{bad} of {wc['total']} WinCollect agents ({pct:.1f}%) are disconnected, silent or in error.",
                                     evidence=[x["name"] for x in wc["communication_problems"][:15]]))
         if wc["outdated"]:
             pct = 100.0 * wc["outdated"] / wc["total"]
@@ -198,6 +200,18 @@ def build_findings(a: dict[str, Any]) -> list[dict[str, Any]]:
             out.append(make_finding("WINCOLLECT_COMM", source="wincollect", severity="medium", category="wincollect", title="WinCollect configuration / deployment issues",
                                     observation=f"{len(wc['config_issues'])} configuration issue(s) and {len(wc['deployment_problems'])} deployment issue(s) detected.",
                                     evidence=[x["reason"] for x in (wc["config_issues"] + wc["deployment_problems"])[:10]]))
+    # a WinCollect DSM / protocol log source that went silent (Agent Management sources are control-plane sources and are silent by design)
+    silent = [x for x in wc.get("log_sources") or [] if x.get("role") != "agent_management" and x.get("status") == "enabled" and x.get("silent_hours") is not None
+              and x["silent_hours"] > 24 * 7]
+    if silent:
+        out.append(make_finding("WINCOLLECT_SILENT", source="wincollect", severity="medium", category="wincollect",
+                                observation=f"{len(silent)} WinCollect log source(s) have not received events for more than 7 days.",
+                                evidence=[f"{x['name']}: last event {x['last_event'] or 'never'}" for x in silent[:15]]))
+    if wc.get("coverage") == "partial":
+        n = wc.get("wincollect_log_sources", 0)
+        out.append(make_finding("WINCOLLECT_VISIBILITY", source="wincollect", severity="info", category="wincollect",
+                                observation=f"{n} WinCollect-related log source(s) were identified, but the collected logs contain no registered WinCollect agents with runtime status; agent health was not assessed.",
+                                evidence=[x["name"] for x in wc.get("log_sources", [])[:15]]))
 
     # ---- applications -----------------------------------------------------------
     fix_reco = {r["name"].lower(): r for r in (a.get("app_reco") or {}).get("items", []) if r.get("category") == "fix_existing"}   # app-specific troubleshooting from the recommendation engine
@@ -410,6 +424,11 @@ def executive_summary(a: dict[str, Any], score: dict[str, Any], cats: dict[str, 
           + (f"The weakest assessed areas are {', '.join(f'{c['label']} ({c['score']})' for c in weakest)}"
              + (f"; the strongest assessed areas are {', '.join(f'{c['label']} ({c['score']})' for c in strongest)}." if strongest else ".") if weakest else
              "No category had sufficient data to be scored."))
+    partial = [c["label"] for c in cats.values() if not scoring.is_assessed(c) and c.get("assessment_status") == scoring.PARTIAL]
+    not_assessed = [x for x in not_assessed if x not in partial]
+    if partial:
+        p2 += (f" {', '.join(partial)} was only partially assessed: related log sources were detected, but agent-level health could not be validated from the "
+               f"collected logs, so it is excluded from the rankings and the overall score.")
     if not_assessed:
         p2 += (f" {', '.join(not_assessed)} could not be assessed because sufficient information was unavailable in the collected logs; "
                f"{'it is' if len(not_assessed) == 1 else 'they are'} excluded from the rankings and the overall score is based on the {len(assessed)} assessed categories.")
@@ -454,7 +473,9 @@ def executive_summary(a: dict[str, Any], score: dict[str, Any], cats: dict[str, 
                        f"log source health {hs if hs is not None else 'n/a'}/100) generating {ls['total_eps']:.0f} EPS in aggregate.")
     wc = a.get("wincollect") or {}
     if wc.get("total"):
-        bullets.append(f"{wc['total']} WinCollect agents ({wc['managed']} managed, {wc['standalone']} standalone, {wc['outdated']} outdated).")
+        bullets.append(f"{wc['total']} WinCollect agents ({wc['connected']} connected, {wc['disconnected']} disconnected, {wc['error']} in error).")
+    elif wc.get("wincollect_log_sources"):
+        bullets.append(f"{wc['wincollect_log_sources']} WinCollect-related log source(s) detected; agent-level health could not be assessed from the collected logs.")
     ap = a.get("applications") or {}
     if ap.get("total"):
         bullets.append(f"{ap['total']} applications ({ap['running']} running, {ap['error'] + ap['degraded'] + ap['stopped']} not healthy).")

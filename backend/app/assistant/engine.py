@@ -250,8 +250,11 @@ def _sizing(q: str, ctx: AssessmentContext) -> dict[str, Any]:
 def _wincollect(q: str, ctx: AssessmentContext) -> dict[str, Any]:
     w = ctx.get("a_wincollect") or {}
     if not w.get("total"):
-        return {"answer": "No WinCollect agent data was found in this bundle.", "references": []}
-    lines = [f"**{w['total']}** agents: {w['managed']} managed, {w['standalone']} standalone, {w['disconnected']} disconnected/silent, {w['outdated']} outdated, {w['error']} in error."]
+        n = w.get("wincollect_log_sources") or 0
+        if n:
+            return {"answer": f"**{n}** WinCollect-related log source(s) were identified, but the bundle has no registered-agent inventory with runtime status, so WinCollect agent health is **Partially Assessed** (score N/A).", "references": []}
+        return {"answer": "WinCollect is **Not Assessed**: no WinCollect log sources or agent information were found in this bundle.", "references": []}
+    lines = [f"**{w['total']}** agents: {w['connected']} connected, {w['disconnected']} disconnected/silent, {w['error']} in error ({w['wincollect_log_sources']} WinCollect log sources)."]
     if w["versions"]:
         lines.append("Versions: " + ", ".join(f"{v['version']} ({v['count']})" for v in w["versions"][:6]))
     lines.append("\nRecommendations: " + " ".join(kb.BY_CODE["WINCOLLECT_COMM"].recommendation[:2]))

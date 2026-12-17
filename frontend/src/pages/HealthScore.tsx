@@ -65,7 +65,7 @@ export default function HealthScore() {
                   <table className="w-full text-sm"><thead><tr className="border-b text-left [&>th]:px-4 [&>th]:py-2.5"><th className="label-caps">Category</th><th className="label-caps">Score</th><th className="label-caps">Status</th><th className="label-caps">Weight</th><th className="label-caps">C / H / M / L</th><th className="label-caps w-40">&nbsp;</th></tr></thead>
                     <tbody>{cats.map((c) => { const ok = c!.data_available && c!.score != null; return (<tr key={c!.key} className="border-b last:border-0 [&>td]:px-4 [&>td]:py-2.5"><td className="font-medium">{c!.label}</td>
                       <td className="font-semibold tabular-nums" style={ok ? { color: scoreColor(c!.score) } : undefined}>{ok ? c!.score : "N/A"} {ok && <span className="text-xs font-normal text-muted-foreground">({c!.grade})</span>}</td>
-                      <td>{ok ? <Badge>Assessed</Badge> : <Badge>Not Assessed</Badge>}</td><td className="tabular-nums text-muted-foreground">{Math.round(c!.weight * 100)}%</td>
+                      <td>{ok ? <Badge>Assessed</Badge> : <Badge>{c!.assessment_status === "PARTIAL" ? "Partially Assessed" : "Not Assessed"}</Badge>}</td><td className="tabular-nums text-muted-foreground">{Math.round(c!.weight * 100)}%</td>
                       <td className="tabular-nums text-xs">{c!.findings.critical} / {c!.findings.high} / {c!.findings.medium} / {c!.findings.low}</td><td>{ok && <Meter value={c!.score!} color={scoreColor(c!.score)} />}</td></tr>); })}</tbody></table>
                 </Section>
               </div>

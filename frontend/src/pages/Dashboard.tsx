@@ -27,7 +27,7 @@ export function CategoryCard({ c, to }: { c: CategoryScore; to: string }) {
         </>
       ) : (
         <>
-          <div className="mt-2 flex items-baseline gap-1.5"><span className="text-3xl font-semibold leading-none text-muted-foreground">N/A</span><span className="text-xs text-muted-foreground">Not Assessed</span></div>
+          <div className="mt-2 flex items-baseline gap-1.5"><span className="text-3xl font-semibold leading-none text-muted-foreground">N/A</span><span className="text-xs text-muted-foreground">{c.assessment_status === "PARTIAL" ? "Partially Assessed" : "Not Assessed"}</span></div>
           <Meter className="mt-3" value={0} />
         </>
       )}

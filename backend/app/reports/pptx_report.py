@@ -8,6 +8,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
+from app.analysis import wincollect_discovery as wc_disc
 from app.analysis.storage_reco import plain
 from app.core.config import get_settings
 from app.reports import app_reco_report
@@ -59,7 +60,7 @@ def build_payload(model: dict[str, Any]) -> dict[str, Any]:
     if ls.get("protocols"):
         pr = ls["protocols"]
         images["protocols"] = _b64(charts.bar([p["name"] for p in pr], [p["count"] for p in pr], "Log sources by protocol", size=(6.2, 3.4)))
-    if wc.get("versions"):
+    if wc.get("versions") and wc.get("total"):
         images["wc_versions"] = _b64(charts.bar([v["version"] for v in wc["versions"]][:10], [v["count"] for v in wc["versions"]][:10], "Agent versions",
                                                 color=charts.TEAL, horizontal=False, size=(6.2, 3.4)))
     co = coalescing_report.of(model)
@@ -110,7 +111,10 @@ def build_payload(model: dict[str, Any]) -> dict[str, Any]:
     logo_b64 = None
     if cfg.get("logo_path") and Path(cfg["logo_path"]).exists():
         logo_b64 = "image/png;base64," + _b64(Path(cfg["logo_path"]).read_bytes())
-    wc_slim = {k: wc.get(k) for k in ("total", "managed", "standalone", "disconnected", "outdated", "error")}
+    wv = wc_disc.report_view(wc)
+    wc_slim = {k: wc.get(k) for k in ("total", "managed", "standalone", "disconnected", "outdated", "error", "connected")}
+    wc_slim.update(coverage=wv["coverage"], coverage_label=wv["coverage_label"], narrative=wv["narrative"], log_sources=wv["log_sources"], agents=wv["agents"],
+                   agent_header=wv["agent_header"], agent_rows=wv["agent_rows"][:10])
     for k in ("old_versions", "communication_problems", "config_issues", "deployment_problems"):
         wc_slim[k] = wc.get(k, [])
     perf_rows = [[p["host"], p["label"], p["severity"], p["finding"][:140]] for p in perf_report.findings(model, 10)]

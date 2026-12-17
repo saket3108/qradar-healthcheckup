@@ -18,6 +18,7 @@ from app.analysis import findings as fnd
 from app.analysis import licensing as lic_an
 from app.analysis import app_reco as app_reco_an
 from app.analysis import logsources as ls_an
+from app.analysis import wincollect_discovery as wc_disc
 from app.parsers import content_ext
 from app.parsers import logsources as ls_parser
 from app.analysis import notifications as notif_an
@@ -293,9 +294,18 @@ def stage_applications(ctx: Ctx) -> str:
 
 def stage_wincollect(ctx: Ctx) -> str:
     t = _tables(ctx)
-    agents = domain.parse_wincollect(_first(t, "wincollect_agent", "wincollect_agents", "wincollect"))
+    legacy = _first(t, "wincollect_agent", "wincollect_agents", "wincollect")
+    ale_rows = t.get("ale_client") or []
+    ale = {"table_present": "ale_client" in t, "source": None, "excluded": {}}
+    if legacy:
+        agents = domain.parse_wincollect(legacy)
+        ale["source"] = "wincollect agent export"
+    else:
+        parsed = domain.parse_ale_clients(ale_rows, t.get("ale_sensor_device_mapping"), t.get("ale_destination"))
+        agents, ale["excluded"], ale["source"] = parsed["agents"], parsed["excluded"], "ale_client" if parsed["agents"] else None
     ctx.save("wincollect_raw", agents)
-    return f"{len(agents)} agents"
+    ctx.save("wincollect_ale", ale)
+    return f"{len(agents)} agents (ale_client rows: {len(ale_rows)}, excluded: {ale['excluded']})"
 
 
 def stage_notifications(ctx: Ctx) -> str:
@@ -467,7 +477,8 @@ def stage_findings(ctx: Ctx) -> str:
     retention = compute_retention(idx, t, host_perf, role_of_key)
     # reference time = newest last-seen in the table (the bundle date stamp is end-of-day); the fullest /store and the configured retention feed the coalescing assessment
     ls_res = ls_an.analyse_log_sources(logsrc, store_pct=fullest["use_pct"] if fullest else None, store=fullest, retention=retention)
-    wc_res = ls_an.analyse_wincollect(ctx.load("wincollect_raw") or [], logsrc)
+    assessed_by_id = {r["id"]: r for r in ls_res.get("sources", [])}
+    wc_res = wc_disc.build(ctx.load("wincollect_raw") or [], [{**x, **{k: v for k, v in assessed_by_id.get(x["id"], {}).items() if k in ("health", "issue", "severity", "age_hours")}} for x in logsrc], ctx.load("wincollect_ale") or {})
     app_res = ls_an.analyse_applications(ctx.load("applications_raw") or [], host_roles={n["hostname"]: n["role"] for n in topo["nodes"] if n.get("hostname")})
 
     perf_assess: list[dict] = []
@@ -576,10 +587,11 @@ def stage_recommendations(ctx: Ctx) -> str:
         "applications": bool((analysis["applications"] or {}).get("total")),
         "performance": bool(ctx.load("host_perf")),
         "licensing": bool(lic_a.get("has_data") and lic_a.get("licensed_validated")),
-        "wincollect": bool((analysis["wincollect"] or {}).get("total")),
+        "wincollect": (analysis["wincollect"] or {}).get("coverage") == "assessed",
         "infrastructure": bool((analysis["sizing"] or {}).get("available")),
     }
-    cats = scoring.score_categories(fs, available)
+    partial = {"wincollect"} if (analysis["wincollect"] or {}).get("coverage") == "partial" else set()
+    cats = scoring.score_categories(fs, available, partial)
     ov = scoring.overall(cats)
     ctx.save("scores", {"categories": cats, "overall": ov, "available": available})
     ctx.save("top_recommendations", fnd.top_recommendations(fs, 10))

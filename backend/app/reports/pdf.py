@@ -15,6 +15,7 @@ from reportlab.platypus import (BaseDocTemplate, CondPageBreak, Frame, Image, Ke
 from reportlab.platypus.tableofcontents import TableOfContents
 
 from app.analysis import scoring
+from app.analysis import wincollect_discovery as wc_disc
 from app.analysis.storage_reco import plain
 from app.reports import app_reco_report as arr
 from app.reports import legal as legal_tpl
@@ -243,9 +244,8 @@ def build_pdf(model: dict[str, Any], report_type: str = "detailed") -> bytes:
             rows.append([c["label"], scoring.score_text(c), scoring.status_label(c), f["critical"], f["high"], f["medium"], f["low"]])
         story += [Spacer(1, 6), tbl(rows, [44 * mm, 18 * mm, 36 * mm, 18 * mm, 18 * mm, 18 * mm, 18 * mm], st)]
         cov = ov.get("coverage") or {}
-        if cov.get("not_assessed"):
-            story.append(Paragraph(esc(f"Assessment coverage: {cov['assessed']} of {cov['total']} categories assessed. Not assessed (insufficient data in the collected logs, excluded from the overall score): "
-                                       f"{', '.join(cov['not_assessed'])}."), st["Small"]))
+        if scoring.coverage_text(cov):
+            story.append(Paragraph(esc(scoring.coverage_text(cov)), st["Small"]))
         section_comment("health_score")
         story.append(CondPageBreak(110 * mm))
 
@@ -433,21 +433,25 @@ def build_pdf(model: dict[str, Any], report_type: str = "detailed") -> bytes:
 
     if "wincollect" in secs:
         w = model["wincollect"]
+        wv = wc_disc.report_view(w)
         wc_ok = bool(w.get("total"))
-        story.append(Paragraph("WinCollect Analysis", st["H1"] if wc_ok else st["H2"]))
+        story.append(Paragraph("WinCollect Technical Assessment", st["H1"] if wc_ok else st["H2"]))
+        story.append(tbl([["Item", "Value"]] + wv["summary_rows"], [55 * mm, 115 * mm], st))
+        story.append(Paragraph(esc(wv["narrative"]), st["B"]))
+        if wv["log_source_rows"]:
+            story += [Paragraph("WinCollect-related log sources", st["H2"]), tbl([wv["log_source_header"]] + wv["log_source_rows"][:25], [46 * mm, 38 * mm, 28 * mm, 22 * mm, 36 * mm], st)]
+        if wv["agent_rows"]:
+            story += [Paragraph("Agent inventory", st["H2"]), tbl([wv["agent_header"]] + wv["agent_rows"], [38 * mm, 22 * mm, 26 * mm, 28 * mm, 34 * mm, 22 * mm], st)]
         if w.get("total"):
-            story.append(tbl([["Total", "Managed", "Standalone", "Unmanaged", "Disconnected", "Outdated"], [w["total"], w["managed"], w["standalone"], w["unmanaged"], w["disconnected"], w["outdated"]]], [28 * mm] * 6, st))
             v = w.get("versions", [])
             story += [Spacer(1, 6), img(charts.bar([x["version"] for x in v][:12], [x["count"] for x in v][:12], "Agent version distribution", color=charts.TEAL, horizontal=False), 120)]
-            for title, key in (("Old versions", "old_versions"), ("Communication problems", "communication_problems"), ("Configuration issues", "config_issues"), ("Deployment problems", "deployment_problems")):
+            for title, key in (("Communication problems", "communication_problems"), ("Configuration issues", "config_issues"), ("Deployment problems", "deployment_problems")):
                 if w.get(key):
-                    story += [Paragraph(title, st["H2"]), tbl([["Agent", "Version", "Status", "Detail"]] + [[x["name"], x.get("version") or "-", x["status"], x.get("reason") or ""] for x in w[key][:15]], [45 * mm, 24 * mm, 28 * mm, 73 * mm], st)]
-        else:
-            story.append(tbl([["Status", "Score", "Reason"], ["Not Assessed", scoring.NA, scoring.WINCOLLECT_NA_REASON]], [32 * mm, 18 * mm, 120 * mm], st))
+                    story += [Paragraph(title, st["H2"]), tbl([["Agent", "Version", "Status", "Detail"]] + [[x["name"], x.get("version") or "Not Available", x["status"], x.get("reason") or ""] for x in w[key][:15]], [45 * mm, 24 * mm, 28 * mm, 73 * mm], st)]
         for f in [f for f in model["findings"] if f["category"] == "wincollect"][:5]:
             story += _finding_block(f, st)
         section_comment("wincollect")
-        story.append(CondPageBreak(110 * mm) if wc_ok else Spacer(1, 8))        # a not-assessed WinCollect note stays inline instead of taking its own page
+        story.append(CondPageBreak(110 * mm) if wc_ok else Spacer(1, 8))        # a not-assessed / partial WinCollect section stays compact instead of taking its own page
 
     if "applications" in secs:
         ap = model["applications"]

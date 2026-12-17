@@ -14,6 +14,7 @@ from docx.oxml.ns import qn
 from docx.shared import Cm, Pt, RGBColor
 
 from app.analysis import scoring
+from app.analysis import wincollect_discovery as wc_disc
 from app.analysis.storage_reco import plain
 from app.reports import app_reco_report as arr
 from app.reports import legal as legal_tpl
@@ -296,8 +297,8 @@ def build_docx(model: dict[str, Any]) -> bytes:
         rows = [["Category", "Score", "Assessment status", "Critical", "High", "Medium", "Low"]] + [[c["label"], scoring.score_text(c), scoring.status_label(c), c["findings"]["critical"], c["findings"]["high"], c["findings"]["medium"], c["findings"]["low"]] for c in cats.values()]
         _table(doc, rows)
         cov = ov.get("coverage") or {}
-        if cov.get("not_assessed"):
-            _p(doc, f"Assessment coverage: {cov['assessed']} of {cov['total']} categories assessed. Not assessed (insufficient data in the collected logs, excluded from the overall score): {', '.join(cov['not_assessed'])}.", size=8, color=GREY)
+        if scoring.coverage_text(cov):
+            _p(doc, scoring.coverage_text(cov), size=8, color=GREY)
         _img(doc, charts.severity_donut(ov.get("severity_totals", {})), 7)
         sc("health_score")
         pb()
@@ -462,17 +463,23 @@ def build_docx(model: dict[str, Any]) -> bytes:
         pb()
     if "wincollect" in secs:
         w = model["wincollect"]
-        doc.add_heading("WinCollect Analysis", 1 if w.get("total") else 2)
+        wv = wc_disc.report_view(w)
+        doc.add_heading("WinCollect Assessment", 1 if w.get("total") else 2)
+        _p(doc, wv["narrative"])
+        _table(doc, [["Item", "Value"]] + wv["summary_rows"])
+        if wv["log_source_rows"]:
+            doc.add_heading("WinCollect-related log sources", 2)
+            _table(doc, [wv["log_source_header"]] + wv["log_source_rows"][:25])
+        if wv["agent_rows"]:
+            doc.add_heading("Agent inventory", 2)
+            _table(doc, [wv["agent_header"]] + wv["agent_rows"])
         if w.get("total"):
-            _table(doc, [["Total", "Managed", "Standalone", "Unmanaged", "Disconnected", "Outdated"], [w["total"], w["managed"], w["standalone"], w["unmanaged"], w["disconnected"], w["outdated"]]])
             v = w.get("versions", [])
             _img(doc, charts.bar([x["version"] for x in v][:12], [x["count"] for x in v][:12], "Agent version distribution", color=charts.TEAL, horizontal=False), 13)
-            for title, key in (("Old versions", "old_versions"), ("Communication problems", "communication_problems"), ("Configuration issues", "config_issues")):
+            for title, key in (("Communication problems", "communication_problems"), ("Configuration issues", "config_issues")):
                 if w.get(key):
                     doc.add_heading(title, 2)
-                    _table(doc, [["Agent", "Version", "Status", "Detail"]] + [[x["name"], x.get("version") or "-", x["status"], x.get("reason") or ""] for x in w[key][:20]])
-        else:
-            _table(doc, [["Status", "Score", "Reason"], ["Not Assessed", scoring.NA, scoring.WINCOLLECT_NA_REASON]])
+                    _table(doc, [["Agent", "Version", "Status", "Detail"]] + [[x["name"], x.get("version") or "Not Available", x["status"], x.get("reason") or ""] for x in w[key][:20]])
         for f in [f for f in model["findings"] if f["category"] == "wincollect"][:5]:
             doc.add_heading(f["title"], 3)
             _p(doc, f["observation"])

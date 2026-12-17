@@ -210,8 +210,15 @@ if (sec("logsources")) {
   kpi(s, 6.7, 1.2, 2.0, "Critical", l.critical || 0, "DA1E28"); kpi(s, 8.8, 1.2, 2.0, "Not reporting", l.silent_count || 0, "FF832B");
   kpi(s, 10.9, 1.2, 2.0, "Health score", l.health_score == null ? "n/a" : l.health_score);
   if (img("protocols")) s.addImage({ data: img("protocols"), x: 0.4, y: 2.5, w: 4.8, h: 3.6, sizing: { type: "contain", w: 4.8, h: 3.6 } });
-  table(s, ["Top problematic source", "Protocol", "Issue", "Last event", "Recommendation"], (l.critical_rows || []).slice(0, 8),
+  const wcNote = sec("wincollect") && model.wincollect && model.wincollect.coverage !== "assessed";
+  table(s, ["Top problematic source", "Protocol", "Issue", "Last event", "Recommendation"], (l.critical_rows || []).slice(0, wcNote ? 5 : 8),
     { x: 5.4, y: 2.55, w: 7.5, fontSize: 8, colW: [1.7, 1.0, 1.9, 0.9, 2.0] });
+  if (wcNote) {   // limited WinCollect data: a compact note here, never an extra slide
+    const w = model.wincollect;
+    s.addShape(pptx.ShapeType.rect, { x: 5.4, y: 5.55, w: 7.5, h: 0.72, fill: { color: LIGHT }, line: { color: "DDE1E6", width: 0.5 } });
+    s.addText([{ text: "WinCollect: " + w.coverage_label + " (score N/A). ", options: { bold: true } }, { text: w.narrative }],
+      { x: 5.5, y: 5.55, w: 7.3, h: 0.72, fontSize: 8, color: NAVY, valign: "middle", fit: "shrink" });
+  }
   commentBox(s, cm("logsources"));
 }
 
@@ -244,15 +251,15 @@ if (sec("coalescing") && model.coalescing && model.coalescing.has_data) {
 }
 
 /* 7 WinCollect */
-if (sec("wincollect")) {
+if (sec("wincollect") && model.wincollect.coverage === "assessed") {
   const s = slide("WinCollect");
   const w = model.wincollect;
   if (w.total) {
     kpi(s, 0.4, 1.2, 2.0, "Agents", w.total); kpi(s, 2.5, 1.2, 2.0, "Managed", w.managed, "24A148"); kpi(s, 4.6, 1.2, 2.0, "Standalone", w.standalone);
-    kpi(s, 6.7, 1.2, 2.0, "Disconnected", w.disconnected, "DA1E28"); kpi(s, 8.8, 1.2, 2.0, "Outdated", w.outdated, "FF832B"); kpi(s, 10.9, 1.2, 2.0, "Errors", w.error, "DA1E28");
+    kpi(s, 6.7, 1.2, 2.0, "Disconnected", w.disconnected, "DA1E28"); kpi(s, 8.8, 1.2, 2.0, "Connected", w.connected || 0, "24A148"); kpi(s, 10.9, 1.2, 2.0, "Errors", w.error, "DA1E28");
     if (img("wc_versions")) s.addImage({ data: img("wc_versions"), x: 0.4, y: 2.5, w: 6.2, h: 3.6, sizing: { type: "contain", w: 6.2, h: 3.6 } });
-    table(s, ["Issue", "Agents"], [["Old versions", w.old_versions.length], ["Communication problems", w.communication_problems.length], ["Configuration issues", w.config_issues.length], ["Deployment problems", w.deployment_problems.length]], { x: 6.8, y: 2.6, w: 6.1, fontSize: 11, colW: [4.6, 1.5] });
-  } else table(s, ["Status", "Score", "Reason"], [["Not Assessed", "N/A", "WinCollect agent information was not available in the uploaded get_logs."]], { x: 0.5, y: 1.4, w: 12, fontSize: 13, colW: [2.2, 1.2, 8.6] });
+    table(s, ["Agent", "Version", "Mode", "Status", "Last heartbeat", "Log sources"], w.agent_rows || [], { x: 6.8, y: 2.6, w: 6.1, fontSize: 8, colW: [1.5, 0.8, 1.0, 1.0, 1.1, 0.7] });
+  }
   commentBox(s, cm("wincollect"));
 }
 
