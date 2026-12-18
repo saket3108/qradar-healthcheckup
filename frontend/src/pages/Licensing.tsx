@@ -8,7 +8,7 @@ import { useAssessmentCtx } from "@/pages/AssessmentLayout";
 import { EpsSummary } from "@/pages/EpsHistory";
 import { useComments, useLicensing, useSaveComment } from "@/lib/queries";
 import { fmtDate, fmtNum, fmtUsagePct, NOT_IN_BUNDLE, sevColor, USAGE_NA } from "@/lib/utils";
-import type { LicDiscovery, LicMetric, LicenseRecord, Licensing as LicensingData } from "@/types";
+import type { LicCalculation, LicDiscovery, LicMetric, LicReconciliation, LicenseRecord, Licensing as LicensingData } from "@/types";
 
 const riskTone = (r: string) => (r === "critical" ? "critical" : r === "high" ? "high" : r === "medium" ? "medium" : r === "low" ? "ok" : "neutral");
 
@@ -30,7 +30,7 @@ function MetricBlock({ m }: { m: LicMetric }) {
       <div className="grid gap-4 lg:grid-cols-[260px_1fr]">
         <div className="card-surface flex flex-col items-center p-4"><LicenseGauge m={m} size={220} /><div className="mt-3">{meterOk(m) ? <Badge tone={riskTone(m.risk)} dot>{m.risk} risk</Badge> : <Badge tone="neutral">{USAGE_NA}</Badge>}</div>{m.usage?.basis && meterOk(m) && <div className="mt-2 max-w-[240px] text-center text-[11px] text-muted-foreground" title={m.usage.source ?? ""}>{m.usage.basis}{m.usage.scope ? ` · ${m.usage.scope}` : ""}</div>}</div>
         <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
-          <Kpi label={`Licensed ${m.name}`} value={fmtNum(m.licensed)} sub={m.unit} /><Kpi label={`Current ${m.name}`} value={fmtRate(m.current)} sub={m.average != null ? `avg ${fmtRate(m.average)}` : undefined} /><Kpi label={`Peak ${m.name}`} value={fmtRate(m.peak)} sub={m.peak_pct != null && meterOk(m) ? `${fmtUsagePct(m.peak_pct)} of licence` : undefined} tone={m.peak_pct != null && m.peak_pct > 100 ? "critical" : undefined} />
+          <Kpi label={`Licensed ${m.name}`} value={fmtNum(m.licensed)} sub={m.allocated != null ? `${m.unit} · ${fmtNum(m.allocated)} allocated, ${fmtNum(m.unallocated)} unallocated` : m.unit} /><Kpi label={`Current ${m.name}`} value={fmtRate(m.current)} sub={m.average != null ? `avg ${fmtRate(m.average)}` : undefined} /><Kpi label={`Peak ${m.name}`} value={fmtRate(m.peak)} sub={m.peak_pct != null && meterOk(m) ? `${fmtUsagePct(m.peak_pct)} of licence` : undefined} tone={m.peak_pct != null && m.peak_pct > 100 ? "critical" : undefined} />
           <Kpi label="Consumption" value={usagePct(m)} tone={!meterOk(m) ? undefined : m.consumption_pct != null && m.consumption_pct >= 100 ? "critical" : m.consumption_pct != null && m.consumption_pct >= 80 ? "high" : "ok"} />
           <Kpi label="Growth trend" value={m.trend ? `${m.trend.growth_pct_per_month > 0 ? "+" : ""}${m.trend.growth_pct_per_month.toFixed(1)}%/mo` : "—"} sub={m.trend?.direction} icon={<TrendingUp />} />
           <Kpi label="Days to limit" value={m.days_to_limit == null ? "n/a" : m.days_to_limit <= 0 ? "Reached" : fmtNum(m.days_to_limit)} tone={m.days_to_limit != null && m.days_to_limit < 90 ? "critical" : undefined} />
@@ -70,6 +70,47 @@ function UsageTable({ l }: { l: LicensingData }) {
   );
 }
 
+const recTone = (s: LicReconciliation["status"]) => (s === "consistent" ? "ok" : s === "conflict" ? "critical" : "medium");
+const recLabel: Record<string, string> = { consistent: "Consistent with pool", unconfirmed: "Verify in License Pool Management", conflict: "Conflicts with pool", not_validated: "Not validated" };
+
+function ValidationBanner({ l }: { l: LicensingData }) {
+  const issues = [l.calculation?.eps, l.calculation?.fpm].filter((r): r is LicReconciliation => !!r && r.status !== "consistent" && !!r.note);
+  if (!issues.length) return null;
+  return (
+    <div role="status" data-testid="lic-validation" className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-4 text-sm">
+      <div className="mb-1 font-semibold">Licensed capacity needs confirmation</div>
+      <ul className="list-disc space-y-1 pl-5 text-muted-foreground">{issues.map((r, i) => <li key={i}>{r.note}</li>)}</ul>
+    </div>
+  );
+}
+
+function CalcDetails({ c }: { c: LicCalculation }) {
+  const rows: [string, string][] = [
+    ["Licensed EPS", `${fmtNum(c.eps.licensed)} EPS`], ["Allocated from pool (EPS)", fmtNum(c.eps.allocated)], ["Unallocated EPS", fmtNum(c.eps.unallocated)],
+    ["Licensed FPM", `${fmtNum(c.fpm.licensed)} FPM`], ["Allocated from pool (FPM)", fmtNum(c.fpm.allocated)], ["Unallocated FPM", fmtNum(c.fpm.unallocated)],
+    ["Licence records counted", `${c.records_counted} of ${c.records_read} current records (${c.console_licences} Console, ${c.non_console_licences} managed host)`],
+    ["Managed hosts with several licences", fmtNum(c.managed_hosts_with_multiple_licences)],
+    ["Counted on removed serverhosts", `${c.on_removed_serverhost.records} records (${fmtNum(c.on_removed_serverhost.eps)} EPS, ${fmtNum(c.on_removed_serverhost.fpm)} FPM)`],
+    ["Temporary-key default values", c.template_value_records.records ? `${c.template_value_records.records} records (${fmtNum(c.template_value_records.eps)} EPS, ${fmtNum(c.template_value_records.fpm)} FPM)` : "None"],
+  ];
+  return (
+    <details className="card-surface group p-4" data-testid="lic-calc">
+      <summary className="cursor-pointer text-sm font-semibold">License calculation details <span className="ml-2 font-normal text-muted-foreground">EPS: {recLabel[c.eps.status]} · FPM: {recLabel[c.fpm.status]}</span></summary>
+      <div className="mt-4 space-y-4">
+        <table className="w-full text-sm" aria-label="License calculation"><tbody>{rows.map(([k, v]) => <tr key={k} className="border-b last:border-0 [&>td]:py-2"><td className="w-1/3 text-muted-foreground">{k}</td><td className="tabular-nums">{v}</td></tr>)}</tbody></table>
+        <p className="text-xs text-muted-foreground">{c.rule}</p>
+        {c.removed_serverhost_note && <p className="text-xs text-muted-foreground">{c.removed_serverhost_note}</p>}
+        <div className="flex flex-wrap gap-2 text-xs">{[c.eps, c.fpm].map((r, i) => <Badge key={i} tone={recTone(r.status)} dot>{i === 0 ? "EPS" : "FPM"}: {recLabel[r.status]}</Badge>)}</div>
+        <div><div className="label-caps mb-1">Records not counted ({c.records_excluded})</div>
+          <p className="text-xs text-muted-foreground">{c.excluded_summary.expired_or_undeployed_or_removed} expired, undeployed or on a removed host · {c.excluded_summary.add_on_licences_without_eps_fpm} add-on licences without EPS/FPM · {c.excluded_summary.history_rows_not_counted} licence-history rows</p>
+          {c.excluded.length > 0 && <div className="mt-2 max-h-48 overflow-auto"><table className="w-full text-xs"><thead><tr className="border-b text-left [&>th]:py-1"><th>Licence</th><th>Host</th><th>Reason</th><th className="text-right">EPS</th><th className="text-right">FPM</th></tr></thead>
+            <tbody>{c.excluded.map((x) => <tr key={x.id} className="border-b last:border-0 [&>td]:py-1"><td>{x.identity ?? x.id}</td><td>{x.host ?? "—"}</td><td>{x.reason}</td><td className="text-right tabular-nums">{fmtNum(x.eps)}</td><td className="text-right tabular-nums">{fmtNum(x.fpm)}</td></tr>)}</tbody></table></div>}
+        </div>
+      </div>
+    </details>
+  );
+}
+
 function RecordsTable({ rows }: { rows: LicenseRecord[] }) {
   return (
     <div className="overflow-x-auto"><table className="w-full text-sm" aria-label="Licence records">
@@ -77,7 +118,7 @@ function RecordsTable({ rows }: { rows: LicenseRecord[] }) {
       <tbody>{rows.map((r) => (
         <tr key={r.id} className="border-b last:border-0 [&>td]:py-2 [&>td]:pr-3">
           <td className="font-mono text-xs">{r.identity ?? r.id}</td><td>{r.hostname ?? "—"}</td><td>{r.kind}</td>
-          <td className="text-right tabular-nums">{fmtNum((r.console_event_limit ?? 0) + (r.non_console_event_limit ?? 0) || null)}</td>
+          <td className="text-right tabular-nums" title={r.event_limit_basis}>{fmtNum((r.event_limit ?? r.console_event_limit) || null)}</td>
           <td className="text-right tabular-nums">{fmtNum(r.flow_limit)}</td>
           <td><Badge tone={statusTone(r.status)} dot>{r.status}</Badge></td>
           <td>{r.perpetual ? "Perpetual" : r.expiration ? fmtDate(r.expiration, false) : "—"}</td>
@@ -133,7 +174,9 @@ export default function Licensing() {
               <Kpi label="License type" value={l.license_type ?? "—"} />
             </div>
             {!l.has_data ? <div className="rounded-lg border border-dashed py-10 text-center text-sm text-muted-foreground">No licensing data found in the bundle. All extraction sources listed in the discovery report below were searched.</div> : <>
+              <ValidationBanner l={l} />
               <Section title="Licensed capacity and usage" description={l.capacity_basis ?? undefined}><UsageTable l={l} /></Section>
+              {l.calculation && <CalcDetails c={l.calculation} />}
               {eh?.available && eh.views.length > 0
                 ? <section aria-label="EPS history"><h2 className="mb-3 text-sm font-semibold">EPS history and licence threshold</h2><EpsSummary h={eh} /></section>
                 : eh?.unavailable && <div className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground" data-testid="eps-history-unavailable">Overall Average EPS: Not Available. {eh.unavailable}</div>}

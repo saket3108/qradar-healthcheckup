@@ -780,6 +780,9 @@ def build_pdf(model: dict[str, Any], report_type: str = "detailed") -> bytes:
             story.append(tbl([["Attribute", "Value"]] + deploy_lic.lic_summary_rows(lic), [45 * mm, 125 * mm], st))
             story.append(Spacer(1, 6))
             story.append(tbl([["Metric", "Licensed", "Current", "Peak", "Usage", "Risk"]] + deploy_lic.lic_usage_rows(lic), [26 * mm, 28 * mm, 28 * mm, 28 * mm, 30 * mm, 30 * mm], st))
+            if deploy_lic.lic_calc_rows(lic):
+                story += [Paragraph("License calculation details", st["H2"]), tbl([["Item", "Value"]] + deploy_lic.lic_calc_rows(lic), [45 * mm, 125 * mm], st)]
+                story += [Paragraph(esc(n), st["B"]) for n in deploy_lic.lic_validation_notes(lic)]
             if deploy_lic.lic_record_rows(lic):
                 story += [Paragraph("Licence records", st["H2"]), tbl([["Licence", "Host", "Kind", "Events", "Flows", "Status", "Expiration"]] + deploy_lic.lic_record_rows(lic), [30 * mm, 28 * mm, 24 * mm, 20 * mm, 22 * mm, 22 * mm, 24 * mm], st)]
             for m in (lic.get("eps"), lic.get("fpm")):

@@ -133,7 +133,13 @@ def _usage_sentence(m: dict[str, Any]) -> str:
     if u.get("status") != "validated":
         return (u.get("text") or "Usage Data Not Available") + (f" ({u['reason']})" if u.get("reason") else "") + "."
     peak = f", peak **{m['peak']:.2f}**" if m.get("peak") is not None else ", peak Not Available In Bundle"
-    return f"Current **{m['current']:.2f}** ({m['consumption_pct']:.2f}% of the licence){peak}. Risk: **{m['risk']}**."
+    out = f"Current **{m['current']:.2f}** ({m['consumption_pct']:.2f}% of the licence){peak}. Risk: **{m['risk']}**."
+    rc = m.get("reconciliation") or {}
+    if rc.get("status") == "unconfirmed" and rc.get("note"):
+        out += " Note: " + rc["note"]
+    if m.get("risk") == "low":
+        out += " No additional entitlement is indicated by the available measurements."
+    return out
 
 
 def _eps(q: str, ctx: AssessmentContext) -> dict[str, Any]:

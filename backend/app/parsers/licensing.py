@@ -81,6 +81,9 @@ def host_maps(serverhosts: list[Row], managed: list[dict[str, Any]]) -> dict[str
         m = mh.get(mid, {})
         status = str(m.get("status") or "")
         out[sid] = {"managed_host_id": mid or None, "hostname": m.get("hostname") or pick(s, "hostname"),
+                    "is_console": m.get("isconsole") if m else None,
+                    # QRadar renames a removed serverhost's ip to 'Deleted-<date>'; its licence rows are then stale records
+                    "serverhost_removed": str(pick(s, "ip", default="") or "").startswith("Deleted"),
                     "ip": m.get("ip") or pick(s, "ip"), "status": status or None,
                     "active": bool(m) and not _INACTIVE_HOST.search(status) if m else None,
                     "cpus": to_int(pick(s, "cpus")), "total_memory_kb": to_int(pick(s, "total_memory"))}
@@ -108,7 +111,16 @@ def record_from_row(row: Row, source: str, hosts: dict[str, dict[str, Any]], as_
         status = "Pending"
     else:
         status = "Unknown"
+    # consoleEventLimit is the EPS of a licence held by the Console, nonConsoleEventLimit that of a licence held by a managed host
+    # (IBM: the temporary key allows 5,000 EPS on the Console and 10,000 EPS on each managed host).  Unknown role -> the console limit.
+    is_console = h.get("is_console")
+    console_lim, non_console_lim = to_int(blob.get("consoleEventLimit")), to_int(blob.get("nonConsoleEventLimit"))
+    if is_console is False and non_console_lim is not None:
+        event_limit, basis = non_console_lim, "non-console host: nonConsoleEventLimit"
+    else:
+        event_limit, basis = console_lim, ("console host: consoleEventLimit" if is_console else "host role not found: consoleEventLimit")
     rec = {
+        "event_limit": event_limit, "event_limit_basis": basis, "is_console": is_console, "serverhost_removed": bool(h.get("serverhost_removed")),
         "id": str(pick(row, "license_id", "id", default="")), "source": source, "serverhost_id": hid or None,
         "managed_host_id": h.get("managed_host_id"), "hostname": h.get("hostname"), "host_status": h.get("status"),
         "identity": pick(row, "license_identity") or blob.get("identity"), "category": blob.get("category") or pick(row, "category"),

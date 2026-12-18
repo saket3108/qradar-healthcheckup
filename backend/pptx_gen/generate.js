@@ -484,8 +484,9 @@ if (sec("licensing")) {
     else s.addText("FPM: " + L.fpm_meter, { x: 0.4, y: 3.45, w: 2.9, h: 1.2, fontSize: 12, bold: true, color: GREY, valign: "top", fit: "shrink" });
     table(s, ["Metric", "Licensed", "Current", "Peak", "Usage", "Risk"], L.rows, { x: 3.5, y: 1.2, w: 9.4, fontSize: 11 });
     table(s, ["Attribute", "Value"], L.summary, { x: 3.5, y: 2.5, w: 9.4, fontSize: 10, colW: [2.2, 7.2] });
-    if (L.records.length) table(s, ["Licence", "Host", "Kind", "Events", "Flows", "Status", "Expiration"], L.records.slice(0, 5), { x: 3.5, y: 4.3, w: 9.4, fontSize: 8 });
-    if (L.discovery) s.addText(L.discovery, { x: 3.5, y: 6.0, w: 9.4, h: 0.5, fontSize: 8, color: GREY, fit: "shrink" });
+    if (L.calc && L.calc.length) table(s, ["License calculation", "Value"], L.calc.slice(0, 6), { x: 3.5, y: 3.9, w: 9.4, fontSize: 8, colW: [2.2, 7.2] });
+    if (L.notes && L.notes.length) s.addText(L.notes.join(" "), { x: 3.5, y: 5.75, w: 9.4, h: 0.6, fontSize: 8, color: GREY, fit: "shrink" });
+    if (L.discovery) s.addText(L.discovery, { x: 3.5, y: 6.4, w: 9.4, h: 0.3, fontSize: 7, color: GREY, fit: "shrink" });
   } else s.addText("No licence information was present in the collected bundle. " + (L.discovery || ""), { x: 0.5, y: 1.4, w: 12, h: 0.6, fontSize: 16, color: GREY });
   commentBox(s, cm("licensing"));
 }

@@ -350,10 +350,37 @@ def lic_usage_rows(lic: dict[str, Any]) -> list[list[str]]:
 def lic_record_rows(lic: dict[str, Any]) -> list[list[str]]:
     rows = []
     for r in lic.get("licenses") or []:
-        events = (r.get("console_event_limit") or 0) + (r.get("non_console_event_limit") or 0)
+        events = r.get("event_limit") if r.get("event_limit") is not None else (r.get("console_event_limit") or 0)
         rows.append([str(r.get("identity") or r.get("id")), r.get("hostname") or "-", r.get("kind") or "-", _n(events) if events else "n/a",
                      _n(r.get("flow_limit")), r.get("status") or "-", "Perpetual" if r.get("perpetual") else str(r.get("expiration") or "-")[:10]])
     return rows
+
+
+def lic_calc_rows(lic: dict[str, Any]) -> list[list[str]]:
+    """License Calculation Details: how the licensed EPS / FPM was derived, what was excluded, and how it compares with the pool."""
+    c = lic.get("calculation") or {}
+    if not c:
+        return []
+    ex, fx = (c.get("eps") or {}), (c.get("fpm") or {})
+    ok = lambda v: _n(v) if v is not None else NOT_IN_BUNDLE
+    state = {"consistent": "Consistent with pool allocation", "unconfirmed": "Not confirmed - verify in License Pool Management", "conflict": "Conflict with pool allocation"}
+    t = c.get("template_value_records") or {}
+    rows = [["Licensed EPS / FPM", f"{ok(ex.get('licensed'))} EPS / {ok(fx.get('licensed'))} FPM"],
+            ["Allocated from pool", f"{ok(ex.get('allocated'))} EPS / {ok(fx.get('allocated'))} FPM"],
+            ["Unallocated", f"{ok(ex.get('unallocated'))} EPS / {ok(fx.get('unallocated'))} FPM"],
+            ["Licence records counted", f"{c.get('records_counted', 0)} of {c.get('records_read', 0)} current records"],
+            ["Records excluded", f"{(c.get('excluded_summary') or {}).get('expired_or_undeployed_or_removed', 0)} expired, undeployed or on a removed host; "
+                                 f"{(c.get('excluded_summary') or {}).get('add_on_licences_without_eps_fpm', 0)} add-on licences without EPS/FPM; "
+                                 f"{(c.get('excluded_summary') or {}).get('history_rows_not_counted', 0)} history rows"],
+            ["Validation", f"EPS: {state.get(ex.get('status'), 'Not validated')}; FPM: {state.get(fx.get('status'), 'Not validated')}"]]
+    if t.get("records"):
+        rows.append(["Temporary-key default values", f"{t['records']} counted records carry QRadar's temporary-key defaults ({_n(t.get('eps'))} EPS, {_n(t.get('fpm'))} FPM)"])
+    return rows
+
+
+def lic_validation_notes(lic: dict[str, Any]) -> list[str]:
+    c = lic.get("calculation") or {}
+    return [x["note"] for x in (c.get("eps"), c.get("fpm")) if x and x.get("note") and x.get("status") != "consistent"]
 
 
 def lic_discovery_text(lic: dict[str, Any]) -> str:

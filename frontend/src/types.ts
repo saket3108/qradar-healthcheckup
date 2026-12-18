@@ -193,12 +193,23 @@ export interface LicMetric {
   name: string; unit: string; licensed: number | null; current: number | null; average: number | null; peak: number | null; consumption_pct: number | null; peak_pct: number | null
   trend: { slope_per_day: number; growth_pct_per_month: number; direction: string } | null; forecast: { months: number; value: number; pct: number | null }[]
   risk: string; series: { ts: string; value: number; peak?: number }[]; days_to_limit: number | null
-  usage?: { status: "validated" | "not_available" | "invalid" | "exceeds_licence"; reason: string | null; meter: boolean; source: string | null; basis: string | null; scope: string | null
+  allocated?: number | null; unallocated?: number | null; conservative_pct?: number | null; conservative_peak_pct?: number | null; reconciliation?: LicReconciliation
+  usage?: { status: "validated" | "not_available" | "invalid" | "exceeds_licence" | "unvalidated"; reason: string | null; meter: boolean; source: string | null; basis: string | null; scope: string | null
     text: string | null; peak_text: string | null; current_text: string | null }
+}
+export interface LicReconciliation { licensed: number | null; allocated: number | null; unallocated: number | null; lower_bound: number | null; status: "consistent" | "unconfirmed" | "conflict" | "not_validated"; note: string | null }
+export interface LicCalculation {
+  records_read: number; records_counted: number; records_excluded: number; rule: string; removed_serverhost_note?: string | null
+  excluded: { id: string; identity: string | null; host: string | null; reason: string; eps: number; fpm: number }[]
+  excluded_summary: { expired_or_undeployed_or_removed: number; add_on_licences_without_eps_fpm: number; history_rows_not_counted: number }
+  console_licences: number; non_console_licences: number; role_unknown_licences: number; managed_hosts_with_multiple_licences: number; temporary_counted: number
+  on_removed_serverhost: { records: number; eps: number; fpm: number }
+  template_value_records: { records: number; eps: number; fpm: number; lower_bound_eps: number | null; lower_bound_fpm: number | null }
+  eps: LicReconciliation; fpm: LicReconciliation
 }
 export interface LicenseRecord {
   id: string; source: string; hostname: string | null; host_status: string | null; identity: string | null; category: string | null; kind: string
-  console_event_limit: number | null; non_console_event_limit: number | null; flow_limit: number | null; expiration: string | null; perpetual: boolean
+  console_event_limit: number | null; non_console_event_limit: number | null; event_limit?: number | null; event_limit_basis?: string; is_console?: boolean | null; flow_limit: number | null; expiration: string | null; perpetual: boolean
   status: "Deployed" | "Pending" | "Expired" | "Disabled" | "Unknown" | string; current: boolean; notes: string[]; file?: string; corroborated?: boolean
 }
 export interface LicDiscovery {
@@ -214,8 +225,8 @@ export interface AppFramework {
   hosts?: { id: string; hostname: string; licensed: boolean; licence: string | null; status: string; cpu_cores: number | null; memory_mb: number | null }[]
 }
 export interface Licensing {
-  eps: LicMetric; fpm: LicMetric; app_framework: AppFramework; expiry: string | null; expiry_days: number | null; license_type: string | null; utilisation_risk: string; has_data: boolean; licensed_validated?: boolean; usage_validated?: boolean
-  expiration_label?: string | null; perpetual?: boolean; license_status?: string | null; capacity_basis?: string | null; licenses?: LicenseRecord[]; discovery?: LicDiscovery
+  eps: LicMetric; fpm: LicMetric; app_framework: AppFramework; expiry: string | null; expiry_days: number | null; license_type: string | null; utilisation_risk: string; has_data: boolean; licensed_validated?: boolean; entitlement_confirmed?: boolean; usage_validated?: boolean
+  expiration_label?: string | null; perpetual?: boolean; license_status?: string | null; capacity_basis?: string | null; calculation?: LicCalculation; licenses?: LicenseRecord[]; discovery?: LicDiscovery
   pool_totals?: { allocated_eps: number | null; allocated_fpm: number | null; average_eps: number | null; average_fpm: number | null; peak_eps: number | null; peak_fpm: number | null; calculated_at: string | null }
   assumptions?: string[]; as_of?: string | null
 }

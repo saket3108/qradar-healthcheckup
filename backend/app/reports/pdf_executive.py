@@ -317,6 +317,7 @@ def licensing(model: dict[str, Any], st: dict) -> list[Any]:
     if lic.get("has_data"):
         story += [Paragraph("Licence utilisation", st["H2"]),
                   tbl([["Metric", "Licensed", "Current", "Peak", "Usage", "Risk"]] + deploy_lic.lic_usage_rows(lic), cw(26, 28, 28, 28, 30, 30), st)]
+        story += [Paragraph(esc(n), st["Small"]) for n in deploy_lic.lic_validation_notes(lic)]
     return story + comment(model, st, "licensing")
 
 

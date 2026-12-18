@@ -500,6 +500,29 @@ describe("analysis tabs render real assessment data", () => {
     expect(screen.getAllByText(/FPM/).length).toBeGreaterThan(0);
   });
 
+  it("licensing shows the calculation details and a confirmation banner when the FPM total is unconfirmed", async () => {
+    const lic = JSON.parse(JSON.stringify(fx.licensing));
+    const rc = (status: string, licensed: number, allocated: number, note: string) => ({ licensed, allocated, unallocated: licensed - allocated, lower_bound: null, status, note });
+    lic.licensing.eps = { ...lic.licensing.eps, licensed: 1144215, allocated: 1107000, unallocated: 37215 };
+    lic.licensing.fpm = { ...lic.licensing.fpm, licensed: 10470048, allocated: 1105048, unallocated: 9365000 };
+    lic.licensing.calculation = {
+      records_read: 205, records_counted: 176, records_excluded: 143, rule: "Deployed, unexpired current licence_key rows.", removed_serverhost_note: null, excluded: [],
+      excluded_summary: { expired_or_undeployed_or_removed: 21, add_on_licences_without_eps_fpm: 8, history_rows_not_counted: 114 },
+      console_licences: 2, non_console_licences: 174, role_unknown_licences: 0, managed_hosts_with_multiple_licences: 37, temporary_counted: 0,
+      on_removed_serverhost: { records: 60, eps: 408040, fpm: 1380000 }, template_value_records: { records: 45, eps: 450000, fpm: 9000000, lower_bound_eps: 694215, lower_bound_fpm: 1470048 },
+      eps: rc("consistent", 1144215, 1107000, "ok"), fpm: rc("unconfirmed", 10470048, 1105048, "Licensed FPM is 10,470,048, of which 9,000,000 comes from temporary-key defaults."),
+    };
+    mockApi({ [`GET /api/assessments/${AID}/licensing`]: lic }); open("licensing");
+    const banner = await screen.findByTestId("lic-validation");
+    expect(banner).toHaveTextContent("temporary-key defaults");
+    const calc = screen.getByTestId("lic-calc");
+    expect(calc).toHaveTextContent("176 of 205 current records");
+    expect(calc).toHaveTextContent("1,144,215 EPS");
+    expect(calc).toHaveTextContent("Verify in License Pool Management");
+    expect(screen.getAllByText(/1,144,215/).length).toBeGreaterThan(1);       // table, KPI and calculation agree
+    expect(screen.queryByText("919,215")).not.toBeInTheDocument();
+  });
+
   it("health score tab shows engine breakdown", async () => {
     mockApi(); open("health");
     expect(await screen.findByRole("heading", { name: /Health Score/ })).toBeInTheDocument();

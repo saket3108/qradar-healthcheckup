@@ -128,7 +128,7 @@ def _file_records(idx, hosts: dict[str, dict[str, Any]], as_of: datetime) -> lis
 
 
 def _capacity(r: dict[str, Any]) -> bool:
-    return bool(r.get("current")) and bool(r.get("console_event_limit") or r.get("flow_limit"))
+    return bool(r.get("current")) and bool(r.get("event_limit") or r.get("console_event_limit") or r.get("flow_limit"))
 
 
 def discover(idx, key_rows: list[Row], hist_rows: list[Row], pool_rows: list[Row], serverhosts: list[Row],
@@ -179,8 +179,7 @@ def discover(idx, key_rows: list[Row], hist_rows: list[Row], pool_rows: list[Row
 
     values: list[dict[str, Any]] = []
     for r in cap:
-        for label, key in (("Event limit (console)", "console_event_limit"), ("Event limit (non-console)", "non_console_event_limit"),
-                           ("Flow limit", "flow_limit")):
+        for label, key in (("Event limit (applicable to host role)", "event_limit"), ("Flow limit", "flow_limit")):
             if r.get(key) is not None:
                 values.append({"name": label, "value": r[key], "licence": r["identity"], "host": r.get("hostname") or r.get("bundle_host"),
                                "file": r.get("file"), "source": r["source"], "status": r["status"]})
