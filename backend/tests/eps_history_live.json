@@ -244,8 +244,9 @@
  "default": "deep",
  "notes": [],
  "unavailable": null,
- "licensed": 6000.0,
+ "licensed": 1000.0,
+ "allocated_total": 1000.0,
  "known_peak": 625.0,
  "units": "events per second (EPS)",
- "pool_unallocated": 5000.0
+ "pool_unallocated": 0.0
 }

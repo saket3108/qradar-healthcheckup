@@ -115,13 +115,16 @@ def test_missing_eps_usage_is_usage_data_not_available_with_no_fake_values():
     assert deploy_lic.lic_usage_rows(out)[0][3:6] == ["Not Available In Bundle", "Not Available In Bundle", "Usage Data Not Available"]
 
 
+POOL_10K = {"pool": [{"hostname": "ep1", "allocated_eps": 10000.0, "allocated_fpm": None}], "records": []}   # a validated licence-pool allocation
+
+
 def test_valid_eps_usage_populates_the_meter_75_percent():
     usage = {"eps": {"current": 7500.0, "average": 7000.0, "peak": 8000.0, "source": "pipeline_performance_ecs_ep.csv", "basis": "60sEventRate", "scope": "console"}}
-    out = lic_an.analyse_licensing({"eps_licensed": 10000}, [], [], None, None, usage=usage)
+    out = lic_an.analyse_licensing({"eps_licensed": 10000}, [], [], None, None, usage=usage, discovery=POOL_10K)
     m = out["eps"]
     assert m["usage"]["status"] == "validated" and m["usage"]["meter"] is True
     assert m["consumption_pct"] == 75.0 and m["peak_pct"] == 80.0
-    assert deploy_lic.meter_text(m, "EPS") == "75.0% (7,500.00 / 10,000 EPS)"
+    assert deploy_lic.meter_text(m, "EPS") == "75.0% (7,500.00 / 10,000 EPS allocated)"
     assert out["usage_validated"] is True
 
 
@@ -132,7 +135,7 @@ def test_meter_gate(licensed, current, state):
 
 def test_measured_usage_above_licence_is_not_turned_into_a_ratio_or_a_finding():
     usage = {"eps": {"current": 12000.0, "average": 11000.0, "peak": 15000.0, "source": "csv", "basis": "x", "scope": "y"}}
-    m = lic_an.analyse_licensing({"eps_licensed": 10000}, [], [], None, None, usage=usage)["eps"]
+    m = lic_an.analyse_licensing({"eps_licensed": 10000}, [], [], None, None, usage=usage, discovery=POOL_10K)["eps"]
     assert m["usage"]["status"] == "exceeds_licence" and m["usage"]["meter"] is False
     assert m["consumption_pct"] is None and m["risk"] == "unknown"       # a derived rate that fails validation never drives a risk
 

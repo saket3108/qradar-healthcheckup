@@ -133,7 +133,7 @@ def _usage_sentence(m: dict[str, Any]) -> str:
     if u.get("status") != "validated":
         return (u.get("text") or "Usage Data Not Available") + (f" ({u['reason']})" if u.get("reason") else "") + "."
     peak = f", peak **{m['peak']:.2f}** ({m['peak_pct']:.2f}%)" if m.get("peak") is not None and m.get("peak_pct") is not None else ", peak Not Available In Bundle"
-    basis = "of the allocated capacity" if m.get("allocated") else "of the licensed capacity"
+    basis = "of the allocated capacity"
     out = f"Current **{m['current']:.2f}** ({m['consumption_pct']:.2f}% {basis}){peak}. Risk: **{m['risk']}**."
     rc = m.get("reconciliation") or {}
     if rc.get("status") in ("unconfirmed", "conflict") and rc.get("note"):
@@ -150,8 +150,10 @@ def _eps(q: str, ctx: AssessmentContext) -> dict[str, Any]:
     lines = []
     e = lic.get("eps") or {}
     if e.get("capacity"):
-        head = f"EPS allocated: **{e['allocated']:.0f}**" + (f" (total entitlement {e['licensed']:.0f})" if e.get("licensed") is not None else "") if e.get("allocated") else f"EPS licence: **{e['capacity']:.0f}**"
+        head = f"EPS allocated: **{e['allocated']:.0f}**" + (f" (total entitlement {e['licensed']:.0f})" if e.get("licensed") is not None else "")
         lines.append(head + ". " + _usage_sentence(e))
+    elif e.get("licensed"):
+        lines.append(f"EPS allocation: **Not Available** (no licence pool allocation was found; total entitlement {e['licensed']:.0f}). Utilisation cannot be calculated.")
         if e.get("forecast"):
             lines.append("Forecast: " + ", ".join(f"{f['months']}m → {f['pct']:.0f}%" for f in e["forecast"] if f.get("pct") is not None) + ".")
     if ls.get("top_eps"):
@@ -200,7 +202,7 @@ def _license(q: str, ctx: AssessmentContext) -> dict[str, Any]:
     lines = [f"Overall licence utilisation risk: **{lic['utilisation_risk']}**."]
     for m in (lic.get("eps"), lic.get("fpm")):
         if m and m.get("capacity"):
-            lines.append(f"- **{m['name']}**: " + (f"allocated {m['allocated']:.0f}" + (f", total entitlement {m['licensed']:.0f}" if m.get("licensed") is not None else "") if m.get("allocated") else f"licensed {m['capacity']:.0f}") + f". {_usage_sentence(m)}"
+            lines.append(f"- **{m['name']}**: " + (f"allocated {m['allocated']:.0f}" + (f", total entitlement {m['licensed']:.0f}" if m.get("licensed") is not None else "")) + f". {_usage_sentence(m)}"
                          + (f", trend {m['trend']['direction']} ({m['trend']['growth_pct_per_month']}%/month)" if m.get("trend") else ""))
     if lic.get("license_status"):
         lines.append(f"- Licence status: **{lic['license_status']}**.")

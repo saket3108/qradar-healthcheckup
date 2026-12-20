@@ -194,7 +194,7 @@ export interface LicMetric {
   trend: { slope_per_day: number; growth_pct_per_month: number; direction: string } | null; forecast: { months: number; value: number; pct: number | null }[]
   risk: string; series: { ts: string; value: number; peak?: number }[]; days_to_limit: number | null
   allocated?: number | null; unallocated?: number | null; reconciliation?: LicReconciliation
-  /** The denominator of every utilisation figure: the pool allocation, or the licensed capacity when no pool allocation exists. */
+  /** The denominator of every utilisation figure: the validated licence-pool allocation (null when none exists - never the entitlement). */
   capacity?: number | null; capacity_basis?: string | null; deployed_capacity?: number | null; entitlement_status?: LicReconciliation["status"]
   usage?: { status: "validated" | "not_available" | "invalid" | "exceeds_licence" | "unvalidated"; reason: string | null; meter: boolean; source: string | null; basis: string | null; scope: string | null
     text: string | null; peak_text: string | null; current_text: string | null }
@@ -237,6 +237,9 @@ export interface Licensing {
   eps: LicMetric; fpm: LicMetric; app_framework: AppFramework; expiry: string | null; expiry_days: number | null; license_type: string | null; utilisation_risk: string; has_data: boolean; licensed_validated?: boolean; entitlement_confirmed?: boolean; usage_validated?: boolean
   expiration_label?: string | null; perpetual?: boolean; license_status?: string | null; capacity_basis?: string | null; calculation?: LicCalculation; licenses?: LicenseRecord[]; discovery?: LicDiscovery
   evidence?: LicEvidence[]
+  /** The single normalised licensing figures: allocation comes only from license_pool_allocation rows. */
+  allocation?: { allocated_eps: number | null; allocated_fpm: number | null; total_entitlement_eps: number | null; total_entitlement_fpm: number | null; allocation_source: string | null; allocation_status: "validated" | "not_available"; per_host: { hostname: string | null; allocated_eps: number | null; allocated_fpm: number | null }[] }
+  analysis_revision?: number
   pool_totals?: { allocated_eps: number | null; allocated_fpm: number | null; average_eps: number | null; average_fpm: number | null; peak_eps: number | null; peak_fpm: number | null; calculated_at: string | null }
   assumptions?: string[]; as_of?: string | null
 }

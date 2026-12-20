@@ -1,6 +1,6 @@
 import { render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { LicenseGauge, meterOk } from "@/components/license";
+import { LicenseGauge, capacityOf, meterOk } from "@/components/license";
 import { AID, fx, mockApi, renderApp, signIn, signOut } from "@/test/harness";
 import type { LicMetric, Overview as OverviewData } from "@/types";
 
@@ -11,14 +11,23 @@ const usage = (status: "validated" | "not_available" | "exceeds_licence", extra:
   status, reason: status === "validated" ? null : "No current usage value was found in the bundle", meter: status === "validated", source: "pipeline_performance_ecs_ep.csv", basis: "60sEventRate",
   scope: null, text: status === "validated" ? null : "Usage Data Not Available", peak_text: null, current_text: null, ...extra,
 });
-const m = (o: Partial<LicMetric>): LicMetric => ({ name: "EPS", unit: "events/s", licensed: 10000, current: 7500, average: 7000, peak: 8000, consumption_pct: 75, peak_pct: 80, trend: null, forecast: [], risk: "medium", series: [], days_to_limit: null, usage: usage("validated"), ...o }) as LicMetric;
+const m = (o: Partial<LicMetric>): LicMetric => ({ name: "EPS", unit: "events/s", licensed: 10000, allocated: 10000, capacity: 10000, current: 7500, average: 7000, peak: 8000, consumption_pct: 75, peak_pct: 80, trend: null, forecast: [], risk: "medium", series: [], days_to_limit: null, usage: usage("validated"), ...o }) as LicMetric;
 
 describe("licence meters follow the validation rules", () => {
   it("valid EPS data populates the meter: 75% and 7,500 / 10,000 EPS", () => {
     render(<LicenseGauge m={m({})} />);
     expect(screen.getByText("75%")).toBeInTheDocument();
-    expect(screen.getByText("7,500 / 10,000 EPS")).toBeInTheDocument();
+    expect(screen.getByText("7,500 / 10,000 EPS allocated")).toBeInTheDocument();
     expect(meterOk(m({}))).toBe(true);
+  });
+
+  it("never shows the entitlement as the allocation", () => {
+    const x = m({ licensed: 6000, allocated: null, capacity: null, consumption_pct: null, peak_pct: null, usage: usage("not_available") });
+    expect(capacityOf(x)).toBeNull();
+    expect(meterOk(x)).toBe(false);
+    render(<LicenseGauge m={x} />);
+    expect(screen.queryByText(/6,000/)).toBeNull();
+    expect(screen.getByText(/Allocation not available/)).toBeInTheDocument();
   });
 
   it("missing EPS usage shows 'Usage Data Not Available' with no gauge values", () => {

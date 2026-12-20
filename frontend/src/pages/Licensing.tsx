@@ -14,8 +14,8 @@ const riskTone = (r: string) => (r === "critical" ? "critical" : r === "high" ? 
 
 export function riskNarrative(m: LicMetric): string {
   const cap = capacityOf(m);
-  const basis = m.allocated != null ? "allocated" : "licensed";
-  if (cap == null) return `${m.name} capacity could not be determined from the bundle. Confirm the allocation in the License Pool Management page.`;
+  const basis = "allocated";
+  if (cap == null) return `${m.name} allocation could not be determined from the bundle (no licence pool allocation record), so utilisation is not calculated. Confirm the allocation in the License Pool Management page.`;
   if (!meterOk(m)) return `${m.name} usage could not be validated (${m.usage?.reason ?? "Usage Data Not Available"}); no consumption figure is shown. ${basis[0].toUpperCase()}${basis.slice(1)}: ${fmtNum(cap)} ${m.unit}.`;
   const pct = m.consumption_pct ?? 0;
   const parts = [`${m.name} consumption is ${fmtUsagePct(pct)} of the ${basis} ${fmtNum(cap)} ${m.unit} (peak ${m.peak_pct != null ? fmtUsagePct(m.peak_pct) : NOT_IN_BUNDLE}).`];
@@ -32,25 +32,25 @@ function MetricBlock({ m }: { m: LicMetric }) {
       <div className="grid gap-4 lg:grid-cols-[260px_1fr]">
         <div className="card-surface flex flex-col items-center p-4"><LicenseGauge m={m} size={220} /><div className="mt-3">{meterOk(m) ? <Badge tone={riskTone(m.risk)} dot>{m.risk} risk</Badge> : <Badge tone="neutral">{USAGE_NA}</Badge>}</div>{m.usage?.basis && meterOk(m) && <div className="mt-2 max-w-[240px] text-center text-[11px] text-muted-foreground" title={m.usage.source ?? ""}>{m.usage.basis}{m.usage.scope ? ` · ${m.usage.scope}` : ""}</div>}</div>
         <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
-          <Kpi label={`Allocated ${m.name}`} value={fmtNum(capacityOf(m))} sub={m.allocated != null ? `${m.unit} · pool allocation · entitlement ${m.licensed != null ? fmtNum(m.licensed) : "not validated"}, ${m.unallocated != null ? fmtNum(m.unallocated) : "n/a"} unallocated` : `${m.unit} · licensed (no pool allocation found)`} /><Kpi label={`Current ${m.name}`} value={fmtRate(m.current)} sub={m.average != null ? `avg ${fmtRate(m.average)}` : undefined} /><Kpi label={`Peak ${m.name}`} value={fmtRate(m.peak)} sub={m.peak_pct != null && meterOk(m) ? `${fmtUsagePct(m.peak_pct)} of ${m.allocated != null ? "allocation" : "licence"}` : undefined} tone={m.peak_pct != null && m.peak_pct > 100 ? "critical" : undefined} />
-          <Kpi label={m.allocated != null ? "Utilisation of allocation" : "Consumption"} value={usagePct(m)} tone={!meterOk(m) ? undefined : m.consumption_pct != null && m.consumption_pct >= 100 ? "critical" : m.consumption_pct != null && m.consumption_pct >= 80 ? "high" : "ok"} />
+          <Kpi label={`Allocated ${m.name}`} value={capacityOf(m) != null ? fmtNum(capacityOf(m)) : "N/A"} sub={m.allocated != null ? `${m.unit} · current deployment allocation · entitlement ${m.licensed != null ? fmtNum(m.licensed) : "not validated"}, ${m.unallocated != null ? fmtNum(m.unallocated) : "n/a"} unallocated` : `no licence pool allocation found${m.licensed != null ? ` · entitlement ${fmtNum(m.licensed)}` : ""}`} /><Kpi label={`Current ${m.name}`} value={fmtRate(m.current)} sub={m.average != null ? `avg ${fmtRate(m.average)}` : undefined} /><Kpi label={`Peak ${m.name}`} value={fmtRate(m.peak)} sub={m.peak_pct != null && meterOk(m) ? `${fmtUsagePct(m.peak_pct)} of allocation` : undefined} tone={m.peak_pct != null && m.peak_pct > 100 ? "critical" : undefined} />
+          <Kpi label="Utilisation of allocation" value={usagePct(m)} tone={!meterOk(m) ? undefined : m.consumption_pct != null && m.consumption_pct >= 100 ? "critical" : m.consumption_pct != null && m.consumption_pct >= 80 ? "high" : "ok"} />
           <Kpi label="Growth trend" value={m.trend ? `${m.trend.growth_pct_per_month > 0 ? "+" : ""}${m.trend.growth_pct_per_month.toFixed(1)}%/mo` : "—"} sub={m.trend?.direction} icon={<TrendingUp />} />
           <Kpi label="Days to limit" value={m.days_to_limit == null ? "n/a" : m.days_to_limit <= 0 ? "Reached" : fmtNum(m.days_to_limit)} tone={m.days_to_limit != null && m.days_to_limit < 90 ? "critical" : undefined} />
         </div>
       </div>
       <div className={m.series.length > 0 ? "grid gap-4 xl:grid-cols-[2fr_1fr]" : "grid gap-4"}>
-        {m.series.length > 0 && <Section title={`${m.name} history`} description={`Daily average and peak against the ${m.allocated != null ? "allocated" : "licensed"} capacity`}>
+        {m.series.length > 0 && <Section title={`${m.name} history`} description={`Daily average and peak against the allocated capacity`}>
           <div className="h-[290px]" role="img" aria-label={`${m.name} history`}><ResponsiveContainer><ComposedChart data={data} margin={{ left: -4, right: 8 }}>
             <defs><linearGradient id={`lg-${m.name}`} x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#4589ff" stopOpacity={0.4} /><stop offset="100%" stopColor="#4589ff" stopOpacity={0.02} /></linearGradient></defs>
             <CartesianGrid {...gridProps} /><XAxis dataKey="ts" {...axisProps} tickFormatter={(t) => fmtDate(String(t), false)} minTickGap={40} /><YAxis {...axisProps} tickFormatter={(v) => fmtNum(v)} />
             <Tooltip content={<ChartTooltip labelFormatter={(l) => fmtDate(String(l), false)} />} /><RLegend iconType="circle" wrapperStyle={{ fontSize: 11 }} />
-            {capacityOf(m) != null && <ReferenceLine y={capacityOf(m)!} stroke={sevColor("critical")} strokeDasharray="5 4" label={{ value: m.allocated != null ? "Allocated" : "Licensed", fill: sevColor("critical"), fontSize: 11, position: "insideTopRight" }} />}
+            {capacityOf(m) != null && <ReferenceLine y={capacityOf(m)!} stroke={sevColor("critical")} strokeDasharray="5 4" label={{ value: "Allocated", fill: sevColor("critical"), fontSize: 11, position: "insideTopRight" }} />}
             <Area type="monotone" dataKey="value" name="Average" stroke="#4589ff" fill={`url(#lg-${m.name})`} strokeWidth={2} /><Line type="monotone" dataKey="peak" name="Peak" stroke="#ff832b" strokeWidth={1.5} dot={false} />
           </ComposedChart></ResponsiveContainer></div>
         </Section>}
         <Section title="Forecast" description="Linear projection from the observed trend">
           {forecast.length === 0 ? <p className="text-sm text-muted-foreground">Not enough history to forecast. Current, average and peak come from the licence pool allocation snapshot.</p> : (
-            <table className="w-full text-sm"><thead><tr className="border-b text-left [&>th]:py-2"><th className="label-caps">Horizon</th><th className="label-caps text-right">Projected</th><th className="label-caps text-right">{`vs ${m.allocated != null ? "allocation" : "licence"}`}</th></tr></thead>
+            <table className="w-full text-sm"><thead><tr className="border-b text-left [&>th]:py-2"><th className="label-caps">Horizon</th><th className="label-caps text-right">Projected</th><th className="label-caps text-right">vs allocation</th></tr></thead>
               <tbody>{m.forecast.map((f) => <tr key={f.months} className="border-b last:border-0 [&>td]:py-2.5"><td>{f.months} months</td><td className="text-right tabular-nums">{fmtNum(f.value)}</td><td className="text-right font-semibold tabular-nums" style={{ color: f.pct != null ? (f.pct >= 100 ? sevColor("critical") : f.pct >= 80 ? sevColor("high") : sevColor("ok")) : undefined }}>{f.pct != null ? `${f.pct.toFixed(0)}%` : "—"}</td></tr>)}</tbody></table>
           )}
           <p className="mt-3 border-t pt-3 text-xs leading-relaxed text-muted-foreground">{riskNarrative(m)}</p>
@@ -67,7 +67,7 @@ function UsageTable({ l }: { l: LicensingData }) {
   return (
     <table className="w-full text-sm" aria-label="Licence usage">
       <thead><tr className="border-b text-left [&>th]:py-2"><th className="label-caps">Metric</th><th className="label-caps text-right">Allocated</th><th className="label-caps text-right">Entitlement</th><th className="label-caps text-right">Current</th><th className="label-caps text-right">Peak</th><th className="label-caps text-right">Usage % of allocation</th></tr></thead>
-      <tbody>{rows.map(([n, m]) => <tr key={n} className="border-b last:border-0 [&>td]:py-2.5"><td className="font-medium">{n}</td><td className="text-right tabular-nums" title={m.capacity_basis ?? ""}>{fmtNum(capacityOf(m))}</td><td className="text-right tabular-nums">{m.licensed != null ? fmtNum(m.licensed) : "Not validated"}</td><td className="text-right tabular-nums">{fmtRate(m.current)}</td><td className="text-right tabular-nums">{fmtRate(m.peak)}</td><td className="text-right tabular-nums">{usagePct(m)}</td></tr>)}</tbody>
+      <tbody>{rows.map(([n, m]) => <tr key={n} className="border-b last:border-0 [&>td]:py-2.5"><td className="font-medium">{n}</td><td className="text-right tabular-nums" title={m.capacity_basis ?? ""}>{capacityOf(m) != null ? fmtNum(capacityOf(m)) : "N/A"}</td><td className="text-right tabular-nums">{m.licensed != null ? fmtNum(m.licensed) : "Not validated"}</td><td className="text-right tabular-nums">{fmtRate(m.current)}</td><td className="text-right tabular-nums">{fmtRate(m.peak)}</td><td className="text-right tabular-nums">{usagePct(m)}</td></tr>)}</tbody>
     </table>
   );
 }

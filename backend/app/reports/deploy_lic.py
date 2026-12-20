@@ -318,8 +318,8 @@ def meter_text(m: dict[str, Any] | None, unit: str) -> str:
     u = m.get("usage") or {}
     if u.get("status") == "validated":
         pct = m["consumption_pct"]
-        cap = m.get("capacity") if m.get("capacity") is not None else m.get("licensed")
-        return f"{'<0.01' if pct < 0.01 else f'{pct:.1f}'}% ({m['current']:,.2f} / {cap:,.0f} {unit}{' allocated' if m.get('allocated') else ''})"
+        cap = m.get("capacity")        # the validated pool allocation; the entitlement is never a substitute
+        return f"{'<0.01' if pct < 0.01 else f'{pct:.1f}'}% ({m['current']:,.2f} / {cap:,.0f} {unit} allocated)"
     return u.get("text") or USAGE_NA
 
 
@@ -351,7 +351,7 @@ def lic_usage_rows(lic: dict[str, Any]) -> list[list[str]]:
             u = m.get("usage") or {}
             ok = u.get("status") == "validated"
             cap = m.get("capacity")
-            alloc = _n(m.get("allocated")) if m.get("allocated") is not None else (_n(cap) + " (licensed)" if cap else UNABLE)
+            alloc = _n(m.get("allocated")) if m.get("allocated") is not None else "Not Available"
             ent = _n(m.get("licensed")) if m.get("licensed") is not None else "Not validated"
             peak = f"{m['peak']:,.2f}" + (f" ({_pct(m['peak_pct'])})" if ok and m.get("peak_pct") is not None else "") if m.get("peak") is not None else NOT_IN_BUNDLE
             rows.append([m["name"], alloc, ent, f"{m['current']:,.2f}" if m.get("current") is not None else NOT_IN_BUNDLE, peak,

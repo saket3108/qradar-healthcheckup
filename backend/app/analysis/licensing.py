@@ -272,6 +272,26 @@ def evidence(disc: dict[str, Any], lic: dict[str, Any], pool: dict[str, Any], ep
     return out
 
 
+ANALYSIS_REVISION = 2  # bump when the stored a_licensing shape changes; older stored results are recomputed on read
+
+
+def licensing_outdated(stored: Any) -> bool:
+    """True when a stored a_licensing was produced by an older release (no or older ``analysis_revision``) and must be recomputed."""
+    return isinstance(stored, dict) and stored.get("analysis_revision") != ANALYSIS_REVISION
+
+
+def allocation_block(pool_rows: list[dict[str, Any]], pool: dict[str, Any], rec_eps: dict[str, Any], rec_fpm: dict[str, Any]) -> dict[str, Any]:
+    """The single normalised licensing figures every consumer (cards, table, gauges, graph, risk, health score, AI, reports) reads.
+    Allocated values come ONLY from license_pool_allocation rows; they are never copied from, or estimated out of, the entitlement."""
+    has = bool(pool_rows) and (pool["allocated_eps"] is not None or pool["allocated_fpm"] is not None)
+    return {"allocated_eps": pool["allocated_eps"], "allocated_fpm": pool["allocated_fpm"],
+            "total_entitlement_eps": None if rec_eps["status"] == "conflict" else rec_eps["licensed"],
+            "total_entitlement_fpm": None if rec_fpm["status"] == "conflict" else rec_fpm["licensed"],
+            "allocation_source": "license_pool_allocation" if has else None,
+            "allocation_status": "validated" if has else "not_available",
+            "per_host": [{"hostname": p.get("hostname"), "allocated_eps": p.get("allocated_eps"), "allocated_fpm": p.get("allocated_fpm")} for p in pool_rows]}
+
+
 def _hint(usage: dict[str, Any] | None, key: str) -> dict[str, Any]:
     u = (usage or {}).get(key) or {}
     return u if u.get("current") is not None else {}
@@ -306,11 +326,10 @@ def analyse_licensing(lic: dict[str, Any], eps_hist: list[dict], fpm_hist: list[
     rec_fpm = reconcile(lic.get("fpm_licensed"), pool["allocated_fpm"], "FPM", tv.get("lower_bound_fpm"))
 
     def denominator(rc: dict[str, Any]) -> tuple[float | None, str | None]:
-        """The capacity every utilisation figure is measured against: the pool allocation when there is one, otherwise the entitlement."""
+        """The capacity every utilisation figure is measured against: the validated pool allocation only.  The entitlement is never
+        substituted for it - without an allocation utilisation is Not Available."""
         if rc["allocated"]:
             return rc["allocated"], "allocated"
-        if rc["licensed"]:
-            return rc["licensed"], "licensed"
         return None, None
     d_eps, d_eps_basis = denominator(rec_eps)
     d_fpm, d_fpm_basis = denominator(rec_fpm)
@@ -319,7 +338,7 @@ def analyse_licensing(lic: dict[str, Any], eps_hist: list[dict], fpm_hist: list[
     for m, rc, dv, db, key in ((eps, rec_eps, d_eps, d_eps_basis, "eps"), (fpm, rec_fpm, d_fpm, d_fpm_basis, "fpm")):
         m["reconciliation"] = rc
         m["allocated"], m["unallocated"] = rc["allocated"], rc["unallocated"]
-        m["capacity"], m["capacity_basis"] = dv, ("Allocated from the licence pool" if db == "allocated" else "Licensed capacity (no licence pool allocation found)" if db else None)
+        m["capacity"], m["capacity_basis"] = dv, ("Allocated from the licence pool" if db == "allocated" else None)
         m["deployed_capacity"] = lic.get(f"{key}_deployed")
         # total entitlement is only shown when the licence records and the pool agree; a conflict means the records cannot be trusted as a total
         m["licensed"] = None if rc["status"] == "conflict" else rc["licensed"]
@@ -354,7 +373,9 @@ def analyse_licensing(lic: dict[str, Any], eps_hist: list[dict], fpm_hist: list[
             "expiry": lic.get("expiry"), "expiry_days": expiry_days, "expiration_label": label, "perpetual": bool(lic.get("perpetual")),
             "license_status": status, "license_type": lic.get("type"), "capacity_basis": lic.get("basis_note"),
             "utilisation_risk": worst, "has_data": has_data, "counted_ids": lic.get("counted_ids") or [],
-            "licensed_validated": bool(d_eps or d_fpm),
+            "licensed_validated": bool(d_eps or d_fpm or rec_eps["licensed"] or rec_fpm["licensed"]),
+            "analysis_revision": ANALYSIS_REVISION,
+            "allocation": allocation_block(disc.get("pool", []), pool, rec_eps, rec_fpm),
             "entitlement_confirmed": rec_eps["status"] == "consistent" and rec_fpm["status"] == "consistent",
             "evidence": evidence(disc, lic, pool, eps, fpm),
             "usage_validated": bool(eps["usage"]["meter"] or fpm["usage"]["meter"]),

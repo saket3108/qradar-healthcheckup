@@ -331,7 +331,7 @@ def test_all_three_reports_carry_the_same_eps_figures():
     m = _report_model(_live())
     texts = {"pdf": _pdf_text(m), "docx": _docx_text(m), "pptx": _pptx_text(m)}
     for name, t in texts.items():
-        assert "Overall Average EPS" in t and "124.5" in t and "791.6" in t and "6,000" in t, name
+        assert "Overall Average EPS" in t and "124.5" in t and "791.6" in t and "1,000" in t and "6,000" not in t, name
     assert "EPS Licensing and Capacity Assessment" in texts["pdf"]
     assert "EPS Capacity Assessment" in texts["docx"] and "Risk assessment and recommendations" in texts["docx"]
     assert "EPS Licensing &amp; Capacity Utilization" in texts["pptx"]

@@ -495,7 +495,7 @@ def build_overview_validation(*, topo: dict[str, Any], dep: dict[str, Any] | Non
     ids = lic.get("counted_ids") or []
     for k, label, unit in (("eps", "EPS License", "EPS"), ("fpm", "FPM License", "FPM")):
         m = lic.get(k) or {}
-        val = m.get("licensed") if m.get("licensed") is not None else m.get("allocated")
+        val = m.get("licensed")        # the entitlement only - an allocation is never shown as the licence
         F[f"{k}_license"] = field(f"{k}_license", label, f"{val:,.0f} {unit}" if val else None, source="license_key records" if ids else "licensing data",
                                   record=f"licence id(s) {', '.join(map(str, ids))}" if ids else None, confidence=0.9 if deployed else 0.6 if val else 0.0,
                                   detail={"number": val}, reason="no deployed, unexpired licence record supports a licensed value" if val else "no licensed value found")

@@ -117,7 +117,7 @@ def pptx_payload(h: dict[str, Any]) -> dict[str, Any]:
     v = view(h)
     a = v["assessment"]
     peak = a.get("peak_used") if a.get("peak_used") is not None else v.get("peak_60s")
-    return {"has_data": True, "host": v["host"], "kpi": [["Allocated EPS", n(h.get("allocated_total") if h.get("allocated_total") is not None else h.get("licensed"))], ["Overall Average EPS", n(v["average"], 1)], ["Peak EPS", n(peak, 1)], ["Peak Utilization", p(a.get("peak_pct"))]],
+    return {"has_data": True, "host": v["host"], "kpi": [["Allocated EPS", n(h.get("allocated_total"))], ["Overall Average EPS", n(v["average"], 1)], ["Peak EPS", n(peak, 1)], ["Peak Utilization", p(a.get("peak_pct"))]],
             "period": f"All available history: {v['observation']['label']} ({v['observation']['span_text']})", "interval": v["interval"]["label"],
             "risk": a["risk"], "scenario": a.get("scenario") or "", "recommendation": a["recommendation"], "observation": a["observation"],
             "threshold_note": f"{v['threshold']['basis']}: {n(v['threshold']['value'])}" if v["threshold"]["value"] else "No threshold available"}

@@ -123,17 +123,19 @@ def test_multiple_hosts_each_map_to_their_own_licence_and_pool_row():
 
 
 # 7 ------------------------------------------------------------------------------------- missing information shows N/A
-def test_without_a_pool_the_licence_capacity_is_used_and_labelled():
+def test_without_a_pool_allocation_is_not_available_and_never_copied_from_the_entitlement():
     out = analyse(pool_rows=[])
-    assert out["eps"]["allocated"] is None and out["eps"]["capacity"] == 1000 and out["eps"]["capacity_basis"].startswith("Licensed capacity")
-    assert out["eps"]["unallocated"] is None
+    assert out["eps"]["allocated"] is None and out["eps"]["capacity"] is None and out["eps"]["capacity_basis"] is None
+    assert out["eps"]["licensed"] == 1000                                   # the entitlement stays a separate, labelled figure
+    assert out["eps"]["consumption_pct"] is None and out["eps"]["peak_pct"] is None   # utilisation is N/A without an allocation
+    assert out["allocation"]["allocation_status"] == "not_available" and out["allocation"]["allocated_eps"] is None
 
 
 def test_without_licences_or_pool_nothing_is_invented():
     out = analyse(recs=[], pool_rows=[])
     assert out["eps"]["capacity"] is None and out["eps"]["consumption_pct"] is None and out["has_data"] is False
     rows = deploy_lic.lic_usage_rows({"eps": out["eps"], "fpm": out["fpm"]})
-    assert rows[0][1] == deploy_lic.UNABLE and rows[0][5] == deploy_lic.USAGE_NA
+    assert rows[0][1] == "Not Available" and rows[0][5] == deploy_lic.USAGE_NA
 
 
 # 8 / 9 ---------------------------------------------------------------------------- evidence layer, GUI/report consistency
@@ -169,3 +171,68 @@ def test_high_recurring_usage_recommends_review_not_a_purchase():
     pool = [{**POOL[0], "average_eps_rate": "950", "peak_eps_rate": "1200"}]
     s = engine._usage_sentence(analyse(pool_rows=pool, cur=950.0)["eps"])
     assert "allocation" in s.lower() and "Review the pool capacity" in s and "before any purchase" in s
+
+
+# ============================================================================ Task 5: one validated allocation, never the entitlement
+def test_allocation_block_is_the_single_source_of_truth_and_regression_1000_25000():
+    out = analyse()
+    a = out["allocation"]
+    assert (a["allocated_eps"], a["allocated_fpm"]) == (1000, 25000)          # regression: the matching source records yield 1,000 / 25,000, not 6,000 / 225,000
+    assert (a["total_entitlement_eps"], a["total_entitlement_fpm"]) == (1000, 25000)
+    assert a["allocation_source"] == "license_pool_allocation" and a["allocation_status"] == "validated"
+    assert out["analysis_revision"] == L.ANALYSIS_REVISION
+    assert (out["eps"]["allocated"], out["eps"]["capacity"], out["pool_totals"]["allocated_eps"]) == (a["allocated_eps"],) * 3   # cards, table, gauge, graph threshold agree
+
+
+def test_no_pool_means_allocation_is_not_available_and_nothing_is_estimated():
+    out = analyse(pool_rows=[])
+    a = out["allocation"]
+    assert a["allocated_eps"] is None and a["allocated_fpm"] is None and a["allocation_status"] == "not_available" and a["allocation_source"] is None
+    assert out["eps"]["capacity"] is None and out["fpm"]["capacity"] is None
+    assert out["eps"]["consumption_pct"] is None and out["eps"]["peak_pct"] is None        # utilisation N/A, never measured against the entitlement
+    rows = deploy_lic.lic_usage_rows(out)
+    assert rows[0][1] == "Not Available" and rows[0][2] == "1,000"                         # the entitlement stays in its own column
+    assert "1,000" not in deploy_lic.meter_text(out["eps"], "EPS")
+
+
+def test_entitlement_is_never_the_allocated_value_even_when_they_differ():
+    pool = [{**POOL[0], "allocated_eps_rate": "400", "allocated_fps_rate": "9000"}]
+    a = analyse(pool_rows=pool)["allocation"]
+    assert (a["allocated_eps"], a["allocated_fpm"]) == (400, 9000) and (a["total_entitlement_eps"], a["total_entitlement_fpm"]) == (1000, 25000)
+
+
+def test_conflicting_entitlement_is_not_shown_but_allocation_is():
+    pool = [{**POOL[0], "allocated_eps_rate": "5000", "allocated_fps_rate": "200000"}]
+    a = analyse(pool_rows=pool)["allocation"]
+    assert a["allocated_eps"] == 5000 and a["total_entitlement_eps"] is None and a["allocation_status"] == "validated"
+
+
+def test_utilisation_percentages_for_current_peak_and_average():
+    pool = [{**POOL[0], "average_eps_rate": "123.4", "peak_eps_rate": "791.6"}]
+    m = analyse(pool_rows=pool)["eps"]
+    assert (m["consumption_pct"], m["peak_pct"]) == (12.34, 79.16) and m["capacity"] == 1000
+    assert round(100 * 125 / m["capacity"], 2) == 12.5                    # the average of the history, against the same allocation
+
+
+def test_distributed_deployment_sums_each_processors_allocation():
+    shs, mhs = SH + [sh(60, 61), sh(62, 63)], MH + [mh(61, code="1699"), mh(63, code="1699")]
+    ks = [key(52, 51, CONSOLE), key(60, 60, blob(2000, 2000, 50000)), key(62, 62, blob(3000, 3000, 70000)), key(202, 57, APP_HOST, ident="QRadar SIEM App Host 4000")]
+    pool = POOL + [{"id": "2", "host_id": "60", "allocated_eps_rate": "2000", "allocated_fps_rate": "50000", "average_eps_rate": "10", "average_fps_rate": "1", "peak_eps_rate": "20", "peak_fps_rate": "2"},
+                   {"id": "3", "host_id": "62", "allocated_eps_rate": "3000", "allocated_fps_rate": "70000", "average_eps_rate": "10", "average_fps_rate": "1", "peak_eps_rate": "20", "peak_fps_rate": "2"}]
+    a = analyse(recs=records(ks, shs, mhs), pool_rows=pool, shosts=shs, mhosts=mhs)["allocation"]
+    assert (a["allocated_eps"], a["allocated_fpm"]) == (6000, 145000) and len(a["per_host"]) == 3     # the App Host's 5,000 EPS is not added
+
+
+def test_results_stored_by_an_older_release_are_detected_for_recomputation():
+    stale = {"eps": {"licensed": 6000, "allocated": None}, "fpm": {}}                  # what the user's assessment held: no revision, no allocation block
+    assert L.licensing_outdated(stale) is True
+    assert L.licensing_outdated({**stale, "analysis_revision": L.ANALYSIS_REVISION - 1}) is True
+    assert L.licensing_outdated(analyse()) is False and L.licensing_outdated(None) is False
+
+
+def test_report_and_chart_code_never_falls_back_from_allocation_to_the_entitlement():
+    import inspect
+    from app.reports import charts, eps_report
+    for mod in (deploy_lic, eps_report, charts):
+        src = inspect.getsource(mod)
+        assert "(licensed)" not in src and 'if m.get("capacity") is not None else m.get("licensed")' not in src

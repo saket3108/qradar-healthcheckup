@@ -241,3 +241,19 @@ def recover_stale_jobs() -> list[str]:
                 a.status = "queued"
                 ids.append(a.id)
     return ids
+
+
+def outdated_licensing_jobs() -> list[str]:
+    """Completed assessments whose stored licensing analysis predates the current ``ANALYSIS_REVISION`` (e.g. it has no validated pool
+    allocation block).  They are recomputed from the licensing stage so old assessments never keep showing superseded allocation figures."""
+    from app.analysis.licensing import licensing_outdated
+    ids: list[str] = []
+    with session_scope() as db:
+        for a in db.scalars(select(Assessment).where(Assessment.status == "completed")):
+            row = db.scalar(select(AssessmentData).where(AssessmentData.assessment_id == a.id, AssessmentData.key == "a_licensing"))
+            # only when the inputs are still on disk, so a completed assessment is never turned into a failed one
+            usable = (_workdir(a.id) / "tables.json").exists() and (_workdir(a.id) / "extracted").is_dir() and Path(a.source_path).exists()
+            if usable and row is not None and licensing_outdated(row.data):
+                a.status = "queued"
+                ids.append(a.id)
+    return ids

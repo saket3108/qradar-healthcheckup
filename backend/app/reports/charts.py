@@ -186,9 +186,9 @@ def licence_chart(m: dict[str, Any]) -> bytes:
     xs = [datetime.fromisoformat(p["ts"]) for p in series]
     ax.plot(xs, [p["value"] for p in series], color=BLUE, label="Average", linewidth=1.6)
     ax.plot(xs, [p.get("peak") or p["value"] for p in series], color=PURPLE, label="Peak", linewidth=1, alpha=0.7)
-    capv = m.get("capacity") if m.get("capacity") is not None else m.get("licensed")
+    capv = m.get("capacity")        # the validated pool allocation only
     if capv:
-        ax.axhline(capv, color="#da1e28", linestyle="--", linewidth=1.2, label=f"{'Allocated' if m.get('allocated') else 'Licensed'} ({capv:.0f})")
+        ax.axhline(capv, color="#da1e28", linestyle="--", linewidth=1.2, label=f"Allocated ({capv:.0f})")
     ax.set_title(f"{m['name']} usage", fontsize=10, color=NAVY, loc="left", fontweight="bold")
     ax.legend(fontsize=7, frameon=False)
     ax.grid(color="#eceff1")

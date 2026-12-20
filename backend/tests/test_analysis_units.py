@@ -48,7 +48,8 @@ def test_overall_critical_cap_and_unavailable_categories():
 def test_licensing_over_limit_and_forecast():
     now = datetime(2025, 1, 1, tzinfo=timezone.utc)
     hist = [{"ts": (now - timedelta(days=30 - i)).isoformat(), "value": 4000 + i * 60} for i in range(30)]
-    out = analyse_licensing({"eps_licensed": 5000, "fpm_licensed": 100000, "expiry": "2025-01-20"}, hist, [], 5800, 20000, now=now)
+    pool = {"pool": [{"hostname": "ep1", "allocated_eps": 5000.0, "allocated_fpm": 100000.0}], "records": []}     # utilisation is measured against the pool allocation
+    out = analyse_licensing({"eps_licensed": 5000, "fpm_licensed": 100000, "expiry": "2025-01-20"}, hist, [], 5800, 20000, now=now, discovery=pool)
     assert out["eps"]["consumption_pct"] > 100 and out["eps"]["risk"] in ("high", "critical")
     assert out["utilisation_risk"] in ("high", "critical")
     assert out["eps"]["unit"] == "events/s"

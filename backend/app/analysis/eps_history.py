@@ -347,7 +347,7 @@ def analyse(rows_by: dict[str, dict[str, list[dict[str, Any]]]], *, nodes: list[
         out["notes"].append("Collector (ingress) and processor (processed) rates describe the same events and are never added together.")
     allv = ([env] if env else []) + views
     for v in allv:
-        v["assessment"] = assess(v, licensed=(out["allocated_total"] if out["allocated_total"] is not None else out["licensed"]), pool_free=pool_free, known_peak=out["known_peak"] if (v is env or len(views) == 1) else None, drops=drops.get(v["host"]) if v is not env else
+        v["assessment"] = assess(v, licensed=out["allocated_total"], pool_free=pool_free, known_peak=out["known_peak"] if (v is env or len(views) == 1) else None, drops=drops.get(v["host"]) if v is not env else
                                  next((d for d in drops.values() if d and d.get("licence_related")), None))
     default = allv[0] if env else next((v for v in views if v["role"] == "Console"), views[0])
     out.update({"available": True, "views": allv, "default": default["key"], "pool_unallocated": pool_free})

@@ -15,12 +15,13 @@ beforeEach(() => signIn("administrator"));
 afterEach(() => { vi.unstubAllGlobals(); signOut(); });
 const open = (tab = "") => renderApp(`/assessments/${AID}${tab ? `/${tab}` : ""}`);
 
-const metric = (o: Partial<LicMetric> = {}): LicMetric => ({ name: "EPS", unit: "EPS", licensed: 1000, current: 900, average: 800, peak: 1200, consumption_pct: 90, peak_pct: 120, trend: { direction: "rising", growth_pct_per_month: 4.2 } as LicMetric["trend"], forecast: [], risk: "high", series: [], days_to_limit: 45, ...o }) as LicMetric;
+const metric = (o: Partial<LicMetric> = {}): LicMetric => ({ name: "EPS", unit: "EPS", licensed: 1000, allocated: 1000, capacity: 1000, current: 900, average: 800, peak: 1200, consumption_pct: 90, peak_pct: 120, trend: { direction: "rising", growth_pct_per_month: 4.2 } as LicMetric["trend"], forecast: [], risk: "high", series: [], days_to_limit: 45, ...o }) as LicMetric;
 
 describe("pure helpers", () => {
   it("builds licence risk narratives for each situation", () => {
-    expect(riskNarrative(metric({ licensed: null }))).toContain("could not be determined");
-    expect(riskNarrative(metric())).toMatch(/90\.0% of the licensed 1,000 EPS.*rising.*45 days/);
+    expect(riskNarrative(metric({ licensed: null, allocated: null, capacity: null }))).toContain("could not be determined");
+    expect(riskNarrative(metric({ allocated: null, capacity: null }))).toContain("utilisation is not calculated");   // an entitlement is never a substitute for the allocation
+    expect(riskNarrative(metric())).toMatch(/90\.0% of the allocated 1,000 EPS.*rising.*45 days/);
     expect(riskNarrative(metric({ days_to_limit: 0 }))).toContain("already been reached");
     expect(riskNarrative(metric({ trend: null, days_to_limit: null, peak_pct: null }))).toContain("Not Available In Bundle");
   });
