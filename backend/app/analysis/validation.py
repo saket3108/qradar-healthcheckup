@@ -495,7 +495,7 @@ def build_overview_validation(*, topo: dict[str, Any], dep: dict[str, Any] | Non
     ids = lic.get("counted_ids") or []
     for k, label, unit in (("eps", "EPS License", "EPS"), ("fpm", "FPM License", "FPM")):
         m = lic.get(k) or {}
-        val = m.get("licensed")
+        val = m.get("licensed") if m.get("licensed") is not None else m.get("allocated")
         F[f"{k}_license"] = field(f"{k}_license", label, f"{val:,.0f} {unit}" if val else None, source="license_key records" if ids else "licensing data",
                                   record=f"licence id(s) {', '.join(map(str, ids))}" if ids else None, confidence=0.9 if deployed else 0.6 if val else 0.0,
                                   detail={"number": val}, reason="no deployed, unexpired licence record supports a licensed value" if val else "no licensed value found")
@@ -503,7 +503,8 @@ def build_overview_validation(*, topo: dict[str, Any], dep: dict[str, Any] | Non
         cur = m.get("current")
         status = VALIDATED if u.get("status") == "validated" else UNAVAILABLE if cur is None or u.get("status") == "not_available" else UNVALIDATED
         pct = m.get("consumption_pct")
-        text = (f"{'<0.01' if pct < 0.01 else f'{pct:.2f}'}% ({cur:,.2f} / {val:,.0f} {unit})") if status == VALIDATED else None
+        cap_v = m.get("capacity") or val
+        text = (f"{'<0.01' if pct < 0.01 else f'{pct:.2f}'}% ({cur:,.2f} / {cap_v:,.0f} {unit}{' allocated' if m.get('allocated') else ''})") if status == VALIDATED else None
         F[f"{k}_usage"] = field(f"{k}_usage", f"{unit} Usage", text, source=u.get("source"), record=u.get("basis"), confidence=0.85 if status == VALIDATED else 0.0,
                                 status=status, missing_text=USAGE_NA, reason=u.get("reason") or "no usage data", detail={"scope": u.get("scope")})
 

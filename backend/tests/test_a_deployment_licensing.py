@@ -223,7 +223,7 @@ def _index(tmp: Path, files: dict[str, str]) -> FileIndex:
     return FileIndex(tmp, entries)
 
 
-POOL = [{"host_id": "51", "allocated_eps_rate": "6000", "allocated_fps_rate": "225000", "average_eps_rate": "160", "average_fps_rate": "10",
+POOL = [{"host_id": "51", "allocated_eps_rate": "1000", "allocated_fps_rate": "25000", "average_eps_rate": "160", "average_fps_rate": "10",
          "peak_eps_rate": "639", "peak_fps_rate": "29"}]
 
 
@@ -267,9 +267,12 @@ def _analysis(tmp_path):
 def test_licensing_output_has_eps_fpm_status_and_expiration(tmp_path):
     out, _, _ = _analysis(tmp_path)
     assert out["has_data"] is True
-    assert out["eps"]["licensed"] == 6000 and out["fpm"]["licensed"] == 225000     # 1000 + 5000 ; 25000 + 200000 (Disabled host not counted)
+    # The App Host licence (5000 EPS / 200000 FPM) has no pool allocation, so it adds nothing to the entitlement or the allocation
+    assert out["eps"]["licensed"] == 1000 and out["fpm"]["licensed"] == 25000 and out["eps"]["allocated"] == 1000 and out["fpm"]["allocated"] == 25000
+    assert out["eps"]["unallocated"] == 0 and out["fpm"]["unallocated"] == 0
+    assert out["eps"]["deployed_capacity"] == 6000 and out["fpm"]["deployed_capacity"] == 225000     # raw deployed records, kept apart
     assert out["eps"]["current"] == 160 and out["eps"]["peak"] == 639 and out["fpm"]["peak"] == 29
-    assert 2.0 < out["eps"]["consumption_pct"] < 3.5
+    assert out["eps"]["consumption_pct"] == 16.0 and out["eps"]["peak_pct"] == 63.9 and out["eps"]["capacity_basis"].startswith("Allocated")
     assert out["license_status"] == "Deployed" and out["perpetual"] is True and out["expiration_label"] == "Perpetual"
     assert {r["status"] for r in out["licenses"]} == {"Deployed", "Disabled"}
 
@@ -305,7 +308,8 @@ def test_report_rows_use_corrected_data(tmp_path):
     summary = dict(deploy_lic.lic_summary_rows(out))
     assert summary["License status"] == "Deployed" and summary["Expiration"] == "Perpetual"
     usage = {r[0]: r for r in deploy_lic.lic_usage_rows(out)}
-    assert usage["EPS"][1] == "6,000" and usage["FPM"][1] == "225,000"
+    assert usage["EPS"][1] == "1,000" and usage["FPM"][1] == "25,000"         # Allocated column
+    assert usage["EPS"][2] == "1,000" and usage["EPS"][5] == "16.0%"           # entitlement, utilisation of the allocation
     assert any(r[5] == "Disabled" for r in deploy_lic.lic_record_rows(out))
     assert "scanned" in deploy_lic.lic_discovery_text(out)
     assert deploy_lic.ha_text({"ha": {"pairs": [], "evidence": [{"source": "managedhost"}], "conclusion": "not_configured"}}).startswith("High availability: not configured")

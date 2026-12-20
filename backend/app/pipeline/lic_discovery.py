@@ -185,9 +185,14 @@ def discover(idx, key_rows: list[Row], hist_rows: list[Row], pool_rows: list[Row
                                "file": r.get("file"), "source": r["source"], "status": r["status"]})
     if not cap:
         values += scan["text_values"]
+    src_files = {}
+    for tbl in ("license_key", "license_history", "license_pool_allocation", "serverhost", "managedhost"):
+        found = idx.find(rf"(^|/){tbl}\.[^/]*$")
+        if found:
+            src_files[tbl] = found[0]
     pending = [h.get("hostname") or h["id"] for h in (dep or {}).get("hosts", []) if str(h.get("license_changed")).lower() == "true"]
     return {
-        "records": records, "pool": lp.parse_pool(pool_rows, hosts), "as_of": as_of.isoformat(),
+        "records": records, "pool": lp.parse_pool(pool_rows, hosts), "as_of": as_of.isoformat(), "source_files": src_files,
         "discovery": {
             "files_scanned": scan["files_scanned"], "files_with_references": scan["files_with_references"], "references": scan["references"],
             "term_totals": scan["term_totals"], "terms_searched": TERMS, "skipped": scan["skipped"], "methods": methods,

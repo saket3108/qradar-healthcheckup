@@ -88,7 +88,7 @@ def _metric(name: str, licensed: float | None, history: list[dict], current: flo
 
 
 _CAPACITY_NOTE = {
-    "deployed": "deployed licences on active hosts that have not expired",
+    "deployed": "deployed licences on active hosts that have not expired and feed the licence pool; utilisation is measured against the EPS/FPM allocated in the pool",
     "fallback": "no deployed, unexpired licence was found; every non-disabled licence is shown",
 }
 
@@ -97,25 +97,39 @@ def _fmt(n: float | int | None) -> str:
     return f"{int(n):,}" if n is not None else "Not Available"
 
 
+APP_HOST_REASON = ("App Host licence: no EPS/FPM is allocated to this host in license_pool_allocation, so it adds no event or flow capacity to the licence pool "
+                   "(an App Host runs applications; it is not an event or flow processor)")
+
+
 def summarise_records(disc: dict[str, Any] | None, now: datetime) -> dict[str, Any]:
     """Collapse decoded licence records into the entitlement figures the page shows.  Nothing is estimated.
 
     A record is entitlement when it is a *current* ``license_key`` row, deployed, not expired, on a host that is not deleted and carries
-    EPS or FPM.  EPS uses the limit that matches the holding host's role (console / non-console).  Every other row is listed with the reason
-    it was left out, so the total can be audited."""
+    EPS or FPM, and it contributes to the licence pool.  An App Host licence contributes only when the pool actually allocates EPS/FPM to
+    its host.  EPS uses the limit that matches the holding host's role (console / non-console).  Every other row is listed with the reason
+    it was left out, so the total can be audited.  ``*_deployed`` is the raw sum of every deployed, active licence including non-pool ones."""
     recs = (disc or {}).get("records", [])
+    pool_hosts = {str(p.get("serverhost_id")) for p in (disc or {}).get("pool", []) if (p.get("allocated_eps") or p.get("allocated_fpm")) and p.get("serverhost_id")}
     cur = [r for r in recs if r.get("current")]
     cap = [r for r in cur if r.get("event_limit") or r.get("console_event_limit") or r.get("flow_limit")]
-    counted = [r for r in cap if r["status"] == "Deployed"]
+
+    def not_pool(r: dict[str, Any]) -> bool:
+        return bool(r.get("is_app_host")) and str(r.get("serverhost_id")) not in pool_hosts
+    deployed_all = [r for r in cap if r["status"] == "Deployed"]
+    counted = [r for r in deployed_all if not not_pool(r)]
     basis = "deployed"
     if not counted:
-        counted = [r for r in cap if r["status"] != "Disabled"]
+        counted = [r for r in cap if r["status"] != "Disabled" and not not_pool(r)]
         basis = "fallback"
+    for r in cap:                                        # record the decision on the record itself, so the GUI and the reports can show it
+        r["pool_contribution"] = {"counted": r in counted, "reason": None if r in counted else (APP_HOST_REASON if not_pool(r) and r["status"] == "Deployed" else None)}
 
     def ev(r: dict[str, Any]) -> int:
         return (r["event_limit"] if r.get("event_limit") is not None else r.get("console_event_limit")) or 0
     eps = sum(ev(r) for r in counted) if counted else None
     fpm = sum(r["flow_limit"] or 0 for r in counted) if counted else None
+    eps_deployed = sum(ev(r) for r in deployed_all) if deployed_all else None
+    fpm_deployed = sum(r["flow_limit"] or 0 for r in deployed_all) if deployed_all else None
     dated = [r for r in counted if r.get("expiration")]
     expiry = min((r["expiration"] for r in dated), default=None)
     perpetual = bool(counted) and not dated and all(r.get("perpetual") for r in counted)
@@ -136,7 +150,8 @@ def summarise_records(disc: dict[str, Any] | None, now: datetime) -> dict[str, A
     excluded: list[dict[str, Any]] = []
     for r in cap:
         if r["id"] not in counted_ids:
-            excluded.append({"id": r["id"], "identity": r.get("identity"), "host": r.get("hostname"), "reason": reasons.get(r["status"], r["status"]), "eps": ev(r), "fpm": r.get("flow_limit") or 0})
+            why = APP_HOST_REASON if not_pool(r) and r["status"] == "Deployed" else reasons.get(r["status"], r["status"])
+            excluded.append({"id": r["id"], "identity": r.get("identity"), "host": r.get("hostname"), "reason": why, "eps": ev(r), "fpm": r.get("flow_limit") or 0})
     n_addon = sum(1 for r in cur if r not in cap)
     n_hist = sum(1 for r in recs if not r.get("current"))
     by_mh: dict[str, int] = {}
@@ -146,23 +161,27 @@ def summarise_records(disc: dict[str, Any] | None, now: datetime) -> dict[str, A
     stale = [r for r in counted if r.get("serverhost_removed")]
     unknown_role = [r for r in counted if r.get("is_console") is None]
     tmpl = [r for r in counted if is_template(r)]
+    app_hosts = [r for r in deployed_all if not_pool(r)]
     lower_eps = (eps or 0) - sum(ev(r) for r in tmpl) if eps is not None else None
     lower_fpm = (fpm or 0) - sum(r["flow_limit"] or 0 for r in tmpl) if fpm is not None else None
     calc = {
         "template_value_records": {"records": len(tmpl), "eps": sum(ev(r) for r in tmpl), "fpm": sum(r["flow_limit"] or 0 for r in tmpl), "lower_bound_eps": lower_eps, "lower_bound_fpm": lower_fpm},
+        "app_host_records": {"records": len(app_hosts), "eps": sum(ev(r) for r in app_hosts), "fpm": sum(r["flow_limit"] or 0 for r in app_hosts), "ids": [r["id"] for r in app_hosts]},
+        "deployed_capacity": {"eps": eps_deployed, "fpm": fpm_deployed, "records": len(deployed_all)},
         "records_read": len(cur), "records_counted": len(counted), "records_excluded": len(excluded) + n_addon + n_hist,
-        "excluded": excluded[:60], "excluded_summary": {"expired_or_undeployed_or_removed": len(excluded), "add_on_licences_without_eps_fpm": n_addon, "history_rows_not_counted": n_hist},
+        "excluded": excluded[:60], "excluded_summary": {"expired_or_undeployed_or_removed": len(excluded) - len(app_hosts), "app_host_licences_not_in_pool": len(app_hosts),
+                                                         "add_on_licences_without_eps_fpm": n_addon, "history_rows_not_counted": n_hist},
         "console_licences": sum(1 for r in counted if r.get("is_console")), "non_console_licences": sum(1 for r in counted if r.get("is_console") is False),
         "role_unknown_licences": len(unknown_role),
         "managed_hosts_with_multiple_licences": sum(1 for v in by_mh.values() if v > 1),
         "on_removed_serverhost": {"records": len(stale), "eps": sum(ev(r) for r in stale), "fpm": sum(r["flow_limit"] or 0 for r in stale)},
         "temporary_counted": sum(1 for r in counted if r.get("type") == "temporary"),
-        "rule": "Deployed, unexpired current licence_key rows whose managed host is not deleted. EPS uses consoleEventLimit for the Console and nonConsoleEventLimit for managed hosts (the lower consoleEventLimit when the host role is unknown); FPM uses flowLimit. Licence history, expired, undeployed and add-on (QVM/QRM/Forensics) rows are not counted. Rows are never de-duplicated by activation key: one key legitimately covers many hosts.",
+        "rule": "Deployed, unexpired current licence_key rows whose managed host is not deleted and that contribute to the licence pool. EPS uses consoleEventLimit for the Console and nonConsoleEventLimit for managed hosts (the lower consoleEventLimit when the host role is unknown); FPM uses flowLimit. Licence history, expired, undeployed, App Host and add-on (QVM/QRM/Forensics) rows are not counted. Rows are never de-duplicated by activation key: one key legitimately covers many hosts.",
         "removed_serverhost_note": ("Licence rows that point at a removed serverhost are still counted: leaving them out would make the licensed total smaller than the EPS the pool has allocated, which a working pool cannot do."
                                     if stale else None),
     }
-    return {"eps_licensed": eps, "fpm_licensed": fpm, "expiry": expiry, "type": ", ".join(types) or None, "perpetual": perpetual,
-            "status": status, "basis": basis, "basis_note": _CAPACITY_NOTE[basis] if counted else None,
+    return {"eps_licensed": eps, "fpm_licensed": fpm, "eps_deployed": eps_deployed, "fpm_deployed": fpm_deployed, "expiry": expiry, "type": ", ".join(types) or None,
+            "perpetual": perpetual, "status": status, "basis": basis, "basis_note": _CAPACITY_NOTE[basis] if counted else None,
             "counted_ids": [r["id"] for r in counted], "apps_licensed": None, "calculation": calc}
 
 
@@ -174,8 +193,9 @@ def is_template(r: dict[str, Any]) -> bool:
 
 
 def reconcile(licensed: float | None, allocated: float | None, unit: str, lower: float | None = None) -> dict[str, Any]:
-    """Compare the entitlement computed from licence records with the shared pool's allocation.  QRadar never allows the pool to be
-    over-allocated while it is working, so allocated > licensed means the licence records and the pool disagree."""
+    """Compare the entitlement (licence records that feed the pool) with the shared pool's allocation.  QRadar never allows the pool to be
+    over-allocated while it is working, so allocated > entitlement means the licence records and the pool disagree.  ``unallocated`` is the
+    entitlement the pool has not handed out (what License Pool Management shows as Unallocated)."""
     r: dict[str, Any] = {"licensed": licensed, "allocated": allocated, "unallocated": None, "status": "not_validated", "note": None, "lower_bound": lower}
     if licensed is None:
         r["note"] = f"No licensed {unit} could be determined from the licence records."
@@ -186,7 +206,7 @@ def reconcile(licensed: float | None, allocated: float | None, unit: str, lower:
         if allocated > licensed:
             r["status"] = "conflict"
             r["note"] = (f"The pool allocates {_fmt(allocated)} {unit} but the licence records only add up to {_fmt(licensed)}: a working QRadar pool cannot be "
-                         f"over-allocated, so the licence records are incomplete or inconsistent. Utilisation is not calculated against this value.")
+                         f"over-allocated, so the licence records and the pool disagree. Utilisation is calculated against the pool allocation; the total entitlement is not shown as validated.")
         elif lower is not None and lower < licensed and lower >= allocated:
             r["status"] = "unconfirmed"
             r["note"] = (f"Licensed {unit} is {_fmt(licensed)}, of which {_fmt(licensed - lower)} comes from records that carry QRadar's temporary-key default values. "
@@ -194,8 +214,8 @@ def reconcile(licensed: float | None, allocated: float | None, unit: str, lower:
                          f"confirm the {unit} total in License Pool Management. Usage is low against both values.")
         else:
             r["status"] = "consistent"
-            r["note"] = (f"Licensed {unit} ({_fmt(licensed)}) covers the {_fmt(allocated)} allocated from the pool, leaving {_fmt(licensed - allocated)} {unit} unallocated. "
-                         f"This confirms the licensed value is not too low; the bundle has no License Pool Management total, so it cannot confirm it is not too high.")
+            r["note"] = (f"The licences that feed the pool add up to {_fmt(licensed)} {unit}; {_fmt(allocated)} is allocated, leaving {_fmt(licensed - allocated)} {unit} unallocated "
+                         f"(derived from the licence records and the pool allocation).")
     return r
 
 
@@ -207,6 +227,49 @@ def pool_figures(pool: list[dict[str, Any]]) -> dict[str, Any]:
     return {"allocated_eps": tot("allocated_eps"), "allocated_fpm": tot("allocated_fpm"), "average_eps": tot("average_eps"),
             "average_fpm": tot("average_fpm"), "peak_eps": tot("peak_eps"), "peak_fpm": tot("peak_fpm"),
             "calculated_at": next((p["calculated_at"] for p in pool if p.get("calculated_at")), None)}
+
+
+def evidence(disc: dict[str, Any], lic: dict[str, Any], pool: dict[str, Any], eps: dict[str, Any], fpm: dict[str, Any]) -> list[dict[str, Any]]:
+    """One row per licensing value: where it came from, what was read, what it became and how it was calculated."""
+    files = disc.get("source_files") or {}
+    out: list[dict[str, Any]] = []
+    counted = set(lic.get("counted_ids") or [])
+
+    def add(metric: str, component: str, value: Any, *, table: str, record: Any, host: Any, extracted: str, method: str, status: str, file: str | None = None) -> None:
+        out.append({"metric": metric, "component": component, "source_file": file or files.get(table), "source_table": table, "record_id": record, "host": host,
+                    "extracted": extracted, "normalised": value, "method": method, "status": status})
+    for r in disc.get("records", []):
+        if not r.get("current"):
+            continue
+        tbl = r.get("source") or "license_key"
+        base = dict(table=tbl, record=r.get("id"), host=r.get("hostname"), file=r.get("file"))
+        in_pool = r.get("id") in counted
+        why = (r.get("pool_contribution") or {}).get("reason") or (f"{r['status']}: not counted" if r["status"] != "Deployed" else None)
+        if r.get("event_limit") is not None:
+            lim = "nonConsoleEventLimit" if r.get("is_console") is False and r.get("non_console_event_limit") is not None else "consoleEventLimit"
+            add("EPS", "entitlement" if in_pool else "excluded", r["event_limit"], extracted=f"{lim}={r['event_limit']} ({r.get('identity')})",
+                method=r.get("event_limit_basis") or lim, status="validated" if in_pool else f"excluded - {why}", **base)
+        if r.get("flow_limit") is not None:
+            add("FPM", "entitlement" if in_pool else "excluded", r["flow_limit"], extracted=f"flowLimit={r['flow_limit']} ({r.get('identity')})",
+                method="licence flowLimit (flows per minute)", status="validated" if in_pool else f"excluded - {why}", **base)
+    for p in disc.get("pool", []):
+        base = dict(table="license_pool_allocation", record=p.get("id"), host=p.get("hostname"))
+        raw = p.get("raw") or {}
+        for metric, key, unit_keys in (("EPS", "eps", ("allocated_eps_rate", "average_eps_rate", "peak_eps_rate")), ("FPM", "fpm", ("allocated_fps_rate", "average_fps_rate", "peak_fps_rate"))):
+            for comp, col, field in zip(("allocated", "current", "peak"), unit_keys, (f"allocated_{key}", f"average_{key}", f"peak_{key}")):
+                if p.get(field) is not None:
+                    add(metric, comp, p[field], extracted=f"{col}={raw.get(col)}", method={"allocated": "pool allocation of this host", "current": "pool average rate at its last calculation",
+                                                                                          "peak": "pool recorded peak rate"}[comp], status="validated", **base)
+    for name, m in (("EPS", eps), ("FPM", fpm)):
+        add_row = dict(table="derived", record=None, host="deployment")
+        if m.get("unallocated") is not None:
+            add(name, "unallocated", m["unallocated"], extracted=f"entitlement {m['reconciliation']['licensed']} - allocated {m['allocated']}", method="entitlement minus allocated",
+                status="derived", **add_row)
+        if m.get("capacity") is not None and m.get("consumption_pct") is not None:
+            add(name, "utilisation", m["consumption_pct"], extracted=f"current {m['current']} / {m.get('capacity_basis')} {m['capacity']}", method="current / allocated x 100", status="derived", **add_row)
+        if m.get("capacity") is not None and m.get("peak_pct") is not None:
+            add(name, "peak_utilisation", m["peak_pct"], extracted=f"peak {m['peak']} / {m.get('capacity_basis')} {m['capacity']}", method="peak / allocated x 100", status="derived", **add_row)
+    return out
 
 
 def _hint(usage: dict[str, Any] | None, key: str) -> dict[str, Any]:
@@ -224,10 +287,10 @@ def analyse_licensing(lic: dict[str, Any], eps_hist: list[dict], fpm_hist: list[
     pool = pool_figures(disc.get("pool", []))
     if disc.get("records"):
         lic = {**lic, **{k: v for k, v in summarise_records(disc, now).items() if v is not None or k in ("status", "perpetual")}}
-    def build(name: str, key: str, hist: list[dict], legacy: float | None, unit: str) -> dict[str, Any]:
+    def build(name: str, key: str, hist: list[dict], legacy: float | None, unit: str, cap_value: float | None) -> dict[str, Any]:
         pool_avg, pool_peak = pool[f"average_{key}"], pool[f"peak_{key}"]
         u = _hint(usage, key)
-        lv = lic.get(f"{key}_licensed")
+        lv = cap_value
         if pool_avg is not None:
             return _metric(name, lv, hist, pool_avg, unit, pool_peak, pool_avg, "license_pool_allocation (licence pool average at its last calculation)")
         if hist:
@@ -238,22 +301,29 @@ def analyse_licensing(lic: dict[str, Any], eps_hist: list[dict], fpm_hist: list[
         return _metric(name, lv, hist, legacy, unit, pool_peak, None, "managedhost / log source rates" if legacy is not None else None,
                        "sum of the per-host or per-log-source rates recorded in the QRadar database" if legacy is not None else None)
 
-    eps = build("EPS", "eps", eps_hist, current_eps, "events/s")
-    fpm = build("FPM", "fpm", fpm_hist, current_fpm, "flows/min")
     tv = (lic.get("calculation") or {}).get("template_value_records") or {}
     rec_eps = reconcile(lic.get("eps_licensed"), pool["allocated_eps"], "EPS", tv.get("lower_bound_eps"))
     rec_fpm = reconcile(lic.get("fpm_licensed"), pool["allocated_fpm"], "FPM", tv.get("lower_bound_fpm"))
-    for m, rc in ((eps, rec_eps), (fpm, rec_fpm)):          # never rate usage against an entitlement the pool contradicts
+
+    def denominator(rc: dict[str, Any]) -> tuple[float | None, str | None]:
+        """The capacity every utilisation figure is measured against: the pool allocation when there is one, otherwise the entitlement."""
+        if rc["allocated"]:
+            return rc["allocated"], "allocated"
+        if rc["licensed"]:
+            return rc["licensed"], "licensed"
+        return None, None
+    d_eps, d_eps_basis = denominator(rec_eps)
+    d_fpm, d_fpm_basis = denominator(rec_fpm)
+    eps = build("EPS", "eps", eps_hist, current_eps, "events/s", d_eps)
+    fpm = build("FPM", "fpm", fpm_hist, current_fpm, "flows/min", d_fpm)
+    for m, rc, dv, db, key in ((eps, rec_eps, d_eps, d_eps_basis, "eps"), (fpm, rec_fpm, d_fpm, d_fpm_basis, "fpm")):
         m["reconciliation"] = rc
         m["allocated"], m["unallocated"] = rc["allocated"], rc["unallocated"]
-        if rc["status"] == "unconfirmed" and rc["lower_bound"]:        # show the worst case as well, so the reader sees the risk does not depend on the open question
-            m["conservative_peak_pct"] = round(100 * m["peak"] / rc["lower_bound"], 2) if m.get("peak") is not None else None
-            m["conservative_pct"] = round(100 * m["current"] / rc["lower_bound"], 2) if m.get("current") is not None else None
-        if rc["status"] == "conflict":
-            m["consumption_pct"] = m["peak_pct"] = None
-            m["risk"] = "unknown"
-            m["forecast"] = []
-            m["usage"].update(status="unvalidated", meter=False, text="Licensed value not validated against the licence pool", reason=rc["note"])
+        m["capacity"], m["capacity_basis"] = dv, ("Allocated from the licence pool" if db == "allocated" else "Licensed capacity (no licence pool allocation found)" if db else None)
+        m["deployed_capacity"] = lic.get(f"{key}_deployed")
+        # total entitlement is only shown when the licence records and the pool agree; a conflict means the records cannot be trusted as a total
+        m["licensed"] = None if rc["status"] == "conflict" else rc["licensed"]
+        m["entitlement_status"] = rc["status"]
     expiry_days = None
     if lic.get("expiry"):
         try:
@@ -271,7 +341,7 @@ def analyse_licensing(lic: dict[str, Any], eps_hist: list[dict], fpm_hist: list[
         worst = "high"
     recs = disc.get("records", [])
     status = lic.get("status") or ("Expired" if expiry_days is not None and expiry_days < 0 else None)
-    has_values = bool(lic.get("eps_licensed") or lic.get("fpm_licensed") or eps_hist or fpm_hist)
+    has_values = bool(lic.get("eps_licensed") or lic.get("fpm_licensed") or pool["allocated_eps"] or pool["allocated_fpm"] or eps_hist or fpm_hist)
     dd = disc.get("discovery") or {}
     has_data = bool(has_values or recs or disc.get("pool") or dd.get("values_found"))
     if lic.get("perpetual"):
@@ -284,12 +354,14 @@ def analyse_licensing(lic: dict[str, Any], eps_hist: list[dict], fpm_hist: list[
             "expiry": lic.get("expiry"), "expiry_days": expiry_days, "expiration_label": label, "perpetual": bool(lic.get("perpetual")),
             "license_status": status, "license_type": lic.get("type"), "capacity_basis": lic.get("basis_note"),
             "utilisation_risk": worst, "has_data": has_data, "counted_ids": lic.get("counted_ids") or [],
-            "licensed_validated": bool(lic.get("eps_licensed") or lic.get("fpm_licensed")) and "conflict" not in (rec_eps["status"], rec_fpm["status"]),
+            "licensed_validated": bool(d_eps or d_fpm),
             "entitlement_confirmed": rec_eps["status"] == "consistent" and rec_fpm["status"] == "consistent",
+            "evidence": evidence(disc, lic, pool, eps, fpm),
             "usage_validated": bool(eps["usage"]["meter"] or fpm["usage"]["meter"]),
             "calculation": {**(lic.get("calculation") or {}), "eps": rec_eps, "fpm": rec_fpm},
             "licenses": recs, "pool": disc.get("pool", []), "pool_totals": pool, "discovery": dd, "as_of": disc.get("as_of"),
-            "assumptions": ["Flow figures are flows per minute: allocated_fps_rate equals the licence flowLimit, which is a per-minute limit.",
+            "assumptions": ["Utilisation is measured against the EPS/FPM allocated in the licence pool; the total entitlement, the deployed licence records, the allocation, the current rate and the peak are separate figures.",
+                            "Flow figures are flows per minute: allocated_fps_rate equals the licence flowLimit, which is a per-minute limit.",
                             "Current EPS/FPM are the licence pool's average rate at its last calculation; peak is the pool's recorded peak."]
             if disc.get("pool") else []}
 

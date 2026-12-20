@@ -112,7 +112,7 @@ def test_missing_eps_usage_is_usage_data_not_available_with_no_fake_values():
         assert m["risk"] == "unknown"
     assert out["licensed_validated"] is True and out["usage_validated"] is False
     assert deploy_lic.meter_text(out["eps"], "EPS") == "Usage Data Not Available"
-    assert deploy_lic.lic_usage_rows(out)[0][2:5] == ["Not Available In Bundle", "Not Available In Bundle", "Usage Data Not Available"]
+    assert deploy_lic.lic_usage_rows(out)[0][3:6] == ["Not Available In Bundle", "Not Available In Bundle", "Usage Data Not Available"]
 
 
 def test_valid_eps_usage_populates_the_meter_75_percent():

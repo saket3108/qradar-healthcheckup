@@ -27,7 +27,7 @@ describe("EPS Capacity dashboard", () => {
   it("shows licensed, allocated, available, average, peak and utilisation from the real values", async () => {
     await open("eps");
     const d = await screen.findByTestId("eps-capacity");
-    for (const [label, value] of [["Licensed EPS", "6,000"], ["Allocated EPS", "1,000"], ["Available EPS", "5,000"], ["Average EPS", "160.0"], ["Peak EPS", "625.0"]] as const) {
+    for (const [label, value] of [["Total entitlement (EPS)", "6,000"], ["Allocated EPS", "1,000"], ["Available EPS", "5,000"], ["Average EPS", "160.0"], ["Peak EPS", "625.0"]] as const) {
       const k = within(d).getAllByText(label).map((el) => el.closest("div")!.parentElement!).find((x) => x.className.includes("card-surface"))!;
       expect(k.textContent).toContain(value);
     }

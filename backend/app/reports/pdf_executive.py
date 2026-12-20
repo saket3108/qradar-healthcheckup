@@ -305,7 +305,7 @@ def licensing(model: dict[str, Any], st: dict) -> list[Any]:
     if eps_report.has_data(eh):
         ev = eps_report.view(eh)
         k = {r[0]: r[1] for r in eps_report.kpi_rows(eh, ev)[1:]}
-        story.append(kpi_row([("Licensed EPS", k.get("Licensed EPS", "n/a").replace(" EPS", ""), None), ("Allocated", k.get("Applicable capacity", "n/a").replace(" EPS", ""), None),
+        story.append(kpi_row([("Entitlement", k.get("Total entitlement", "n/a").replace(" EPS", ""), None), ("Allocated", k.get("Applicable capacity", "n/a").replace(" EPS", ""), None),
                               ("Current EPS", k.get("Current EPS", "n/a").replace(" EPS", ""), None), ("Average EPS", k.get("Overall Average EPS", "n/a").replace(" EPS", ""), None),
                               ("Peak EPS", k.get("Peak EPS", "n/a").replace(" EPS", ""), None), ("Peak utilisation", k.get("Peak Utilization", "n/a"), None)], st))
         story += [Spacer(1, 6), img(eps_report.chart_png(ev), 160, 70)]
@@ -316,7 +316,7 @@ def licensing(model: dict[str, Any], st: dict) -> list[Any]:
         story.append(Paragraph("No licence information was present in the collected bundle. " + deploy_lic.lic_discovery_text(lic), st["B"]))
     if lic.get("has_data"):
         story += [Paragraph("Licence utilisation", st["H2"]),
-                  tbl([["Metric", "Licensed", "Current", "Peak", "Usage", "Risk"]] + deploy_lic.lic_usage_rows(lic), cw(26, 28, 28, 28, 30, 30), st)]
+                  tbl([deploy_lic.LIC_USAGE_HEAD] + deploy_lic.lic_usage_rows(lic), cw(*deploy_lic.LIC_USAGE_MM), st)]
         story += [Paragraph(esc(n), st["Small"]) for n in deploy_lic.lic_validation_notes(lic)]
     return story + comment(model, st, "licensing")
 

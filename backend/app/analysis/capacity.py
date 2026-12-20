@@ -233,7 +233,7 @@ def environment_eps(lic: dict[str, Any] | None, host_views: list[dict[str, Any]]
     return {"licensed": licensed, "allocated": allocated, "unallocated": free, "average": avg, "peak": peak, "max_observed": max_obs, "p95": p95, "p95_reason": None if p95 is not None else p95_reason,
             "current": _num(e.get("current")), "available": free, "average_util_pct": pct(avg, allocated), "peak_util_pct": pct(peak, allocated),
             "average_util_licensed_pct": pct(avg, licensed), "peak_util_licensed_pct": pct(peak, licensed), "calculated_at": calc,
-            "metrics": [metric("Licensed EPS", licensed, "EPS", host="deployment", window="deployed, unexpired licences", collected_at=lic.get("as_of"), source="licence keys", validation="validated" if lic.get("licensed_validated") else "derived"),
+            "metrics": [metric("Total entitlement (EPS)", licensed, "EPS", host="deployment", window="licences that feed the pool", collected_at=lic.get("as_of"), source="licence keys", validation="validated" if lic.get("licensed_validated") else "derived"),
                         metric("Allocated EPS", allocated, "EPS", host="deployment", window="licence pool", collected_at=calc, source="licence pool", validation="validated"),
                         metric("Unallocated EPS in pool", free, "EPS", host="deployment", window="licensed - allocated", collected_at=calc, source="derived", validation="derived"),
                         metric("Average EPS", avg, "EPS", host="deployment", window="licence pool average at its last calculation", collected_at=calc, source="licence pool", validation="validated"),

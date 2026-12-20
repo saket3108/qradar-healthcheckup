@@ -517,10 +517,42 @@ describe("analysis tabs render real assessment data", () => {
     expect(banner).toHaveTextContent("temporary-key defaults");
     const calc = screen.getByTestId("lic-calc");
     expect(calc).toHaveTextContent("176 of 205 current records");
-    expect(calc).toHaveTextContent("1,144,215 EPS");
+    expect(calc).toHaveTextContent("Total EPS entitlement (licences feeding the pool)1,144,215");
     expect(calc).toHaveTextContent("Verify in License Pool Management");
     expect(screen.getAllByText(/1,144,215/).length).toBeGreaterThan(1);       // table, KPI and calculation agree
     expect(screen.queryByText("919,215")).not.toBeInTheDocument();
+  });
+
+  it("licensing measures utilisation against the allocation and shows entitlement and the App Host licence separately", async () => {
+    const lic = JSON.parse(JSON.stringify(fx.licensing));
+    const rc = (lic_: number, alloc: number) => ({ licensed: lic_, allocated: alloc, unallocated: lic_ - alloc, lower_bound: null, status: "consistent", note: "ok" });
+    const metric = (m: any, unit: string, cap: number, cur: number, peak: number) => ({ ...m, licensed: cap, allocated: cap, unallocated: 0, capacity: cap, capacity_basis: "Allocated from the licence pool", deployed_capacity: cap * 6, current: cur, average: cur, peak,
+      consumption_pct: Math.round((cur / cap) * 10000) / 100, peak_pct: Math.round((peak / cap) * 10000) / 100, series: [], forecast: [], trend: null, days_to_limit: null, risk: "low", usage: { ...m.usage, status: "validated", meter: true, reason: null }, reconciliation: rc(cap, cap), unit });
+    lic.licensing.eps = metric(lic.licensing.eps, "EPS", 1000, 160, 625);
+    lic.licensing.fpm = metric(lic.licensing.fpm, "FPM", 25000, 10, 29);
+    lic.licensing.calculation = {
+      records_read: 2, records_counted: 1, records_excluded: 5, rule: "rule", removed_serverhost_note: null, excluded: [], excluded_summary: { expired_or_undeployed_or_removed: 2, app_host_licences_not_in_pool: 1, add_on_licences_without_eps_fpm: 0, history_rows_not_counted: 4 },
+      console_licences: 1, non_console_licences: 0, role_unknown_licences: 0, managed_hosts_with_multiple_licences: 0, temporary_counted: 0, on_removed_serverhost: { records: 0, eps: 0, fpm: 0 },
+      template_value_records: { records: 0, eps: 0, fpm: 0, lower_bound_eps: null, lower_bound_fpm: null }, deployed_capacity: { eps: 6000, fpm: 225000, records: 2 },
+      app_host_records: { records: 1, eps: 5000, fpm: 200000, ids: ["202"] }, eps: rc(1000, 1000), fpm: rc(25000, 25000),
+    };
+    lic.licensing.licenses = [{ id: "202", source: "license_key", hostname: "v1-8392554", host_status: "Active", identity: "QRadar SIEM App Host 4000", category: null, kind: "App Host", console_event_limit: 5000, non_console_event_limit: 5000, event_limit: 5000, flow_limit: 200000, expiration: null, perpetual: true,
+      status: "Deployed", current: true, notes: [], is_app_host: true, pool_contribution: { counted: false, reason: "App Host licence: no EPS/FPM is allocated" } }];
+    lic.licensing.evidence = [{ metric: "EPS", component: "allocated", source_file: "DB_Dumps/license_pool_allocation.sql", source_table: "license_pool_allocation", record_id: "1", host: "deep", extracted: "allocated_eps_rate=1000", normalised: 1000, method: "pool allocation of this host", status: "validated" }];
+    mockApi({ [`GET /api/assessments/${AID}/licensing`]: lic }); open("licensing");
+    const table = await screen.findByRole("table", { name: "Licence usage" });
+    expect(table).toHaveTextContent("Allocated");
+    expect(table).toHaveTextContent("Entitlement");
+    const eps = within(table).getByText("EPS").closest("tr")!;
+    expect(eps).toHaveTextContent("1,000");
+    expect(eps).toHaveTextContent("16.0%");
+    expect(within(table).getByText("FPM").closest("tr")).toHaveTextContent("25,000");
+    expect(table).not.toHaveTextContent("6,000");                                    // the App Host licence never becomes the denominator
+    expect(screen.getByTestId("lic-calc")).toHaveTextContent("App Host licence (not counted)");
+    expect(screen.getByTestId("lic-calc")).toHaveTextContent("6,000 EPS / 225,000 FPM");
+    expect(screen.getByTestId("lic-evidence")).toHaveTextContent("license_pool_allocation");
+    expect(screen.getByText("App Host · not in pool")).toBeInTheDocument();
+    expect(screen.getAllByText("Allocated EPS").length).toBeGreaterThan(0);
   });
 
   it("health score tab shows engine breakdown", async () => {

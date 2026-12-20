@@ -46,7 +46,8 @@ def kpi_rows(h: dict[str, Any], v: dict[str, Any]) -> list[list[Any]]:
     a, thr = v["assessment"], v["threshold"]["value"]
     peak = a.get("peak_used") if a.get("peak_used") is not None else v.get("peak_60s")
     return [["Metric", "Value", "Basis"],
-            ["Licensed EPS", n(h.get("licensed")), "deployed, unexpired licences"],
+            ["Allocated EPS (pool)", n(h.get("allocated_total")), "License Pool Management - the utilisation basis"],
+            ["Total entitlement", n(h.get("licensed")), "licences that feed the pool (when validated)"],
             ["Applicable capacity", n(thr), (v["threshold"]["basis"] or NA) + (f" ({v['threshold']['source']})" if thr else "")],
             ["Current EPS", n(v["current"], 1), "latest validated sample"],
             ["Overall Average EPS", n(v["average"], 1), f"all available history: {v['observation']['label']} ({v['observation']['span_text']}, {v['samples']} samples)"],
@@ -116,7 +117,7 @@ def pptx_payload(h: dict[str, Any]) -> dict[str, Any]:
     v = view(h)
     a = v["assessment"]
     peak = a.get("peak_used") if a.get("peak_used") is not None else v.get("peak_60s")
-    return {"has_data": True, "host": v["host"], "kpi": [["Licensed EPS", n(h.get("licensed"))], ["Overall Average EPS", n(v["average"], 1)], ["Peak EPS", n(peak, 1)], ["Peak Utilization", p(a.get("peak_pct"))]],
+    return {"has_data": True, "host": v["host"], "kpi": [["Allocated EPS", n(h.get("allocated_total") if h.get("allocated_total") is not None else h.get("licensed"))], ["Overall Average EPS", n(v["average"], 1)], ["Peak EPS", n(peak, 1)], ["Peak Utilization", p(a.get("peak_pct"))]],
             "period": f"All available history: {v['observation']['label']} ({v['observation']['span_text']})", "interval": v["interval"]["label"],
             "risk": a["risk"], "scenario": a.get("scenario") or "", "recommendation": a["recommendation"], "observation": a["observation"],
             "threshold_note": f"{v['threshold']['basis']}: {n(v['threshold']['value'])}" if v["threshold"]["value"] else "No threshold available"}

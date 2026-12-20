@@ -482,7 +482,7 @@ if (sec("licensing")) {
     else s.addText("EPS: " + L.eps_meter, { x: 0.4, y: 1.4, w: 2.9, h: 1.2, fontSize: 12, bold: true, color: GREY, valign: "top", fit: "shrink" });
     if (img("lic_fpm")) s.addImage({ data: img("lic_fpm"), x: 0.4, y: 3.2, w: 2.8, h: 1.8 });
     else s.addText("FPM: " + L.fpm_meter, { x: 0.4, y: 3.45, w: 2.9, h: 1.2, fontSize: 12, bold: true, color: GREY, valign: "top", fit: "shrink" });
-    table(s, ["Metric", "Licensed", "Current", "Peak", "Usage", "Risk"], L.rows, { x: 3.5, y: 1.2, w: 9.4, fontSize: 11 });
+    table(s, ["Metric", "Allocated", "Entitlement", "Current", "Peak", "Usage (of allocation)", "Risk"], L.rows, { x: 3.5, y: 1.2, w: 9.4, fontSize: 11 });
     table(s, ["Attribute", "Value"], L.summary, { x: 3.5, y: 2.5, w: 9.4, fontSize: 10, colW: [2.2, 7.2] });
     if (L.calc && L.calc.length) table(s, ["License calculation", "Value"], L.calc.slice(0, 6), { x: 3.5, y: 3.9, w: 9.4, fontSize: 8, colW: [2.2, 7.2] });
     if (L.notes && L.notes.length) s.addText(L.notes.join(" "), { x: 3.5, y: 5.75, w: 9.4, h: 0.6, fontSize: 8, color: GREY, fit: "shrink" });

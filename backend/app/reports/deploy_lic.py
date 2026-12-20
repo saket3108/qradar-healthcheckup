@@ -318,7 +318,8 @@ def meter_text(m: dict[str, Any] | None, unit: str) -> str:
     u = m.get("usage") or {}
     if u.get("status") == "validated":
         pct = m["consumption_pct"]
-        return f"{'<0.01' if pct < 0.01 else f'{pct:.1f}'}% ({m['current']:,.2f} / {m['licensed']:,.0f} {unit})"
+        cap = m.get("capacity") if m.get("capacity") is not None else m.get("licensed")
+        return f"{'<0.01' if pct < 0.01 else f'{pct:.1f}'}% ({m['current']:,.2f} / {cap:,.0f} {unit}{' allocated' if m.get('allocated') else ''})"
     return u.get("text") or USAGE_NA
 
 
@@ -334,16 +335,27 @@ def lic_summary_rows(lic: dict[str, Any]) -> list[list[str]]:
     return rows
 
 
+LIC_USAGE_HEAD = ["Metric", "Allocated", "Entitlement", "Current", "Peak", "Usage (of allocation)", "Risk"]
+LIC_USAGE_MM = (18, 24, 26, 22, 30, 28, 22)
+
+
+def _pct(v: float | None) -> str:
+    return "" if v is None else ("<0.01%" if 0 < v < 0.01 else f"{v:.{2 if v < 10 else 1}f}%")      # same precision rule as the GUI (fmtUsagePct)
+
+
 def lic_usage_rows(lic: dict[str, Any]) -> list[list[str]]:
+    """Allocated (the utilisation denominator), total entitlement, current, peak and usage - always kept as separate columns."""
     rows = []
     for m in (lic.get("eps"), lic.get("fpm")):
         if m:
             u = m.get("usage") or {}
             ok = u.get("status") == "validated"
-            rows.append([m["name"], _n(m.get("licensed")) if m.get("licensed") else UNABLE,
-                         f"{m['current']:,.2f}" if m.get("current") is not None else NOT_IN_BUNDLE,
-                         f"{m['peak']:,.2f}" if m.get("peak") is not None else NOT_IN_BUNDLE,
-                         ("<0.01%" if m["consumption_pct"] < 0.01 else f"{m['consumption_pct']:.1f}%") if ok else (u.get("text") or USAGE_NA), m.get("risk", "unknown") if ok else "not assessed"])
+            cap = m.get("capacity")
+            alloc = _n(m.get("allocated")) if m.get("allocated") is not None else (_n(cap) + " (licensed)" if cap else UNABLE)
+            ent = _n(m.get("licensed")) if m.get("licensed") is not None else "Not validated"
+            peak = f"{m['peak']:,.2f}" + (f" ({_pct(m['peak_pct'])})" if ok and m.get("peak_pct") is not None else "") if m.get("peak") is not None else NOT_IN_BUNDLE
+            rows.append([m["name"], alloc, ent, f"{m['current']:,.2f}" if m.get("current") is not None else NOT_IN_BUNDLE, peak,
+                         _pct(m["consumption_pct"]) if ok and m.get("consumption_pct") is not None else (u.get("text") or USAGE_NA), m.get("risk", "unknown") if ok else "not assessed"])
     return rows
 
 
@@ -352,12 +364,12 @@ def lic_record_rows(lic: dict[str, Any]) -> list[list[str]]:
     for r in lic.get("licenses") or []:
         events = r.get("event_limit") if r.get("event_limit") is not None else (r.get("console_event_limit") or 0)
         rows.append([str(r.get("identity") or r.get("id")), r.get("hostname") or "-", r.get("kind") or "-", _n(events) if events else "n/a",
-                     _n(r.get("flow_limit")), r.get("status") or "-", "Perpetual" if r.get("perpetual") else str(r.get("expiration") or "-")[:10]])
+                     _n(r.get("flow_limit")), (r.get("status") or "-") + (" - not in pool" if r.get("current") and r.get("is_app_host") and not (r.get("pool_contribution") or {}).get("counted", True) and r.get("status") == "Deployed" else ""), "Perpetual" if r.get("perpetual") else str(r.get("expiration") or "-")[:10]])
     return rows
 
 
 def lic_calc_rows(lic: dict[str, Any]) -> list[list[str]]:
-    """License Calculation Details: how the licensed EPS / FPM was derived, what was excluded, and how it compares with the pool."""
+    """License Calculation Details: allocated, entitlement, deployed capacity and how they were derived."""
     c = lic.get("calculation") or {}
     if not c:
         return []
@@ -365,22 +377,39 @@ def lic_calc_rows(lic: dict[str, Any]) -> list[list[str]]:
     ok = lambda v: _n(v) if v is not None else NOT_IN_BUNDLE
     state = {"consistent": "Consistent with pool allocation", "unconfirmed": "Not confirmed - verify in License Pool Management", "conflict": "Conflict with pool allocation"}
     t = c.get("template_value_records") or {}
-    rows = [["Licensed EPS / FPM", f"{ok(ex.get('licensed'))} EPS / {ok(fx.get('licensed'))} FPM"],
-            ["Allocated from pool", f"{ok(ex.get('allocated'))} EPS / {ok(fx.get('allocated'))} FPM"],
-            ["Unallocated", f"{ok(ex.get('unallocated'))} EPS / {ok(fx.get('unallocated'))} FPM"],
+    ah = c.get("app_host_records") or {}
+    dc = c.get("deployed_capacity") or {}
+    es = c.get("excluded_summary") or {}
+    rows = [["Allocated (pool) - utilisation basis", f"{ok(ex.get('allocated'))} EPS / {ok(fx.get('allocated'))} FPM"],
+            ["Total entitlement (licences feeding the pool)", f"{ok(ex.get('licensed'))} EPS / {ok(fx.get('licensed'))} FPM"],
+            ["Unallocated in the pool", f"{ok(ex.get('unallocated'))} EPS / {ok(fx.get('unallocated'))} FPM"],
+            ["Deployed licence records (all, incl. non-pool)", f"{ok(dc.get('eps'))} EPS / {ok(dc.get('fpm'))} FPM"],
             ["Licence records counted", f"{c.get('records_counted', 0)} of {c.get('records_read', 0)} current records"],
-            ["Records excluded", f"{(c.get('excluded_summary') or {}).get('expired_or_undeployed_or_removed', 0)} expired, undeployed or on a removed host; "
-                                 f"{(c.get('excluded_summary') or {}).get('add_on_licences_without_eps_fpm', 0)} add-on licences without EPS/FPM; "
-                                 f"{(c.get('excluded_summary') or {}).get('history_rows_not_counted', 0)} history rows"],
+            ["Records excluded", f"{es.get('expired_or_undeployed_or_removed', 0)} expired, undeployed or on a removed host; "
+                                 f"{es.get('app_host_licences_not_in_pool', 0)} App Host licence(s) with no pool allocation; "
+                                 f"{es.get('add_on_licences_without_eps_fpm', 0)} add-on licences without EPS/FPM; "
+                                 f"{es.get('history_rows_not_counted', 0)} history rows"],
             ["Validation", f"EPS: {state.get(ex.get('status'), 'Not validated')}; FPM: {state.get(fx.get('status'), 'Not validated')}"]]
+    if ah.get("records"):
+        rows.append(["App Host licence (not counted)", f"{ah['records']} record(s) carrying {_n(ah.get('eps'))} EPS / {_n(ah.get('fpm'))} FPM; no pool allocation to the App Host"])
     if t.get("records"):
         rows.append(["Temporary-key default values", f"{t['records']} counted records carry QRadar's temporary-key defaults ({_n(t.get('eps'))} EPS, {_n(t.get('fpm'))} FPM)"])
     return rows
 
 
+def lic_evidence_rows(lic: dict[str, Any], limit: int = 14) -> list[list[str]]:
+    """Source of each licensing value (table, record, host, extracted text, normalised value, method, status)."""
+    ev = [e for e in (lic.get("evidence") or []) if e.get("component") in ("entitlement", "allocated", "current", "peak")][:limit]
+    return [[f"{e['metric']} {e['component']}", e.get("source_table") or "-", str(e.get("record_id") or "-"), str(e.get("host") or "-"), str(e.get("extracted"))[:60],
+             _n(e.get("normalised")), str(e.get("status"))[:40]] for e in ev]
+
+
 def lic_validation_notes(lic: dict[str, Any]) -> list[str]:
     c = lic.get("calculation") or {}
-    return [x["note"] for x in (c.get("eps"), c.get("fpm")) if x and x.get("note") and x.get("status") != "consistent"]
+    notes = [x["note"] for x in (c.get("eps"), c.get("fpm")) if x and x.get("note") and x.get("status") != "consistent"]
+    if any((lic.get(k) or {}).get("allocated") for k in ("eps", "fpm")):
+        notes.append("Utilisation is measured against the EPS/FPM allocated in License Pool Management. Total entitlement, allocation, current rate and peak are separate figures.")
+    return notes
 
 
 def lic_discovery_text(lic: dict[str, Any]) -> str:

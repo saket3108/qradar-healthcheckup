@@ -81,7 +81,7 @@ def host_maps(serverhosts: list[Row], managed: list[dict[str, Any]]) -> dict[str
         m = mh.get(mid, {})
         status = str(m.get("status") or "")
         out[sid] = {"managed_host_id": mid or None, "hostname": m.get("hostname") or pick(s, "hostname"),
-                    "is_console": m.get("isconsole") if m else None,
+                    "is_console": m.get("isconsole") if m else None, "appliance_code": str(m.get("appliance_code") or m.get("appliancetype") or "") or None,
                     # QRadar renames a removed serverhost's ip to 'Deleted-<date>'; its licence rows are then stale records
                     "serverhost_removed": str(pick(s, "ip", default="") or "").startswith("Deleted"),
                     "ip": m.get("ip") or pick(s, "ip"), "status": status or None,
@@ -119,12 +119,15 @@ def record_from_row(row: Row, source: str, hosts: dict[str, dict[str, Any]], as_
         event_limit, basis = non_console_lim, "non-console host: nonConsoleEventLimit"
     else:
         event_limit, basis = console_lim, ("console host: consoleEventLimit" if is_console else "host role not found: consoleEventLimit")
+    # QRadar appliance code 4000 (or an "App Host" licence identity) marks an App Host: it runs apps and is not an event/flow processor
+    kind = _kind(blob)
     rec = {
+        "appliance_code": h.get("appliance_code"), "is_app_host": kind == "App Host" or h.get("appliance_code") == "4000",
         "event_limit": event_limit, "event_limit_basis": basis, "is_console": is_console, "serverhost_removed": bool(h.get("serverhost_removed")),
         "id": str(pick(row, "license_id", "id", default="")), "source": source, "serverhost_id": hid or None,
         "managed_host_id": h.get("managed_host_id"), "hostname": h.get("hostname"), "host_status": h.get("status"),
         "identity": pick(row, "license_identity") or blob.get("identity"), "category": blob.get("category") or pick(row, "category"),
-        "license_type": blob.get("licenseType"), "kind": _kind(blob), "type": (blob.get("type") or "").lower() or None,
+        "license_type": blob.get("licenseType"), "kind": kind, "type": (blob.get("type") or "").lower() or None,
         "applianceType": blob.get("applianceType"),
         "console_event_limit": to_int(blob.get("consoleEventLimit")), "non_console_event_limit": to_int(blob.get("nonConsoleEventLimit")),
         "flow_limit": to_int(blob.get("flowLimit")), "qfg": to_int(blob.get("QFG")),
@@ -173,7 +176,8 @@ def parse_pool(rows: list[Row], hosts: dict[str, dict[str, Any]]) -> list[dict[s
         hid = str(pick(r, "host_id", default="") or "")
         h = hosts.get(hid, {})
         out.append({
-            "serverhost_id": hid or None, "managed_host_id": h.get("managed_host_id"), "hostname": h.get("hostname"),
+            "id": str(pick(r, "id", default="") or "") or None, "serverhost_id": hid or None, "managed_host_id": h.get("managed_host_id"), "hostname": h.get("hostname"),
+            "raw": {k: pick(r, k) for k in ("allocated_eps_rate", "allocated_fps_rate", "average_eps_rate", "average_fps_rate", "peak_eps_rate", "peak_fps_rate")},
             "allocated_eps": to_float(pick(r, "allocated_eps_rate")), "allocated_fpm": to_float(pick(r, "allocated_fps_rate")),
             "average_eps": to_float(pick(r, "average_eps_rate")), "average_fpm": to_float(pick(r, "average_fps_rate")),
             "peak_eps": to_float(pick(r, "peak_eps_rate")), "peak_fpm": to_float(pick(r, "peak_fps_rate")),

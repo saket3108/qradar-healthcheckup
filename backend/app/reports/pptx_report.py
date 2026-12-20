@@ -94,7 +94,7 @@ def build_payload(model: dict[str, Any]) -> dict[str, Any]:
         for k, nm in (("eps", "EPS"), ("fpm", "FPM")):
             m = lic.get(k) or {}
             if (m.get("usage") or {}).get("status") == "validated":          # no gauge unless the usage passed validation
-                images[f"lic_{k}"] = _b64(charts.usage_gauge(m.get("consumption_pct"), f"{nm} licence"))
+                images[f"lic_{k}"] = _b64(charts.usage_gauge(m.get("consumption_pct"), f"{nm} of allocation"))
         if (lic.get("eps") or {}).get("series"):
             images["lic_chart"] = _b64(charts.licence_chart(lic["eps"]))
     ehm = eps_report.of(model)

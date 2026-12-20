@@ -227,13 +227,13 @@ def scenario(avg, peak, threshold, *, recurring=False, span_days=3, pool_free=0,
 def test_scenario_a_low_utilisation_never_recommends_a_purchase():
     a = scenario(420, 625, 6000)
     assert a["scenario"] == "A" and a["severity"] == "info" and a["recommend_licence_review"] is False
-    assert "do not indicate an immediate requirement" in a["recommendation"] and "Critical" not in a["observation"]
+    assert "No additional EPS entitlement is currently indicated" in a["recommendation"] and "Critical" not in a["observation"]
     assert a["average_pct"] == 7.0 and a["peak_pct"] == 10.4
 
 
 def test_scenario_b_high_overall_average():
     a = scenario(9200, 9800, 10000, span_days=0)
-    assert a["scenario"] == "B" and a["severity"] == "medium" and "operating near its licensed EPS capacity" in a["recommendation"]
+    assert a["scenario"] == "B" and a["severity"] == "medium" and "operating near its allocated EPS capacity" in a["recommendation"]
     assert a["recommend_licence_review"] is False
 
 
@@ -337,7 +337,7 @@ def test_all_three_reports_carry_the_same_eps_figures():
     assert "EPS Licensing &amp; Capacity Utilization" in texts["pptx"]
     for name in ("pdf", "docx"):
         assert "Current Allocated EPS Threshold" in texts[name] and "Scenario A" in texts[name]
-    assert "do not indicate an immediate requirement" in texts["pptx"]
+    assert "No additional EPS entitlement is currently indicated" in texts["pptx"]
 
 
 def test_reports_say_not_available_when_there_is_no_history():

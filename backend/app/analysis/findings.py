@@ -127,13 +127,14 @@ def build_findings(a: dict[str, Any]) -> list[dict[str, Any]]:
         code = "LIC_EPS_EXCEEDED" if m["name"] == "EPS" and pct >= 100 else "LIC_FPM_EXCEEDED" if m["name"] == "FPM" and pct >= 100 else "LIC_NEAR_LIMIT"
         sev = {"critical": "critical", "high": "high", "medium": "medium"}[m["risk"]]
         fc = (m.get("forecast") or [{}])[-1]
-        if not m.get("licensed") or m.get("current") is None:
-            continue                           # a usage finding needs a validated licensed value and a measured current value
-        obs = f"{m['name']}: licensed {m['licensed']:.0f}, current {m['current']:.0f}" + (f", peak {m['peak']:.0f}" if m.get("peak") is not None else "") + f" ({pct:.0f}% of licence)."
+        if not m.get("capacity") or m.get("current") is None:
+            continue                           # a usage finding needs a validated capacity and a measured current value
+        basis = "allocated" if m.get("allocated") else "licensed"
+        obs = f"{m['name']}: {basis} {m['capacity']:.0f}, current {m['current']:.0f}" + (f", peak {m['peak']:.0f}" if m.get("peak") is not None else "") + f" ({pct:.0f}% of the {basis} {m['name']})."
         if fc.get("pct"):
             obs += f" 12-month forecast {fc['pct']:.0f}%."
         out.append(make_finding(code, source="licensing", source_ref=m["name"], severity=sev, observation=obs, category="licensing",
-                                title=f"{m['name']} licence utilisation {pct:.0f}%"))
+                                title=f"{m['name']} licence utilisation {pct:.0f}% of allocation" if m.get("allocated") else f"{m['name']} licence utilisation {pct:.0f}%"))
     if not lic.get("perpetual") and lic.get("expiry_days") is not None and lic["expiry_days"] < 90:
         out.append(make_finding("LIC_EXPIRING", source="licensing", source_ref="expiry", severity="critical" if lic["expiry_days"] < 0 else "high" if lic["expiry_days"] < 30 else "medium",
                                 observation=f"Licence expiry in {lic['expiry_days']} days ({lic['expiry']})." if lic["expiry_days"] >= 0 else f"Licence expired {-lic['expiry_days']} days ago.", category="licensing"))
@@ -484,10 +485,12 @@ def executive_summary(a: dict[str, Any], score: dict[str, Any], cats: dict[str, 
         bullets.append("PSQL Database Analysis: " + " ".join(db["executive_summary"]))
     lic = a.get("licensing") or {}
     eu = (lic.get("eps") or {}).get("usage") or {}
-    if eu.get("status") == "validated":
-        bullets.append(f"EPS licence consumption at {lic['eps']['consumption_pct']:.2f}% of {lic['eps']['licensed']:.0f} EPS ({eu.get('source') or 'measured rate'}).")
-    elif (lic.get("eps") or {}).get("licensed"):
-        bullets.append(f"EPS licensed: {lic['eps']['licensed']:.0f}; usage could not be validated ({eu.get('reason') or 'Usage Data Not Available'}).")
+    ecap = (lic.get("eps") or {}).get("capacity")
+    ebasis = "allocated" if (lic.get("eps") or {}).get("allocated") else "licensed"
+    if eu.get("status") == "validated" and ecap:
+        bullets.append(f"EPS consumption at {lic['eps']['consumption_pct']:.2f}% of the {ecap:.0f} EPS {ebasis} ({eu.get('source') or 'measured rate'}).")
+    elif ecap:
+        bullets.append(f"EPS {ebasis}: {ecap:.0f}; usage could not be validated ({eu.get('reason') or 'Usage Data Not Available'}).")
     co = ls.get("coalescing") or {}
     if co.get("executive_summary"):
         bullets.append("Event Coalescing: " + co["executive_summary"])

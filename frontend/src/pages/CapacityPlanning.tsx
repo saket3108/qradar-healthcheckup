@@ -65,9 +65,9 @@ export function EpsCapacity({ cap }: { cap: Capacity }) {
   return (
     <div className="space-y-8" data-testid="eps-capacity">
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-5">
-        <Kpi label="Licensed EPS" value={nf(e.licensed)} sub="deployed, unexpired licences" />
+        <Kpi label="Total entitlement (EPS)" value={nf(e.licensed)} sub="licences that feed the pool" />
         <Kpi label="Allocated EPS" value={nf(e.allocated)} sub="licence pool" />
-        <Kpi label="Available EPS" value={nf(e.unallocated)} sub="licensed - allocated" tone={e.unallocated ? "ok" : undefined} />
+        <Kpi label="Available EPS" value={nf(e.unallocated)} sub="entitlement - allocated" tone={e.unallocated ? "ok" : undefined} />
         <Kpi label="Average EPS" value={nf(e.average, 1)} sub={pc(e.average_util_pct) + " of allocation"} />
         <Kpi label="Peak EPS" value={nf(e.peak, 1)} sub={pc(e.peak_util_pct) + " of allocation"} tone={(e.peak_util_pct ?? 0) >= 85 ? "high" : undefined} />
         <Kpi label="95th percentile" value={e.p95 == null ? notAvail("95th percentile", e.p95) : nf(e.p95, 1)} sub={e.p95_reason ?? "nearest rank"} />

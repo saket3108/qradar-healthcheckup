@@ -108,7 +108,7 @@ def test_both_pdfs_show_the_same_licensing_and_version_values(model, pdfs):
     eh = eps_report.of(model)
     if eps_report.has_data(eh):
         lic = {r[0]: r[1] for r in eps_report.kpi_rows(eh, eps_report.view(eh))[1:]}
-        needles = [lic["Licensed EPS"].replace(" EPS", ""), lic["Peak EPS"].replace(" EPS", "")]
+        needles = [lic["Total entitlement"].replace(" EPS", ""), lic["Peak EPS"].replace(" EPS", "")]
     else:                                                         # no EPS history in the fixture: both reports fall back to the licence table, and agree
         needles = [str(model["licensing"]["eps"]["licensed"])] if model["licensing"].get("eps") else []
     for doc in pdfs.values():

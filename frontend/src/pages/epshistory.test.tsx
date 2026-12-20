@@ -13,7 +13,7 @@ describe("Licensing - Overall Average EPS and EPS history", () => {
     expect(card).toHaveTextContent("125 EPS");
     expect(card).toHaveTextContent("Observation period: December 1");
     expect(card).toHaveTextContent("All available historical EPS samples");
-    for (const l of ["Licensed EPS", "Current EPS", "Peak EPS", "Current utilization", "Peak utilization"]) expect(screen.getAllByText(new RegExp(`^${l}$`, "i")).length).toBeGreaterThan(0);
+    for (const l of ["Allocated EPS", "Current EPS", "Peak EPS", "Current utilization", "Peak utilization"]) expect(screen.getAllByText(new RegExp(`^${l}$`, "i")).length).toBeGreaterThan(0);
     expect(card).not.toHaveTextContent("60-Second");
   });
 
@@ -37,7 +37,7 @@ describe("Licensing - Overall Average EPS and EPS history", () => {
     renderApp(`/assessments/${AID}/licensing`);
     const a = await screen.findByTestId("eps-assessment");
     expect(a).toHaveTextContent("Scenario A");
-    expect(a).toHaveTextContent("do not indicate an immediate requirement for additional EPS entitlement");
+    expect(a).toHaveTextContent("No additional EPS entitlement is currently indicated by the available");
     expect(a).not.toHaveTextContent(/critical license shortage/i);
     expect(a).toHaveTextContent("destination queue problem, not an EPS licence limit");
     expect(a).toHaveTextContent("does not prove it was the entitlement");

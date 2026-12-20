@@ -89,15 +89,16 @@ def test_temporary_key_default_values_are_reported_with_a_lower_bound():
 
 
 # --------------------------------------------------------------------------------------------------- reconciliation
-def test_allocated_above_licensed_is_a_conflict_and_blocks_utilisation():
+def test_allocated_above_licensed_is_a_conflict_but_utilisation_uses_the_pool_allocation():
     rc = L.reconcile(100.0, 150.0, "EPS")
     assert rc["status"] == "conflict" and rc["unallocated"] == -50
     lic = {"eps_licensed": 100.0, "fpm_licensed": 1000.0, "status": "Deployed", "perpetual": True,
            "calculation": {"template_value_records": {"lower_bound_eps": None, "lower_bound_fpm": None}}}
     pool = [{"host_id": "1", "allocated_eps": 150, "allocated_fpm": 100, "average_eps": 10, "average_fpm": 5, "peak_eps": 20, "peak_fpm": 8}]
     out = L.analyse_licensing(lic, [], [], 10.0, 5.0, AS_OF, {"pool": pool, "records": []})
-    assert out["eps"]["consumption_pct"] is None and out["eps"]["risk"] == "unknown" and out["eps"]["usage"]["status"] == "unvalidated"
-    assert out["licensed_validated"] is False
+    m = out["eps"]
+    assert m["licensed"] is None and m["entitlement_status"] == "conflict"          # the unreliable total is not shown ...
+    assert m["allocated"] == 150 and m["consumption_pct"] == round(100 * 10 / 150, 4)   # ... utilisation uses the QRadar pool allocation
 
 
 def test_consistent_pool_reports_unallocated():
@@ -115,13 +116,13 @@ def test_no_pool_means_not_validated_never_consistent():
     assert L.reconcile(None, 100.0, "EPS")["status"] == "not_validated"
 
 
-def test_unconfirmed_value_adds_a_worst_case_utilisation():
+def test_unconfirmed_entitlement_does_not_change_utilisation_against_the_allocation():
     lic = {"eps_licensed": 25_000.0, "fpm_licensed": 1_000_000.0, "status": "Deployed", "perpetual": True,
            "calculation": {"template_value_records": {"lower_bound_eps": 20_000.0, "lower_bound_fpm": 1_000_000.0}}}
     pool = [{"host_id": "1", "allocated_eps": 20_000, "allocated_fpm": 100, "average_eps": 1000, "average_fpm": 5, "peak_eps": 2000, "peak_fpm": 8}]
     out = L.analyse_licensing(lic, [], [], 1000.0, 5.0, AS_OF, {"pool": pool, "records": []})
     assert out["eps"]["reconciliation"]["status"] == "unconfirmed"
-    assert out["eps"]["consumption_pct"] == 4.0 and out["eps"]["conservative_pct"] == 5.0 and out["eps"]["conservative_peak_pct"] == 10.0
+    assert out["eps"]["consumption_pct"] == 5.0 and out["eps"]["peak_pct"] == 10.0       # 1,000 and 2,000 of the 20,000 allocated
 
 
 # ---------------------------------------------------------------------------------------------------------- reports
@@ -132,8 +133,9 @@ def test_report_helpers_show_the_same_validated_values():
                            "eps": L.reconcile(1_144_215, 1_107_000, "EPS"), "fpm": L.reconcile(10_470_048, 1_105_048, "FPM", 1_470_048),
                            "template_value_records": {"records": 45, "eps": 450000, "fpm": 9_000_000}}}
     usage = deploy_lic.lic_usage_rows(lic)
-    assert usage[0][1] == "1,144,215" and usage[1][1] == "10,470,048"
+    assert usage[0][2] == "1,144,215" and usage[1][2] == "10,470,048"          # Entitlement column
     calc = dict(deploy_lic.lic_calc_rows(lic))
-    assert calc["Licensed EPS / FPM"] == "1,144,215 EPS / 10,470,048 FPM" and calc["Unallocated"] == "37,215 EPS / 9,365,000 FPM"
+    assert calc["Total entitlement (licences feeding the pool)"] == "1,144,215 EPS / 10,470,048 FPM"
+    assert calc["Unallocated in the pool"] == "37,215 EPS / 9,365,000 FPM"
     assert "Not confirmed" in calc["Validation"] and "Consistent" in calc["Validation"]
-    assert len(deploy_lic.lic_validation_notes(lic)) == 1
+    assert len(deploy_lic.lic_validation_notes(lic)) == 1          # only the unconfirmed FPM note; no allocated figure on the metrics here

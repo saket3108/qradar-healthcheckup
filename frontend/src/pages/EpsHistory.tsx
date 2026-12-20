@@ -34,7 +34,7 @@ export function EpsSummary({ h }: { h: EpsHistory }) {
     <div className="space-y-3">
       {h.views.length > 1 && <div className="flex items-center gap-2"><span className="label-caps">Host</span><Segmented layoutId="eps-host" items={h.views.map((x) => ({ key: x.key, label: x.key === "environment" ? "Environment" : x.host }))} value={v.key} onChange={setSel} /></div>}
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-        <Kpi label="Licensed EPS" value={eps(h.licensed)} sub={thr != null ? `${v.threshold.basis}: ${fmtNum(thr)}` : "no allocation found"} />
+        <Kpi label="Allocated EPS" value={eps(h.allocated_total ?? h.licensed)} sub={`${h.licensed != null ? `entitlement ${fmtNum(h.licensed)} · ` : ""}${thr != null ? `${v.threshold.basis}: ${fmtNum(thr)}` : "no allocation found"}`} />
         <Kpi label="Current EPS" value={eps(v.current, 1)} sub={`latest validated sample · ${v.observation.end.slice(0, 16).replace("T", " ")}`} />
         <OverallAverage v={v} />
         <Kpi label="Peak EPS" value={eps(pk, 1)} sub="highest validated observation" tone={a.peak_pct != null && a.peak_pct > 100 ? "critical" : undefined} />

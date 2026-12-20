@@ -41,7 +41,7 @@ def findings(cap: dict[str, Any], severities: tuple[str, ...] = ("critical", "hi
 def kpi_rows(cap: dict[str, Any]) -> list[list[Any]]:
     e = cap["environment"]
     return [["Metric", "Value", "Basis"],
-            ["Licensed EPS", n(e["licensed"]), "deployed, unexpired licences"],
+            ["Total entitlement (EPS)", n(e["licensed"]), "licences that feed the pool"],
             ["Allocated EPS (licence pool)", n(e["allocated"]), "License Pool Management"],
             ["Unallocated EPS in the pool", n(e["unallocated"]), "licensed - allocated"],
             ["Average EPS", n(e["average"], 1), f"pool average, calculated {str(e['calculated_at'] or '')[:10] or NA}"],
@@ -215,7 +215,7 @@ def trend_png(cap: dict[str, Any]) -> bytes | None:
 def pptx_payload(cap: dict[str, Any]) -> dict[str, Any]:
     e = cap["environment"]
     fs = findings(cap)
-    return {"has_data": True, "kpi": [["Licensed EPS", n(e["licensed"])], ["Allocated EPS", n(e["allocated"])], ["Average EPS", n(e["average"], 1)], ["Peak EPS", n(e["peak"], 1)],
+    return {"has_data": True, "kpi": [["Total entitlement", n(e["licensed"])], ["Allocated EPS", n(e["allocated"])], ["Average EPS", n(e["average"], 1)], ["Peak EPS", n(e["peak"], 1)],
                                       ["Available EPS", n(e["unallocated"])], ["Peak utilisation", p(e["peak_util_pct"])]],
             "summary": summary_line(cap), "risks": cap.get("risks") or [], "decisions": decision_rows(cap)[1:], "host_rows": host_eps_rows(cap)[1:], "compute_rows": compute_rows(cap)[1:],
             "collectors": collector_rows(cap)[1:], "processors": processor_rows(cap)[1:], "storage_rows": storage_rows(cap)[1:], "matrix": matrix_rows(cap),

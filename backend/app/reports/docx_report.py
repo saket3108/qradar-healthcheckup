@@ -805,12 +805,15 @@ def build_docx(model: dict[str, Any]) -> bytes:
         doc.add_heading("Licensing", 1)
         if lic.get("has_data"):
             _table(doc, [["Attribute", "Value"]] + deploy_lic.lic_summary_rows(lic), [4.5, 12])
-            _table(doc, [["Metric", "Licensed", "Current", "Peak", "Usage", "Risk"]] + deploy_lic.lic_usage_rows(lic))
+            _table(doc, [deploy_lic.LIC_USAGE_HEAD] + deploy_lic.lic_usage_rows(lic))
             if deploy_lic.lic_calc_rows(lic):
                 doc.add_heading("License calculation details", 2)
                 _table(doc, [["Item", "Value"]] + deploy_lic.lic_calc_rows(lic), [4.5, 12])
                 for n in deploy_lic.lic_validation_notes(lic):
                     _p(doc, n)
+            if deploy_lic.lic_evidence_rows(lic):
+                doc.add_heading("Licensing evidence", 2)
+                _table(doc, [["Value", "Source table", "Record", "Host", "Extracted", "Normalised", "Status"]] + deploy_lic.lic_evidence_rows(lic))
             if deploy_lic.lic_record_rows(lic):
                 doc.add_heading("Licence records", 2)
                 _table(doc, [["Licence", "Host", "Kind", "Events", "Flows", "Status", "Expiration"]] + deploy_lic.lic_record_rows(lic))

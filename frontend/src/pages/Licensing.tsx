@@ -2,21 +2,23 @@ import { Area, ComposedChart, CartesianGrid, Legend as RLegend, Line, ReferenceL
 import { TrendingUp } from "lucide-react";
 import { Async, Kpi, PageHeader, Section, CommentBox } from "@/components/common";
 import { ChartTooltip, axisProps, gridProps } from "@/components/charts/ChartKit";
-import { LicenseGauge, fmtRate, meterOk, usagePct } from "@/components/license";
+import { LicenseGauge, capacityOf, fmtRate, meterOk, usagePct } from "@/components/license";
 import { Badge } from "@/components/ui/badges";
 import { useAssessmentCtx } from "@/pages/AssessmentLayout";
 import { EpsSummary } from "@/pages/EpsHistory";
 import { useComments, useLicensing, useSaveComment } from "@/lib/queries";
 import { fmtDate, fmtNum, fmtUsagePct, NOT_IN_BUNDLE, sevColor, USAGE_NA } from "@/lib/utils";
-import type { LicCalculation, LicDiscovery, LicMetric, LicReconciliation, LicenseRecord, Licensing as LicensingData } from "@/types";
+import type { LicCalculation, LicDiscovery, LicEvidence, LicMetric, LicReconciliation, LicenseRecord, Licensing as LicensingData } from "@/types";
 
 const riskTone = (r: string) => (r === "critical" ? "critical" : r === "high" ? "high" : r === "medium" ? "medium" : r === "low" ? "ok" : "neutral");
 
 export function riskNarrative(m: LicMetric): string {
-  if (m.licensed == null) return `${m.name} licence capacity could not be determined from the bundle. Confirm entitlements in the License Pool Management page.`;
-  if (!meterOk(m)) return `${m.name} usage could not be validated (${m.usage?.reason ?? "Usage Data Not Available"}); no consumption figure is shown. Licensed: ${fmtNum(m.licensed)} ${m.unit}.`;
+  const cap = capacityOf(m);
+  const basis = m.allocated != null ? "allocated" : "licensed";
+  if (cap == null) return `${m.name} capacity could not be determined from the bundle. Confirm the allocation in the License Pool Management page.`;
+  if (!meterOk(m)) return `${m.name} usage could not be validated (${m.usage?.reason ?? "Usage Data Not Available"}); no consumption figure is shown. ${basis[0].toUpperCase()}${basis.slice(1)}: ${fmtNum(cap)} ${m.unit}.`;
   const pct = m.consumption_pct ?? 0;
-  const parts = [`${m.name} consumption is ${fmtUsagePct(pct)} of the licensed ${fmtNum(m.licensed)} ${m.unit} (peak ${m.peak_pct != null ? fmtUsagePct(m.peak_pct) : NOT_IN_BUNDLE}).`];
+  const parts = [`${m.name} consumption is ${fmtUsagePct(pct)} of the ${basis} ${fmtNum(cap)} ${m.unit} (peak ${m.peak_pct != null ? fmtUsagePct(m.peak_pct) : NOT_IN_BUNDLE}).`];
   if (m.trend) parts.push(`Usage is ${m.trend.direction} at about ${m.trend.growth_pct_per_month.toFixed(1)}% per month.`);
   if (m.days_to_limit != null) parts.push(m.days_to_limit <= 0 ? "The licensed limit has already been reached." : `At the current trend the limit is reached in roughly ${m.days_to_limit} days.`);
   return parts.join(" ");
@@ -24,31 +26,31 @@ export function riskNarrative(m: LicMetric): string {
 
 function MetricBlock({ m }: { m: LicMetric }) {
   const forecast = m.forecast.map((f) => ({ ts: `+${f.months} mo`, months: f.months, value: f.value }));
-  const data = m.series.map((s) => ({ ts: s.ts, value: s.value, peak: s.peak, licensed: m.licensed ?? undefined }));
+  const data = m.series.map((s) => ({ ts: s.ts, value: s.value, peak: s.peak, licensed: capacityOf(m) ?? undefined }));
   return (
     <div className="space-y-4">
       <div className="grid gap-4 lg:grid-cols-[260px_1fr]">
         <div className="card-surface flex flex-col items-center p-4"><LicenseGauge m={m} size={220} /><div className="mt-3">{meterOk(m) ? <Badge tone={riskTone(m.risk)} dot>{m.risk} risk</Badge> : <Badge tone="neutral">{USAGE_NA}</Badge>}</div>{m.usage?.basis && meterOk(m) && <div className="mt-2 max-w-[240px] text-center text-[11px] text-muted-foreground" title={m.usage.source ?? ""}>{m.usage.basis}{m.usage.scope ? ` · ${m.usage.scope}` : ""}</div>}</div>
         <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
-          <Kpi label={`Licensed ${m.name}`} value={fmtNum(m.licensed)} sub={m.allocated != null ? `${m.unit} · ${fmtNum(m.allocated)} allocated, ${fmtNum(m.unallocated)} unallocated` : m.unit} /><Kpi label={`Current ${m.name}`} value={fmtRate(m.current)} sub={m.average != null ? `avg ${fmtRate(m.average)}` : undefined} /><Kpi label={`Peak ${m.name}`} value={fmtRate(m.peak)} sub={m.peak_pct != null && meterOk(m) ? `${fmtUsagePct(m.peak_pct)} of licence` : undefined} tone={m.peak_pct != null && m.peak_pct > 100 ? "critical" : undefined} />
-          <Kpi label="Consumption" value={usagePct(m)} tone={!meterOk(m) ? undefined : m.consumption_pct != null && m.consumption_pct >= 100 ? "critical" : m.consumption_pct != null && m.consumption_pct >= 80 ? "high" : "ok"} />
+          <Kpi label={`Allocated ${m.name}`} value={fmtNum(capacityOf(m))} sub={m.allocated != null ? `${m.unit} · pool allocation · entitlement ${m.licensed != null ? fmtNum(m.licensed) : "not validated"}, ${m.unallocated != null ? fmtNum(m.unallocated) : "n/a"} unallocated` : `${m.unit} · licensed (no pool allocation found)`} /><Kpi label={`Current ${m.name}`} value={fmtRate(m.current)} sub={m.average != null ? `avg ${fmtRate(m.average)}` : undefined} /><Kpi label={`Peak ${m.name}`} value={fmtRate(m.peak)} sub={m.peak_pct != null && meterOk(m) ? `${fmtUsagePct(m.peak_pct)} of ${m.allocated != null ? "allocation" : "licence"}` : undefined} tone={m.peak_pct != null && m.peak_pct > 100 ? "critical" : undefined} />
+          <Kpi label={m.allocated != null ? "Utilisation of allocation" : "Consumption"} value={usagePct(m)} tone={!meterOk(m) ? undefined : m.consumption_pct != null && m.consumption_pct >= 100 ? "critical" : m.consumption_pct != null && m.consumption_pct >= 80 ? "high" : "ok"} />
           <Kpi label="Growth trend" value={m.trend ? `${m.trend.growth_pct_per_month > 0 ? "+" : ""}${m.trend.growth_pct_per_month.toFixed(1)}%/mo` : "—"} sub={m.trend?.direction} icon={<TrendingUp />} />
           <Kpi label="Days to limit" value={m.days_to_limit == null ? "n/a" : m.days_to_limit <= 0 ? "Reached" : fmtNum(m.days_to_limit)} tone={m.days_to_limit != null && m.days_to_limit < 90 ? "critical" : undefined} />
         </div>
       </div>
       <div className={m.series.length > 0 ? "grid gap-4 xl:grid-cols-[2fr_1fr]" : "grid gap-4"}>
-        {m.series.length > 0 && <Section title={`${m.name} history`} description="Daily average and peak against the licensed capacity">
+        {m.series.length > 0 && <Section title={`${m.name} history`} description={`Daily average and peak against the ${m.allocated != null ? "allocated" : "licensed"} capacity`}>
           <div className="h-[290px]" role="img" aria-label={`${m.name} history`}><ResponsiveContainer><ComposedChart data={data} margin={{ left: -4, right: 8 }}>
             <defs><linearGradient id={`lg-${m.name}`} x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#4589ff" stopOpacity={0.4} /><stop offset="100%" stopColor="#4589ff" stopOpacity={0.02} /></linearGradient></defs>
             <CartesianGrid {...gridProps} /><XAxis dataKey="ts" {...axisProps} tickFormatter={(t) => fmtDate(String(t), false)} minTickGap={40} /><YAxis {...axisProps} tickFormatter={(v) => fmtNum(v)} />
             <Tooltip content={<ChartTooltip labelFormatter={(l) => fmtDate(String(l), false)} />} /><RLegend iconType="circle" wrapperStyle={{ fontSize: 11 }} />
-            {m.licensed != null && <ReferenceLine y={m.licensed} stroke={sevColor("critical")} strokeDasharray="5 4" label={{ value: "Licensed", fill: sevColor("critical"), fontSize: 11, position: "insideTopRight" }} />}
+            {capacityOf(m) != null && <ReferenceLine y={capacityOf(m)!} stroke={sevColor("critical")} strokeDasharray="5 4" label={{ value: m.allocated != null ? "Allocated" : "Licensed", fill: sevColor("critical"), fontSize: 11, position: "insideTopRight" }} />}
             <Area type="monotone" dataKey="value" name="Average" stroke="#4589ff" fill={`url(#lg-${m.name})`} strokeWidth={2} /><Line type="monotone" dataKey="peak" name="Peak" stroke="#ff832b" strokeWidth={1.5} dot={false} />
           </ComposedChart></ResponsiveContainer></div>
         </Section>}
         <Section title="Forecast" description="Linear projection from the observed trend">
           {forecast.length === 0 ? <p className="text-sm text-muted-foreground">Not enough history to forecast. Current, average and peak come from the licence pool allocation snapshot.</p> : (
-            <table className="w-full text-sm"><thead><tr className="border-b text-left [&>th]:py-2"><th className="label-caps">Horizon</th><th className="label-caps text-right">Projected</th><th className="label-caps text-right">vs licence</th></tr></thead>
+            <table className="w-full text-sm"><thead><tr className="border-b text-left [&>th]:py-2"><th className="label-caps">Horizon</th><th className="label-caps text-right">Projected</th><th className="label-caps text-right">{`vs ${m.allocated != null ? "allocation" : "licence"}`}</th></tr></thead>
               <tbody>{m.forecast.map((f) => <tr key={f.months} className="border-b last:border-0 [&>td]:py-2.5"><td>{f.months} months</td><td className="text-right tabular-nums">{fmtNum(f.value)}</td><td className="text-right font-semibold tabular-nums" style={{ color: f.pct != null ? (f.pct >= 100 ? sevColor("critical") : f.pct >= 80 ? sevColor("high") : sevColor("ok")) : undefined }}>{f.pct != null ? `${f.pct.toFixed(0)}%` : "—"}</td></tr>)}</tbody></table>
           )}
           <p className="mt-3 border-t pt-3 text-xs leading-relaxed text-muted-foreground">{riskNarrative(m)}</p>
@@ -64,8 +66,8 @@ function UsageTable({ l }: { l: LicensingData }) {
   const rows: [string, LicMetric][] = [["EPS", l.eps], ["FPM", l.fpm]];
   return (
     <table className="w-full text-sm" aria-label="Licence usage">
-      <thead><tr className="border-b text-left [&>th]:py-2"><th className="label-caps">Metric</th><th className="label-caps text-right">Licensed</th><th className="label-caps text-right">Current</th><th className="label-caps text-right">Peak</th><th className="label-caps text-right">Usage %</th></tr></thead>
-      <tbody>{rows.map(([n, m]) => <tr key={n} className="border-b last:border-0 [&>td]:py-2.5"><td className="font-medium">{n}</td><td className="text-right tabular-nums">{fmtNum(m.licensed)}</td><td className="text-right tabular-nums">{fmtRate(m.current)}</td><td className="text-right tabular-nums">{fmtRate(m.peak)}</td><td className="text-right tabular-nums">{usagePct(m)}</td></tr>)}</tbody>
+      <thead><tr className="border-b text-left [&>th]:py-2"><th className="label-caps">Metric</th><th className="label-caps text-right">Allocated</th><th className="label-caps text-right">Entitlement</th><th className="label-caps text-right">Current</th><th className="label-caps text-right">Peak</th><th className="label-caps text-right">Usage % of allocation</th></tr></thead>
+      <tbody>{rows.map(([n, m]) => <tr key={n} className="border-b last:border-0 [&>td]:py-2.5"><td className="font-medium">{n}</td><td className="text-right tabular-nums" title={m.capacity_basis ?? ""}>{fmtNum(capacityOf(m))}</td><td className="text-right tabular-nums">{m.licensed != null ? fmtNum(m.licensed) : "Not validated"}</td><td className="text-right tabular-nums">{fmtRate(m.current)}</td><td className="text-right tabular-nums">{fmtRate(m.peak)}</td><td className="text-right tabular-nums">{usagePct(m)}</td></tr>)}</tbody>
     </table>
   );
 }
@@ -86,8 +88,10 @@ function ValidationBanner({ l }: { l: LicensingData }) {
 
 function CalcDetails({ c }: { c: LicCalculation }) {
   const rows: [string, string][] = [
-    ["Licensed EPS", `${fmtNum(c.eps.licensed)} EPS`], ["Allocated from pool (EPS)", fmtNum(c.eps.allocated)], ["Unallocated EPS", fmtNum(c.eps.unallocated)],
-    ["Licensed FPM", `${fmtNum(c.fpm.licensed)} FPM`], ["Allocated from pool (FPM)", fmtNum(c.fpm.allocated)], ["Unallocated FPM", fmtNum(c.fpm.unallocated)],
+    ["Allocated EPS (pool) - utilisation basis", fmtNum(c.eps.allocated)], ["Total EPS entitlement (licences feeding the pool)", fmtNum(c.eps.licensed)], ["Unallocated EPS", fmtNum(c.eps.unallocated)],
+    ["Allocated FPM (pool) - utilisation basis", fmtNum(c.fpm.allocated)], ["Total FPM entitlement (licences feeding the pool)", fmtNum(c.fpm.licensed)], ["Unallocated FPM", fmtNum(c.fpm.unallocated)],
+    ["Deployed licence records (all, incl. non-pool)", c.deployed_capacity ? `${fmtNum(c.deployed_capacity.eps)} EPS / ${fmtNum(c.deployed_capacity.fpm)} FPM` : "n/a"],
+    ...(c.app_host_records?.records ? [["App Host licence (not counted)", `${c.app_host_records.records} record(s) with ${fmtNum(c.app_host_records.eps)} EPS / ${fmtNum(c.app_host_records.fpm)} FPM; no EPS/FPM allocated to the App Host in the pool`] as [string, string]] : []),
     ["Licence records counted", `${c.records_counted} of ${c.records_read} current records (${c.console_licences} Console, ${c.non_console_licences} managed host)`],
     ["Managed hosts with several licences", fmtNum(c.managed_hosts_with_multiple_licences)],
     ["Counted on removed serverhosts", `${c.on_removed_serverhost.records} records (${fmtNum(c.on_removed_serverhost.eps)} EPS, ${fmtNum(c.on_removed_serverhost.fpm)} FPM)`],
@@ -102,7 +106,7 @@ function CalcDetails({ c }: { c: LicCalculation }) {
         {c.removed_serverhost_note && <p className="text-xs text-muted-foreground">{c.removed_serverhost_note}</p>}
         <div className="flex flex-wrap gap-2 text-xs">{[c.eps, c.fpm].map((r, i) => <Badge key={i} tone={recTone(r.status)} dot>{i === 0 ? "EPS" : "FPM"}: {recLabel[r.status]}</Badge>)}</div>
         <div><div className="label-caps mb-1">Records not counted ({c.records_excluded})</div>
-          <p className="text-xs text-muted-foreground">{c.excluded_summary.expired_or_undeployed_or_removed} expired, undeployed or on a removed host · {c.excluded_summary.add_on_licences_without_eps_fpm} add-on licences without EPS/FPM · {c.excluded_summary.history_rows_not_counted} licence-history rows</p>
+          <p className="text-xs text-muted-foreground">{c.excluded_summary.expired_or_undeployed_or_removed} expired, undeployed or on a removed host · {c.excluded_summary.app_host_licences_not_in_pool ?? 0} App Host licence(s) with no pool allocation · {c.excluded_summary.add_on_licences_without_eps_fpm} add-on licences without EPS/FPM · {c.excluded_summary.history_rows_not_counted} licence-history rows</p>
           {c.excluded.length > 0 && <div className="mt-2 max-h-48 overflow-auto"><table className="w-full text-xs"><thead><tr className="border-b text-left [&>th]:py-1"><th>Licence</th><th>Host</th><th>Reason</th><th className="text-right">EPS</th><th className="text-right">FPM</th></tr></thead>
             <tbody>{c.excluded.map((x) => <tr key={x.id} className="border-b last:border-0 [&>td]:py-1"><td>{x.identity ?? x.id}</td><td>{x.host ?? "—"}</td><td>{x.reason}</td><td className="text-right tabular-nums">{fmtNum(x.eps)}</td><td className="text-right tabular-nums">{fmtNum(x.fpm)}</td></tr>)}</tbody></table></div>}
         </div>
@@ -120,10 +124,22 @@ function RecordsTable({ rows }: { rows: LicenseRecord[] }) {
           <td className="font-mono text-xs">{r.identity ?? r.id}</td><td>{r.hostname ?? "—"}</td><td>{r.kind}</td>
           <td className="text-right tabular-nums" title={r.event_limit_basis}>{fmtNum((r.event_limit ?? r.console_event_limit) || null)}</td>
           <td className="text-right tabular-nums">{fmtNum(r.flow_limit)}</td>
-          <td><Badge tone={statusTone(r.status)} dot>{r.status}</Badge></td>
+          <td><Badge tone={statusTone(r.status)} dot>{r.status}</Badge>{r.current && r.is_app_host && r.pool_contribution && !r.pool_contribution.counted && r.status === "Deployed" && <div className="mt-1 text-[11px] text-muted-foreground" title={r.pool_contribution.reason ?? ""}>App Host · not in pool</div>}</td>
           <td>{r.perpetual ? "Perpetual" : r.expiration ? fmtDate(r.expiration, false) : "—"}</td>
         </tr>))}</tbody>
     </table></div>
+  );
+}
+
+function EvidenceTable({ rows }: { rows: LicEvidence[] }) {
+  return (
+    <details className="card-surface p-4" data-testid="lic-evidence">
+      <summary className="cursor-pointer text-sm font-semibold">Licensing evidence <span className="ml-2 font-normal text-muted-foreground">{rows.length} value(s) with their source</span></summary>
+      <div className="mt-3 max-h-80 overflow-auto"><table className="w-full text-xs" aria-label="Licensing evidence">
+        <thead><tr className="border-b text-left [&>th]:py-1 [&>th]:pr-3"><th>Metric</th><th>Component</th><th>Source table</th><th>Record</th><th>Host</th><th>Extracted</th><th className="text-right">Normalised</th><th>Method</th><th>Status</th></tr></thead>
+        <tbody>{rows.map((e, i) => <tr key={i} className="border-b last:border-0 [&>td]:py-1 [&>td]:pr-3" title={e.source_file ?? ""}><td>{e.metric}</td><td>{e.component}</td><td className="font-mono">{e.source_table}</td><td>{e.record_id ?? "—"}</td><td>{e.host ?? "—"}</td><td>{e.extracted}</td><td className="text-right tabular-nums">{fmtNum(e.normalised)}</td><td>{e.method}</td><td>{e.status}</td></tr>)}</tbody>
+      </table></div>
+    </details>
   );
 }
 
@@ -163,7 +179,7 @@ export default function Licensing() {
   const save = useSaveComment(id);
   return (
     <div>
-      <PageHeader title="Licensing" description="EPS and FPM consumption against licensed capacity, growth trend, forecast and utilisation risk." />
+      <PageHeader title="Licensing" description="EPS and FPM consumption against the capacity allocated in the licence pool, growth trend, forecast and utilisation risk." />
       <Async q={q} rows={3}>
         {({ licensing: l, eps_history: eh }) => (
           <div className="space-y-8">
@@ -177,6 +193,7 @@ export default function Licensing() {
               <ValidationBanner l={l} />
               <Section title="Licensed capacity and usage" description={l.capacity_basis ?? undefined}><UsageTable l={l} /></Section>
               {l.calculation && <CalcDetails c={l.calculation} />}
+              {l.evidence && l.evidence.length > 0 && <EvidenceTable rows={l.evidence} />}
               {eh?.available && eh.views.length > 0
                 ? <section aria-label="EPS history"><h2 className="mb-3 text-sm font-semibold">EPS history and licence threshold</h2><EpsSummary h={eh} /></section>
                 : eh?.unavailable && <div className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground" data-testid="eps-history-unavailable">Overall Average EPS: Not Available. {eh.unavailable}</div>}

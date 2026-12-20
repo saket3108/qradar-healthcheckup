@@ -252,9 +252,9 @@ def environment_view(views: list[dict[str, Any]], rows_by: dict[str, dict[str, l
 
 
 # ------------------------------------------------------------------------------------------------ assessment (scenarios A - D)
-A_TEXT = ("The observed average and peak EPS remain below licensed capacity. Current measurements do not indicate an immediate requirement for additional EPS "
-          "entitlement. Continue monitoring EPS growth and peak utilization.")
-B_TEXT = ("The environment is operating near its licensed EPS capacity for a substantial portion of the observed period. Review available license pool capacity and "
+A_TEXT = ("The observed average and peak EPS remain below the allocated EPS capacity. No additional EPS entitlement is currently indicated by the available "
+          "measurements. Continue monitoring EPS growth and peak utilization.")
+B_TEXT = ("The environment is operating near its allocated EPS capacity for a substantial portion of the observed period. Review available license pool capacity and "
           "expected event growth. Consider capacity planning if sustained demand continues to increase.")
 C_TEXT = ("Peak event rates exceed the allocated EPS threshold. Investigate whether the peaks are recurring or isolated. Review license allocation, buffering, and "
           "event-drop evidence before recommending additional EPS entitlement.")
@@ -319,9 +319,8 @@ def analyse(rows_by: dict[str, dict[str, list[dict[str, Any]]]], *, nodes: list[
     drops = {h["hostname"]: h.get("drops") for h in (capacity or {}).get("hosts") or []}
     pool_free = ((capacity or {}).get("environment") or {}).get("unallocated")
     if pool_free is None:
-        tot = lic.get("pool_totals") or {}
-        pool_free = cap._num(e.get("licensed")) - cap._num(tot.get("allocated_eps")) if cap._num(e.get("licensed")) is not None and cap._num(tot.get("allocated_eps")) is not None else None
-    out: dict[str, Any] = {"available": False, "views": [], "default": None, "notes": [], "unavailable": None, "licensed": cap._num(e.get("licensed")),
+        pool_free = cap._num(e.get("unallocated"))
+    out: dict[str, Any] = {"available": False, "views": [], "default": None, "notes": [], "unavailable": None, "licensed": cap._num(e.get("licensed")), "allocated_total": cap._num(e.get("allocated")),
                            "known_peak": cap._num(e.get("peak")), "units": "events per second (EPS)"}
     if year is None:
         out["unavailable"] = "The bundle date is unknown, so the year of the pipeline timestamps cannot be established."
@@ -348,7 +347,7 @@ def analyse(rows_by: dict[str, dict[str, list[dict[str, Any]]]], *, nodes: list[
         out["notes"].append("Collector (ingress) and processor (processed) rates describe the same events and are never added together.")
     allv = ([env] if env else []) + views
     for v in allv:
-        v["assessment"] = assess(v, licensed=out["licensed"], pool_free=pool_free, known_peak=out["known_peak"] if (v is env or len(views) == 1) else None, drops=drops.get(v["host"]) if v is not env else
+        v["assessment"] = assess(v, licensed=(out["allocated_total"] if out["allocated_total"] is not None else out["licensed"]), pool_free=pool_free, known_peak=out["known_peak"] if (v is env or len(views) == 1) else None, drops=drops.get(v["host"]) if v is not env else
                                  next((d for d in drops.values() if d and d.get("licence_related")), None))
     default = allv[0] if env else next((v for v in views if v["role"] == "Console"), views[0])
     out.update({"available": True, "views": allv, "default": default["key"], "pool_unallocated": pool_free})

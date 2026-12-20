@@ -230,7 +230,7 @@
     ],
     "risk": "Low",
     "impact": "None evidenced.",
-    "recommendation": "The observed average and peak EPS remain below licensed capacity. Current measurements do not indicate an immediate requirement for additional EPS entitlement. Continue monitoring EPS growth and peak utilization.",
+    "recommendation": "The observed average and peak EPS remain below the allocated EPS capacity. No additional EPS entitlement is currently indicated by the available measurements. Continue monitoring EPS growth and peak utilization.",
     "recommend_licence_review": false,
     "decision": "peak 791.58 EPS is 79.2% and average 12.5% of the 1000 EPS allocation",
     "average_pct": 12.5,
