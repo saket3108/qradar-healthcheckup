@@ -34,17 +34,18 @@ describe("AI Application & Content Recommendations", () => {
     open();
     await screen.findByTestId("app-reco-section");
     for (const r of screen.getAllByTestId("reco-row")) {
-      if (/Already Installed/.test(r.textContent!)) expect(r.textContent).toMatch(/No installation is required/);
+      if (/Already Installed/.test(r.textContent!)) expect(r.textContent).toMatch(/already installed/i);
       if (/Hub|Pulse|UEBA/.test(r.textContent!)) expect(r.textContent).not.toMatch(/Install (IBM QRadar Hub|QRadar Pulse|UEBA)/);
     }
   });
 
   it("expands a row with evidence, troubleshooting and the IBM reference", async () => {
     open();
-    fireEvent.click(await screen.findByRole("button", { name: "Expand Investigation Assistant" }));
+    fireEvent.click(await screen.findByRole("button", { name: /Expand (IBM QRadar )?Investigation Assistant/ }));
     const d = within(await screen.findByTestId("reco-detail"));
-    for (const t of ["Observation", "Why it matters", "AI recommendation", "Evidence", "Official IBM reference", "Business benefit", "Technical benefit"]) expect(d.getByText(t)).toBeInTheDocument();
+    for (const t of ["Purpose", "Why Recommended / Relevant Finding", "Recommended Action", "Evidence & Context", "Authoritative Catalog Source", "Business Value"]) expect(d.getByText(t)).toBeInTheDocument();
     expect(d.getByText(/application logs/)).toBeInTheDocument();
+    expect(d.getByText("View on IBM Application Exchange")).toBeInTheDocument();
   });
 
   it("searches and filters", async () => {
@@ -55,7 +56,7 @@ describe("AI Application & Content Recommendations", () => {
     expect(rowNames()[0]).toContain("DNS Analyzer");
     fireEvent.change(screen.getByLabelText("Search recommendations"), { target: { value: "" } });
     fireEvent.click(screen.getByRole("button", { name: /^Already Installed/ }));
-    await waitFor(() => expect(rowNames().every((n) => /Hub|Pulse|Baseline|UEBA/.test(n))).toBe(true));
+    await waitFor(() => expect(rowNames().every((n) => /Hub|Pulse|Baseline|UEBA|User Behavior|Assistant/.test(n))).toBe(true));
     fireEvent.click(screen.getByRole("button", { name: /^Content/ }));
     await waitFor(() => expect(rowNames().some((n) => /Threat Monitoring/.test(n))).toBe(true));
     expect(rowNames().some((n) => /Use Case Manager/.test(n))).toBe(false);

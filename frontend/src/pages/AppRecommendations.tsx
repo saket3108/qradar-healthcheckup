@@ -1,4 +1,4 @@
-import { Bot, ChevronDown, Search } from "lucide-react";
+import { Bot, ChevronDown, ExternalLink, Search } from "lucide-react";
 import { Fragment, useMemo, useState } from "react";
 import { EmptyState, KV, Kpi, RecoList, Section } from "@/components/common";
 import { Badge } from "@/components/ui/badges";
@@ -12,21 +12,28 @@ function Detail({ i }: { i: AppRecoItem }) {
     <div className="grid gap-4 lg:grid-cols-2" data-testid="reco-detail">
       <div className="space-y-3">
         <dl className="grid grid-cols-2 gap-x-4 gap-y-2 rounded-lg border bg-muted/30 p-3 text-sm sm:grid-cols-3">
-          {([["Name", i.name], ["Type", i.type], ["Installation Status", i.current_status], ["Detected Version", i.installed_version ?? (i.status === "Installation Status Unknown" ? "Unable to verify" : "Not installed")], ["Rollout Phase", `${i.phase}: ${i.phase_name}`],
+          {([["Official Name", i.official_name ?? i.name], ["Publisher", i.publisher ?? "IBM"], ["Classification", i.type],
+            ["Installation Status", i.current_status], ["Detected Version", i.installed_version ?? (i.status === "Installation Status Unknown" ? "Unable to verify" : "Not installed")],
             ["Priority", i.priority === "-" ? "Not applicable" : i.priority]] as [string, string][]).map(([k, v]) => <div key={k} className="min-w-0"><dt className="label-caps">{k}</dt><dd className="break-words font-medium">{v}</dd></div>)}
         </dl>
-        <KV label="Observation">{i.observation}</KV>
-        <KV label="Why it matters">{i.why}</KV>
-        <KV label="Compatibility">{i.compatibility.text}</KV>
+        <KV label="Purpose">{i.technical_benefit}</KV>
+        <KV label="Why Recommended / Relevant Finding">{i.why}</KV>
+        <KV label="Compatibility Status">{i.compatibility.text}</KV>
+        {i.app_exchange_url && (
+          <div className="pt-1">
+            <a href={i.app_exchange_url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary hover:underline">
+              View on IBM Application Exchange <ExternalLink className="size-3.5" />
+            </a>
+          </div>
+        )}
         {i.dependencies.length > 0 && <KV label="Dependencies"><ul className="text-sm">{i.dependencies.map((d) => <li key={d.name}>{d.name}: {d.state}</li>)}</ul></KV>}
         {i.prerequisites && i.prerequisites.length > 0 && <KV label="Prerequisites"><RecoList items={i.prerequisites} /></KV>}
       </div>
       <div className="space-y-3">
-        <KV label="AI recommendation"><RecoList items={i.recommendation} /></KV>
-        <KV label="Business benefit">{i.business_benefit}</KV>
-        <KV label="Technical benefit">{i.technical_benefit}</KV>
-        <KV label="Evidence"><ul className="list-disc space-y-0.5 pl-4 text-sm">{i.evidence.map((e, k) => <li key={k}>{e}</li>)}</ul></KV>
-        <KV label="Official IBM reference">{i.ibm_reference}</KV>
+        <KV label="Recommended Action"><RecoList items={i.recommendation} /></KV>
+        <KV label="Business Value">{i.business_benefit}</KV>
+        <KV label="Evidence & Context"><ul className="list-disc space-y-0.5 pl-4 text-sm">{i.evidence.map((e, k) => <li key={k}>{e}</li>)}</ul></KV>
+        <KV label="Authoritative Catalog Source">{i.ibm_reference}</KV>
       </div>
     </div>
   );
@@ -73,8 +80,16 @@ export function AppRecommendations({ reco }: { reco: AppReco }) {
                     <tr data-testid="reco-row" className={cn("cursor-pointer border-b align-top hover:bg-accent/40 [&>td]:px-3 [&>td]:py-1.5", isOpen && "bg-accent/30")} onClick={() => toggle(i.id)}>
                       <td><button type="button" aria-expanded={isOpen} aria-label={`${isOpen ? "Collapse" : "Expand"} ${i.name}`} className="text-muted-foreground" onClick={(e) => { e.stopPropagation(); toggle(i.id); }}>
                         <ChevronDown className={cn("size-4 transition-transform", isOpen && "rotate-180")} /></button></td>
-                      <td className="font-medium">{i.name}{i.qualifiers.map((x) => <Badge key={x} tone="neutral" className="ml-1.5">{x}</Badge>)}</td>
-                      <td className="text-xs text-muted-foreground">{i.type}</td>
+                      <td className="font-medium">
+                        <div className="flex flex-col gap-0.5">
+                          <span className="font-medium text-foreground">{i.name}</span>
+                          <div className="flex flex-wrap items-center gap-1">
+                            <span className="text-[11px] text-muted-foreground">{i.publisher ?? "IBM"}</span>
+                            {i.qualifiers.map((x) => <Badge key={x} tone="neutral" className="ml-1 text-[10px]">{x}</Badge>)}
+                          </div>
+                        </div>
+                      </td>
+                      <td><Badge tone={i.type.includes("Extension") ? "medium" : i.type.includes("Capability") ? "neutral" : "ok"}>{i.type}</Badge></td>
                       <td><Badge tone={STATUS_TONE[i.status]} dot>{i.status}</Badge></td>
                       <td>{i.priority === "-" ? <span className="text-xs text-muted-foreground">-</span> : <Badge tone={PRIORITY_TONE[i.priority] ?? "neutral"}>{i.priority}</Badge>}</td>
                       <td className="max-w-[240px] text-xs">{i.business_benefit}</td>

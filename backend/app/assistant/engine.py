@@ -302,16 +302,26 @@ _LS_STOP = {"log", "logs", "source", "sources", "what", "which", "show", "list",
 
 def _applications(q: str, ctx: AssessmentContext) -> dict[str, Any]:
     a = ctx.get("a_applications") or {}
-    if not a.get("total"):
-        return {"answer": "No application data was found in this bundle.", "references": []}
-    lines = [f"**{a['total']}** applications: {a['running']} running, {a['stopped']} stopped, {a['degraded']} degraded, {a['error']} error."]
-    m = a.get("memory") or {}
-    if m.get("total_mb") is not None:
-        lines.append(f"Total allocated memory **{m['total_mb']:,} MB**" + (f"; largest **{m['largest']['name']}** ({m['largest']['memory_mb']:,} MB)." if m.get("largest") else "."))
-    for i in a["items"][:12]:
-        mem = f"{i['memory_mb']:,} MB" if i.get("memory_mb") is not None else "memory not reported"
-        lines.append(f"- **{i['name']}** (ID {i.get('app_id') or '?'}) v{i.get('version') or 'not reported'} on {i.get('host') or 'host not reported'}: {i['status']}, {mem}"
-                     + (f" - {i['observation']}" if i["issues"] else ""))
+    reco = ctx.get("a_app_reco") or {}
+    if not a.get("total") and not reco.get("available"):
+        return {"answer": "No application or content extension data was found in this bundle.", "references": []}
+    lines = []
+    if a.get("total"):
+        lines.append(f"**{a['total']}** installed application(s): {a.get('running', 0)} running, {a.get('stopped', 0)} stopped, {a.get('degraded', 0)} degraded, {a.get('error', 0)} error.")
+        m = a.get("memory") or {}
+        if m.get("total_mb") is not None:
+            lines.append(f"Total allocated memory **{m['total_mb']:,} MB**" + (f"; largest **{m['largest']['name']}** ({m['largest']['memory_mb']:,} MB)." if m.get("largest") else "."))
+        for i in a.get("items", [])[:8]:
+            mem = f"{i['memory_mb']:,} MB" if i.get("memory_mb") is not None else "memory not reported"
+            lines.append(f"- **{i['name']}** (ID {i.get('app_id') or '?'}) v{i.get('version') or 'not reported'} on {i.get('host') or 'host not reported'}: {i['status']}, {mem}"
+                         + (f" - {i['observation']}" if i.get("issues") else ""))
+    if reco.get("available") and reco.get("items"):
+        rec_items = [i for i in reco["items"] if i.get("status") in ("Recommended", "Installed - Needs Attention", "Compatibility Review Required")]
+        if rec_items:
+            lines.append("\n**IBM Application Exchange Recommendations:**")
+            for ri in rec_items[:6]:
+                action = (ri.get("recommendation") or [""])[0]
+                lines.append(f"- **{ri['name']}** ({ri['type']}) - Priority: {ri['priority']} - {action}")
     return {"answer": "\n".join(lines), "references": []}
 
 

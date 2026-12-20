@@ -163,7 +163,8 @@ def analyse_app_reco(apps_data: dict | None, pk: dict | None, logsources: list[d
         installed = [c for c in comps if c["state"] == "installed"]
         attention = [c for c in comps if c["state"] == "attention"]
         hist = " ".join(t for t in (_history_text(c) for c in missing) if t)
-        r: dict[str, Any] = {"id": it["id"], "name": it["name"], "type": it["type"], "phase": it["phase"], "phase_name": cat.PHASES[it["phase"]], "qualifiers": list(it.get("qualifiers", [])),
+        r: dict[str, Any] = {"id": it["id"], "name": it["name"], "official_name": it.get("official_name", it["name"]), "publisher": it.get("publisher", "IBM"),
+                             "app_exchange_url": it.get("url", "https://apps.xforce.ibmcloud.com/"), "type": it["type"], "phase": it["phase"], "phase_name": cat.PHASES[it["phase"]], "qualifiers": list(it.get("qualifiers", [])),
                              "detected": detected, "compatibility": {"state": cstate, "text": ctext}, "dependencies": deps, "relevance": rel["level"],
                              "business_benefit": it["benefit_business"], "technical_benefit": it["benefit_technical"], "prerequisites": list(it["prereq"]), "ibm_reference": it["ref"],
                              "installed_version": next((c["version"] for c in comps if c["version"]), None), "severity": None, "troubleshooting": [], "history": [h for c in comps for h in c["history"]]}
@@ -187,7 +188,7 @@ def analyse_app_reco(apps_data: dict | None, pk: dict | None, logsources: list[d
                 evidence.append(f"Allocated application memory {app['memory_mb']:,} MB" + (f"; free application pool {free_mb:,.0f} MB" if free_mb is not None else ""))
             r["compatibility"] = {"state": "n/a", "text": "Already installed; compatibility applies to the next upgrade, not to a new installation."}
             r["factors"] = {}
-        elif it["id"] == "ueba_ml" and any(c["label"].startswith("Machine") for c in installed) and not any(c["label"].startswith("User Entity") for c in installed):
+        elif it["id"] == "ueba_ml" and any("Machine" in c["label"] for c in installed) and not any("User" in c["label"] for c in installed):
             r.update(status="Installed - Needs Attention", category="fix_existing", severity="medium", score=90.0, priority="High", host=None)
             r["observation"] = "Machine Learning Analytics is installed but the UEBA app was not detected."
             r["current_status"] = "Machine Learning Analytics installed; UEBA not detected"
@@ -198,12 +199,12 @@ def analyse_app_reco(apps_data: dict | None, pk: dict | None, logsources: list[d
             r.update(status="Already Installed", category="installed", score=0.0, priority="-", severity=None)
             r["observation"] = "; ".join(f"{c['label']} {c['version'] or ''} detected via {c['source']}".replace("  ", " ") for c in installed) + "."
             r["current_status"] = "Already Installed"
-            r["why"] = "No action needed to install; keep the version supported and healthy."
-            r["recommendation"] = ["No installation is required. Keep the version current through Extensions Management / IBM QRadar Hub."]
+            r["why"] = "This application is already installed in the environment."
+            r["recommendation"] = ["This application is already installed. No additional installation is required. Review its version and operational status during routine maintenance."]
             r["compatibility"] = {"state": "n/a", "text": "Already installed."}
             r["factors"] = {}
             if it["id"] == "threat_monitoring":
-                r["recommendation"].append("Review and tune the Threat Monitoring rules after each content update.")
+                r["recommendation"].append("Review and tune the Threat Monitoring detection rules after each content extension update.")
         elif [c for c in comps if c["state"] == "unknown"]:
             what = "Content extension installation status: Unable to Verify" if it["type"] != "Application" else "Application installation status could not be determined"
             r.update(status="Installation Status Unknown", category="unknown", score=0.0, priority="-", severity=None)
@@ -235,7 +236,7 @@ def analyse_app_reco(apps_data: dict | None, pk: dict | None, logsources: list[d
                     r["why"] = "Custom properties are only worth adding for a specific detection or search need; none was identified."
                 else:
                     r["why"] = "The documented minimum QRadar version is not met."
-                r["recommendation"] = ["No action. Re-assess if the evidence changes."] if cstate != "unsupported" else ["Not Recommended for This Environment until the QRadar release meets the documented minimum."]
+                r["recommendation"] = ["No action is required based on the available assessment data. Review this capability if new monitoring requirements are introduced."] if cstate != "unsupported" else ["Not Recommended for This Environment until the QRadar release meets the documented minimum."]
             else:
                 if cstate == "review" or mem_ok is False or dep_ok is False:
                     status = "Compatibility Review Required"
@@ -287,22 +288,25 @@ def analyse_app_reco(apps_data: dict | None, pk: dict | None, logsources: list[d
 def _reco_text(it: dict, status: str, comps: list[dict], tel: dict, mem_ok: bool | None, dep_ok: bool | None, need_mb: int | None, free_mb: Any) -> list[str]:
     names = ", ".join(c["label"] for c in comps if c["state"] == "missing")
     out: list[str] = []
-    if status == "Compatibility Review Required":
-        out.append(f"Before installing {names}, confirm compatibility: {it['min_text']}.")
-        if mem_ok is False:
-            out.append(f"Free application-pool memory ({free_mb:,.0f} MB) is below the {need_mb:,} MB required; add application memory or an App Host first.")
-        if dep_ok is False:
-            out.append("Install the required dependencies first (see dependencies).")
-    elif status == "Recommended":
-        out.append(f"Install {names} through Admin > Extensions Management or the IBM QRadar Hub app, after confirming the prerequisites.")
-    else:
-        out.append(f"Consider {names} as a later enhancement; it is not required for the current environment.")
     if it["id"] == "threat_monitoring":
-        out.append("After installation, review and tune the new rules and building blocks in a controlled change; confirm the DSMs of the reporting log sources are current.")
+        out.append("Review the extension's compatibility and existing detection coverage before installing it.")
+        out.append("The extension provides additional detection content relevant to security monitoring requirements; tune rules after installation to minimise false positives.")
+        if status == "Compatibility Review Required":
+            out.append("Check supported QRadar versions on IBM Application Exchange before installing.")
+    elif status == "Compatibility Review Required":
+        out.append(f"Compatibility Not Yet Confirmed: The available information is insufficient to confirm whether {names} supports the customer's QRadar version. Check supported QRadar versions on IBM Application Exchange before installing.")
+        if mem_ok is False:
+            out.append(f"Free application-pool memory ({free_mb:,.0f} MB) is below the {need_mb:,} MB required; allocate additional application memory or deploy an App Host first.")
+        if dep_ok is False:
+            out.append("Install the required dependencies first before configuring this extension.")
+    elif status == "Recommended":
+        out.append(f"Install {names} through Admin > Extensions Management or the IBM QRadar Hub app, after verifying prerequisites on IBM Application Exchange.")
+    else:
+        out.append(f"This extension is optional. The current assessment does not identify a specific requirement for {names}.")
     if it["id"] == "sigma_yara":
-        out.append("Treat any Sigma or YARA rule set as Community Content that Requires Validation: verify its source, import method and maintenance owner before use.")
+        out.append("Validate community Sigma or YARA rule sets in a staging environment before deploying to production.")
     if it["id"] in ("genai_content", "custom_properties"):
-        out.append("Availability Requires Validation: confirm the package exists for this QRadar release on the IBM Security App Exchange before planning.")
+        out.append("Check the supported QRadar versions on IBM Application Exchange before installing the extension.")
     return out
 
 

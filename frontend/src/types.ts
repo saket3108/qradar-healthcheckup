@@ -174,7 +174,7 @@ export interface AppSummary {
 }
 export type AppRecoStatus = "Already Installed" | "Installed - Needs Attention" | "Recommended" | "Optional" | "Not Applicable" | "Compatibility Review Required" | "Installation Status Unknown"
 export interface AppRecoItem {
-  id: string; name: string; type: string; status: AppRecoStatus; category: "fix_existing" | "recommended_apps" | "recommended_content" | "installed" | "not_applicable" | "unknown"
+  id: string; name: string; official_name?: string; publisher?: string; app_exchange_url?: string; type: string; status: AppRecoStatus; category: "fix_existing" | "recommended_apps" | "recommended_content" | "installed" | "not_applicable" | "unknown"
   priority: string; score?: number; phase: number; phase_name: string; qualifiers: string[]; observation: string; current_status: string; why: string; recommendation: string[]
   prerequisites?: string[]; evidence: string[]; ibm_reference: string; business_benefit: string; technical_benefit: string; installed_version: string | null
   compatibility: { state: string; text: string }; dependencies: { name: string; state: string }[]; detected: { label: string; state: string; version: string | null; source: string | null }[]
