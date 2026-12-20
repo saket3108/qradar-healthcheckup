@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CommentBox, EmptyState, ErrorState, FindingMini } from "@/components/common";
-import { layoutTopology, ROLE_COLOR } from "@/pages/Deployment";
+import { ROLE_COLOR } from "@/pages/Deployment";
 import { riskNarrative } from "@/pages/Licensing";
 import { reportSchema } from "@/pages/ReportBuilder";
 import { isSupported } from "@/pages/Assessments";
@@ -26,39 +26,7 @@ describe("pure helpers", () => {
     expect(riskNarrative(metric({ trend: null, days_to_limit: null, peak_pct: null }))).toContain("Not Available In Bundle");
   });
 
-  it("lays out the topology hierarchically from the evidenced edges only (Console > EP > EC)", () => {
-    const topo = (fx.deployment as { topology: Topology }).topology;
-    const { nodes, edges } = layoutTopology(topo, topo.nodes[0]!.id);
-    expect(nodes).toHaveLength(topo.nodes.length);
-    expect(nodes.filter((n) => n.data.selected)).toHaveLength(1);
-    const at = (host: string) => nodes.find((n) => n.data.node.hostname === host)!;
-    expect(at("qr-console01").position.y).toBeLessThan(at("qr-ep01").position.y);
-    expect(at("qr-ep01").position.y).toBeLessThan(at("qr-ec01").position.y);         // level 3 sits below level 2
-    expect(at("qr-fp01").position.y).toBeLessThan(at("qr-dn01").position.y);
-    expect(at("qr-ep01").position.y).toBe(at("qr-fp01").position.y);                // same level => same row
-    expect(edges).toHaveLength(topo.edges.length);
-    expect(edges.some((e) => e.source === at("qr-console01").id && e.target === at("qr-ec01").id)).toBe(false);   // never Console -> EC
-    const ecEdge = edges.find((e) => e.target === at("qr-ec01").id)!;
-    expect(ecEdge.source).toBe(at("qr-ep01").id);
-    expect(ecEdge.data).toMatchObject({ evidence_source: "deployment.xml", confidence: 100 });
-    expect(nodes.some((n) => n.data.unlinked)).toBe(false);
-  });
-
-  it("marks a host without evidenced parent as unlinked and draws no edge for it", () => {
-    const topo = (fx.deployment as { topology: Topology }).topology;
-    const lonely = { ...topo, edges: topo.edges.filter((e) => e.target !== topo.nodes.find((n) => n.hostname === "qr-ec01")!.id) };
-    const { nodes, edges } = layoutTopology(lonely, null);
-    const ec = nodes.find((n) => n.data.node.hostname === "qr-ec01")!;
-    expect(ec.data.unlinked).toBe(true);
-    expect(edges.some((e) => e.source === ec.id || e.target === ec.id)).toBe(false);
-    expect(Math.max(...nodes.filter((n) => !n.data.unlinked).map((n) => n.position.y))).toBeLessThan(ec.position.y);
-  });
-
-  it("draws HA edges distinctly and handles an empty topology", () => {
-    const topo = (fx.deployment as { topology: Topology }).topology;
-    const ha = layoutTopology({ ...topo, edges: [{ source: topo.nodes[0]!.id, target: topo.nodes[1]!.id, kind: "ha" }] } as Topology, null);
-    expect(ha.edges[0]!.label).toBe("HA");
-    expect(layoutTopology({ ...topo, nodes: [], edges: [] }, null).nodes).toEqual([]);
+  it("exposes the role colours used by the deployment views", () => {
     expect(Object.keys(ROLE_COLOR)).toEqual(expect.arrayContaining(["Console", "EP", "EC", "FP", "DN", "App Host", "Extension", "Unknown"]));
   });
 
@@ -214,8 +182,8 @@ describe("deeper page behaviour", () => {
     const topo = (fx.deployment as { topology: Topology }).topology;
     const host = topo.nodes[0]!.hostname;
     fireEvent.click(await screen.findByRole("tab", { name: "Technical Topology View" })); // the Architecture View is the default
-    const node = (await screen.findAllByText(host))[0]!;
-    fireEvent.click(node); // fireEvent: user-event's mousedown trips d3-drag in jsdom
+    const node = await screen.findByTestId(`node-${host}`);     // the topology graph loads from its own endpoint
+    fireEvent.click(node); // fireEvent: user-event's mousedown trips d3 handlers in jsdom
     const detail = await screen.findByRole("region", { name: `Details for ${host}` });
     expect(detail).toHaveTextContent("Hostname");
     await userEvent.click(screen.getByRole("button", { name: "Close details" }));

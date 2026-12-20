@@ -378,6 +378,40 @@ def deployment_data(aid: str, user: User = Depends(current_user), db: Session = 
     topo = get_data(db, aid, "a_topology")
     return {"topology": topo, "checks": refresh_ha_check(get_data(db, aid, "a_deployment_checks"), topo), "environment": get_data(db, aid, "a_environment"),
             "ha_assessment": assess_ha(topo) if topo else None}
+
+
+@router.get("/assessments/{aid}/deployment/topology")
+def deployment_topology(aid: str, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """Normalized, evidence-backed host graph (nodes, typed edges, validation) derived from deployment.xml and the HA engine."""
+    from app.analysis.topology_service import build_topology_graph, enrich_from_tables
+    _ready(_get_a(db, aid))
+    tables = _topology_tables(aid)
+    topo = enrich_from_tables(get_data(db, aid, "a_topology"), tables)
+    return build_topology_graph(topo, get_data(db, aid, "deployment_xml"), tables.get("deployed_component"))
+
+
+_TOPOLOGY_TABLES: dict[str, tuple[float, dict[str, Any]]] = {}
+
+
+def _topology_tables(aid: str) -> dict[str, Any]:
+    """The serverhost / deployed_component rows of the stored table cache (the cache itself can be very large, so only these are kept, keyed by file mtime)."""
+    import json
+    cache = get_settings().assessments_dir / aid / "tables.json"
+    if not cache.exists():
+        return {}
+    mtime = cache.stat().st_mtime
+    hit = _TOPOLOGY_TABLES.get(aid)
+    if hit and hit[0] == mtime:
+        return hit[1]
+    try:
+        raw = json.loads(cache.read_text())
+    except (OSError, ValueError):
+        return {}
+    keep = {k: raw.get(k) or [] for k in ("serverhost", "deployed_component")}
+    _TOPOLOGY_TABLES[aid] = (mtime, keep)
+    return keep
+
+
 @router.get("/assessments/{aid}/deployment/architecture")
 def deployment_architecture(aid: str, format: str = Query("json", pattern="^(json|svg|png)$"), expand: str = "", collapse: str = "",
                             target: str = Query("screen", pattern="^(screen|pdf|docx|pptx)$"), user: User = Depends(current_user), db: Session = Depends(get_db)):

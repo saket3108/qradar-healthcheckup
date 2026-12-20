@@ -105,6 +105,33 @@ export interface Topology {
   role_validation?: RoleValidationRow[]; unknown?: UnknownHost[]; excluded?: ExcludedHost[]
   version?: { value: string | null; source: string | null; consistent: boolean | null; candidates: { version: string; source: string; host: string | null }[] }
 }
+/** Normalized, evidence-backed deployment graph served by GET /deployment/topology (built only from deployment.xml and the HA engine). */
+export type RelKey = "management" | "event_forwarding" | "flow_processing" | "data_node_attachment" | "component_association" | "ha_pairing"
+export type HostState = "active" | "historical" | "unresolved"
+export type IssueCategory = "confirmed_problem" | "unresolved" | "insufficient_data" | "valid_independent"
+export interface TgHa { configured: boolean; mode: "host_pair" | "appliance_pair"; partner: string | null; role?: "primary" | "secondary"; status?: string | null; sync?: string | null; vip?: string | null
+  failover_readiness?: string | null; basis: string[]; primary_appliance?: { id: string; hostname: string | null; ip: string | null; status?: string | null } | null; secondary_appliance?: { id: string; hostname: string | null; ip: string | null; status?: string | null } | null }
+export interface TgNode {
+  id: string; hostname: string; ip: string | null; type: string; role: string; status: HostState; status_reason: string | null; status_raw: string | null; version: string | null; host_id: string | null
+  components: string[]; appliance_ips: string[]; declared_in_deployment_xml: boolean; role_confidence: number | null; role_sources: string[]; ha: TgHa | null
+  unresolved_refs: { kind: string | null; reason: string | null; other_component: string | null }[]; level: number | null; unlinked: boolean; upstream: string[]; downstream: string[]
+  unavailable_parents: string[]; issues: string[]
+}
+export interface TgEvidence { element: string; text: string; type?: string | null; name?: string | null; port?: string | null }
+export interface TgEdge {
+  id: string; source: string; target: string; relationship: RelKey; relationship_label: string; kinds: string[]; flows: "target_to_source" | "both" | "none"; structural: boolean
+  evidence: TgEvidence[]; evidence_total: number; validation: { status: "validated" | "unresolved" | "review"; detail: string }
+}
+export interface TgIssue { id: string; category: IssueCategory; code: string; title: string; detail: string; hosts: string[]; count: number }
+export interface TopologyGraph {
+  nodes: TgNode[]; edges: TgEdge[]
+  validation: { issues: TgIssue[]; counts: Record<IssueCategory, number>; status: "OK" | "REVIEW" | "PROBLEM" }
+  summary: { total_hosts: number; active_hosts: number; unresolved_hosts: number; historical_hosts: number; unlinked_hosts: number; edges: number; unresolved_relationships: number
+    ha: { configured: boolean; pairs: number; protected_hosts: number; conclusion?: string | null }
+    deployment_configuration: { file: string | null; valid_xml: boolean | null; version: string | null; hosts: number; components: number; connections: number; tunnels: number } }
+  relationship_types: { key: RelKey; label: string; count: number; structural: number }[]
+  sources: { deployment_xml: string | null; candidates: { file: string; hosts: number }[]; notes: string[] }
+}
 export type ArchItem =
   | { t: "rect"; x: number; y: number; w: number; h: number; fill: string; stroke: string; sw: number; rx: number; ref?: { host?: string; group?: string }; tip?: string }
   | { t: "text"; x: number; y: number; s: string; size: number; fill: string; bold: boolean; anchor: "start" | "middle" | "end" }
@@ -233,7 +260,26 @@ export interface AppFramework {
   available_memory_mb?: number | null; default_app_memory_mb?: number | null
   hosts?: { id: string; hostname: string; licensed: boolean; licence: string | null; status: string; cpu_cores: number | null; memory_mb: number | null }[]
 }
+/** One current managed host's own licensing (backend app/analysis/licensing_hosts.py): never a deployment total, never another host's figures. */
+export interface LicHostUsage { current: number | null; peak: number | null; current_pct: number | null; peak_pct: number | null }
+export interface LicHost {
+  host_id: string; hostname: string | null; ip: string | null; role: string | null; role_label: string; serverhost_ids: string[]
+  allocation: { eps: number | null; fpm: number | null; status: "validated" | "not_available"; source: string | null; pool_record_ids: (string | null)[]; calculated_at: string | null }
+  entitlement: { eps: number | null; fpm: number | null; records: (string | null)[]; expiry: string | null; perpetual: boolean; types: string[]; status: string | null }
+  usage: { eps: LicHostUsage; fpm: LicHostUsage; basis: string }
+  eps: LicMetric; fpm: LicMetric
+  eps_history: { available: boolean; reason?: string; stage?: string; current?: number | null; average?: number | null; peak?: number | null; threshold?: number | null; average_pct?: number | null; peak_pct?: number | null; current_pct?: number | null; scenario?: string | null; samples?: number | null; span_text?: string | null }
+  risk: string; coverage: { licence_data: string; allocation: string; eps_history: string }; notes: string[]
+  license_status: string | null; license_type: string | null; expiry: string | null; perpetual: boolean
+}
+export interface LicHosts {
+  hosts: LicHost[]; default: string | null
+  skipped: { host_id: string; hostname: string | null; allocated_eps: number | null; allocated_fpm: number | null; reason: string }[]
+  excluded_hosts: { host_id: string; hostname: string | null; reason: string | null }[]; unresolved_hosts: { host_id: string; hostname: string | null; reason: string | null }[]
+  deployment: { hosts: number; hosts_with_allocation: number; allocated_eps: number | null; allocated_fpm: number | null; worst_risk: string; label: string }; policy: string
+}
 export interface Licensing {
+  hosts?: LicHosts
   eps: LicMetric; fpm: LicMetric; app_framework: AppFramework; expiry: string | null; expiry_days: number | null; license_type: string | null; utilisation_risk: string; has_data: boolean; licensed_validated?: boolean; entitlement_confirmed?: boolean; usage_validated?: boolean
   expiration_label?: string | null; perpetual?: boolean; license_status?: string | null; capacity_basis?: string | null; calculation?: LicCalculation; licenses?: LicenseRecord[]; discovery?: LicDiscovery
   evidence?: LicEvidence[]
@@ -260,26 +306,7 @@ export interface Retention { cards: RetentionCard[]; available: boolean; note: s
 export type OffenseLevel = "ok" | "warning" | "high" | "critical" | "unknown"
 export interface OffensePanel { key: "active" | "total"; title: string; count: number | null; limit: number; utilization_pct: number | null; remaining: number | null; status: OffenseLevel; status_label: string; notes: string[]; lower_bound?: number; lower_bound_pct?: number; upper_remaining?: number }
 export interface OffenseCounts { total: number | null; active: number | null; inactive: number | null; dormant: number | null }
-/** One current managed host's own licensing (backend app/analysis/licensing_hosts.py): never a deployment total, never another host's figures. */
-export interface LicHostUsage { current: number | null; peak: number | null; current_pct: number | null; peak_pct: number | null }
-export interface LicHost {
-  host_id: string; hostname: string | null; ip: string | null; role: string | null; role_label: string; serverhost_ids: string[]
-  allocation: { eps: number | null; fpm: number | null; status: "validated" | "not_available"; source: string | null; pool_record_ids: (string | null)[]; calculated_at: string | null }
-  entitlement: { eps: number | null; fpm: number | null; records: (string | null)[]; expiry: string | null; perpetual: boolean; types: string[]; status: string | null }
-  usage: { eps: LicHostUsage; fpm: LicHostUsage; basis: string }
-  eps: LicMetric; fpm: LicMetric
-  eps_history: { available: boolean; reason?: string; stage?: string; current?: number | null; average?: number | null; peak?: number | null; threshold?: number | null; average_pct?: number | null; peak_pct?: number | null; current_pct?: number | null; scenario?: string | null; samples?: number | null; span_text?: string | null }
-  risk: string; coverage: { licence_data: string; allocation: string; eps_history: string }; notes: string[]
-  license_status: string | null; license_type: string | null; expiry: string | null; perpetual: boolean
-}
-export interface LicHosts {
-  hosts: LicHost[]; default: string | null
-  skipped: { host_id: string; hostname: string | null; allocated_eps: number | null; allocated_fpm: number | null; reason: string }[]
-  excluded_hosts: { host_id: string; hostname: string | null; reason: string | null }[]; unresolved_hosts: { host_id: string; hostname: string | null; reason: string | null }[]
-  deployment: { hosts: number; hosts_with_allocation: number; allocated_eps: number | null; allocated_fpm: number | null; worst_risk: string; label: string }; policy: string
-}
 export interface Offenses {
-  hosts?: LicHosts
   available: boolean; stats: OffenseCounts; thresholds: { active: OffensePanel; total: OffensePanel }
   /** "consultant" = entered by a user; "magistrate_log" = active / dormant offenses logged by the Console Magistrate (var/log/qradar.log). */
   counts_source: { type: "consultant" | "magistrate_log"; max_offense_id?: number | null; entered_by?: string | null; entered_at?: string | null; note?: string | null

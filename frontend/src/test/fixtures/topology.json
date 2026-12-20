@@ -1,0 +1,436 @@
+{
+ "nodes": [
+  {
+   "id": "53",
+   "hostname": "qr-console01",
+   "ip": "10.10.1.10",
+   "type": "Console",
+   "role": "Console",
+   "status": "active",
+   "status_reason": null,
+   "status_raw": "active",
+   "version": "7.5.0",
+   "host_id": "153",
+   "components": [
+    "console"
+   ],
+   "appliance_ips": [
+    "10.10.1.10"
+   ],
+   "declared_in_deployment_xml": true,
+   "role_confidence": 0.91,
+   "role_sources": [
+    "deployment.xml",
+    "managedhost"
+   ],
+   "ha": null,
+   "unresolved_refs": [],
+   "level": 1,
+   "unlinked": false,
+   "upstream": [],
+   "downstream": [
+    "55",
+    "57",
+    "58"
+   ],
+   "unavailable_parents": [],
+   "issues": []
+  },
+  {
+   "id": "55",
+   "hostname": "qr-ep01",
+   "ip": "10.10.1.21",
+   "type": "Event Processor",
+   "role": "EP",
+   "status": "active",
+   "status_reason": null,
+   "status_raw": "active",
+   "version": "7.5.0",
+   "host_id": "155",
+   "components": [
+    "eventprocessor"
+   ],
+   "appliance_ips": [
+    "10.10.1.21"
+   ],
+   "declared_in_deployment_xml": true,
+   "role_confidence": 0.99,
+   "role_sources": [
+    "deployment.xml",
+    "managedhost"
+   ],
+   "ha": null,
+   "unresolved_refs": [],
+   "level": 2,
+   "unlinked": false,
+   "upstream": [
+    "53"
+   ],
+   "downstream": [
+    "56"
+   ],
+   "unavailable_parents": [],
+   "issues": []
+  },
+  {
+   "id": "56",
+   "hostname": "qr-ec01",
+   "ip": "10.10.1.22",
+   "type": "Event Collector",
+   "role": "EC",
+   "status": "active",
+   "status_reason": null,
+   "status_raw": "error",
+   "version": "7.5.0",
+   "host_id": "156",
+   "components": [
+    "eventcollector"
+   ],
+   "appliance_ips": [
+    "10.10.1.22"
+   ],
+   "declared_in_deployment_xml": true,
+   "role_confidence": 0.99,
+   "role_sources": [
+    "deployment.xml",
+    "managedhost"
+   ],
+   "ha": null,
+   "unresolved_refs": [],
+   "level": 3,
+   "unlinked": false,
+   "upstream": [
+    "55"
+   ],
+   "downstream": [],
+   "unavailable_parents": [],
+   "issues": []
+  },
+  {
+   "id": "57",
+   "hostname": "qr-fp01",
+   "ip": "10.10.1.23",
+   "type": "Flow Processor",
+   "role": "FP",
+   "status": "active",
+   "status_reason": null,
+   "status_raw": "active",
+   "version": "7.5.0",
+   "host_id": "157",
+   "components": [
+    "flowprocessor"
+   ],
+   "appliance_ips": [
+    "10.10.1.23"
+   ],
+   "declared_in_deployment_xml": true,
+   "role_confidence": 0.91,
+   "role_sources": [
+    "deployment.xml",
+    "managedhost"
+   ],
+   "ha": null,
+   "unresolved_refs": [],
+   "level": 2,
+   "unlinked": false,
+   "upstream": [
+    "53"
+   ],
+   "downstream": [
+    "59"
+   ],
+   "unavailable_parents": [],
+   "issues": []
+  },
+  {
+   "id": "58",
+   "hostname": "qr-apphost01",
+   "ip": "10.10.1.30",
+   "type": "App Host",
+   "role": "App Host",
+   "status": "active",
+   "status_reason": null,
+   "status_raw": "active",
+   "version": "7.5.0",
+   "host_id": "158",
+   "components": [
+    "apphost"
+   ],
+   "appliance_ips": [
+    "10.10.1.30"
+   ],
+   "declared_in_deployment_xml": true,
+   "role_confidence": 0.95,
+   "role_sources": [
+    "deployment.xml",
+    "license_key",
+    "managedhost"
+   ],
+   "ha": null,
+   "unresolved_refs": [],
+   "level": 2,
+   "unlinked": false,
+   "upstream": [
+    "53"
+   ],
+   "downstream": [],
+   "unavailable_parents": [],
+   "issues": []
+  },
+  {
+   "id": "59",
+   "hostname": "qr-dn01",
+   "ip": "10.10.1.40",
+   "type": "Data Node",
+   "role": "DN",
+   "status": "active",
+   "status_reason": null,
+   "status_raw": "active",
+   "version": "7.5.0",
+   "host_id": "159",
+   "components": [
+    "datanode"
+   ],
+   "appliance_ips": [
+    "10.10.1.40"
+   ],
+   "declared_in_deployment_xml": true,
+   "role_confidence": 0.99,
+   "role_sources": [
+    "deployment.xml",
+    "managedhost"
+   ],
+   "ha": null,
+   "unresolved_refs": [],
+   "level": 3,
+   "unlinked": false,
+   "upstream": [
+    "57"
+   ],
+   "downstream": [],
+   "unavailable_parents": [],
+   "issues": []
+  }
+ ],
+ "edges": [
+  {
+   "id": "event_forwarding:55>56",
+   "source": "55",
+   "target": "56",
+   "relationship": "event_forwarding",
+   "relationship_label": "Event forwarding",
+   "kinds": [
+    "Event forwarding"
+   ],
+   "flows": "target_to_source",
+   "structural": true,
+   "evidence": [
+    {
+     "element": "connection",
+     "type": "eventCxn",
+     "source_component": "1056",
+     "target_component": "1055",
+     "text": "deployment.xml connection eventCxn: component 1056 on qr-ec01 sends to component 1055 on qr-ep01"
+    }
+   ],
+   "evidence_total": 1,
+   "validation": {
+    "status": "validated",
+    "detail": "Declared in deployment.xml and both hosts are part of the active deployment."
+   }
+  },
+  {
+   "id": "event_forwarding:53>55",
+   "source": "53",
+   "target": "55",
+   "relationship": "event_forwarding",
+   "relationship_label": "Event forwarding",
+   "kinds": [
+    "Event forwarding"
+   ],
+   "flows": "target_to_source",
+   "structural": true,
+   "evidence": [
+    {
+     "element": "connection",
+     "type": "eventCxn",
+     "source_component": "1055",
+     "target_component": "1053",
+     "text": "deployment.xml connection eventCxn: component 1055 on qr-ep01 sends to component 1053 on qr-console01"
+    }
+   ],
+   "evidence_total": 1,
+   "validation": {
+    "status": "validated",
+    "detail": "Declared in deployment.xml and both hosts are part of the active deployment."
+   }
+  },
+  {
+   "id": "flow_processing:53>57",
+   "source": "53",
+   "target": "57",
+   "relationship": "flow_processing",
+   "relationship_label": "Flow processing",
+   "kinds": [
+    "Flow processing"
+   ],
+   "flows": "target_to_source",
+   "structural": true,
+   "evidence": [
+    {
+     "element": "connection",
+     "type": "flowCxn",
+     "source_component": "1057",
+     "target_component": "1053",
+     "text": "deployment.xml connection flowCxn: component 1057 on qr-fp01 sends to component 1053 on qr-console01"
+    }
+   ],
+   "evidence_total": 1,
+   "validation": {
+    "status": "validated",
+    "detail": "Declared in deployment.xml and both hosts are part of the active deployment."
+   }
+  },
+  {
+   "id": "data_node_attachment:57>59",
+   "source": "57",
+   "target": "59",
+   "relationship": "data_node_attachment",
+   "relationship_label": "Data node attachment",
+   "kinds": [
+    "Data node attachment"
+   ],
+   "flows": "target_to_source",
+   "structural": true,
+   "evidence": [
+    {
+     "element": "connection",
+     "type": "dnCxn",
+     "source_component": "1059",
+     "target_component": "1057",
+     "text": "deployment.xml connection dnCxn: component 1059 on qr-dn01 sends to component 1057 on qr-fp01"
+    }
+   ],
+   "evidence_total": 1,
+   "validation": {
+    "status": "validated",
+    "detail": "Declared in deployment.xml and both hosts are part of the active deployment."
+   }
+  },
+  {
+   "id": "management:53>58",
+   "source": "53",
+   "target": "58",
+   "relationship": "management",
+   "relationship_label": "Management",
+   "kinds": [
+    "SSH tunnel"
+   ],
+   "flows": "none",
+   "structural": true,
+   "evidence": [
+    {
+     "element": "sshTunnel",
+     "name": "host_58_tunnel",
+     "port": "22",
+     "declared_on": "58",
+     "text": "deployment.xml sshTunnel 'host_58_tunnel' declared on qr-apphost01, remote port 22"
+    }
+   ],
+   "evidence_total": 1,
+   "validation": {
+    "status": "validated",
+    "detail": "Declared in deployment.xml and both hosts are part of the active deployment."
+   }
+  }
+ ],
+ "validation": {
+  "issues": [
+   {
+    "id": "v1",
+    "category": "confirmed_problem",
+    "code": "unknown_host_id",
+    "title": "Unknown host identifier",
+    "detail": "Components reference host id(s) 999, which deployment.xml does not declare.",
+    "hosts": [],
+    "count": 1
+   }
+  ],
+  "counts": {
+   "confirmed_problem": 1,
+   "unresolved": 0,
+   "insufficient_data": 0,
+   "valid_independent": 0
+  },
+  "status": "PROBLEM"
+ },
+ "summary": {
+  "total_hosts": 6,
+  "active_hosts": 6,
+  "unresolved_hosts": 0,
+  "historical_hosts": 0,
+  "unlinked_hosts": 0,
+  "edges": 5,
+  "unresolved_relationships": 0,
+  "ha": {
+   "configured": false,
+   "pairs": 0,
+   "protected_hosts": 0,
+   "conclusion": "not_configured"
+  },
+  "deployment_configuration": {
+   "file": "get_logs_qr-console01/qr-console01/store/configservices/staging/globalconfig/deployment.xml",
+   "valid_xml": true,
+   "version": "7.5.0",
+   "hosts": 6,
+   "components": 7,
+   "connections": 4,
+   "tunnels": 1
+  }
+ },
+ "relationship_types": [
+  {
+   "key": "event_forwarding",
+   "label": "Event forwarding",
+   "count": 2,
+   "structural": 2
+  },
+  {
+   "key": "flow_processing",
+   "label": "Flow processing",
+   "count": 1,
+   "structural": 1
+  },
+  {
+   "key": "data_node_attachment",
+   "label": "Data node attachment",
+   "count": 1,
+   "structural": 1
+  },
+  {
+   "key": "management",
+   "label": "Management",
+   "count": 1,
+   "structural": 1
+  }
+ ],
+ "sources": {
+  "deployment_xml": "get_logs_qr-console01/qr-console01/store/configservices/staging/globalconfig/deployment.xml",
+  "candidates": [
+   {
+    "file": "get_logs_qr-console01/qr-console01/store/configservices/staging/globalconfig/deployment.xml",
+    "hosts": 6
+   }
+  ],
+  "notes": [],
+  "role_sources": {
+   "deployment.xml": true,
+   "managedhost": true,
+   "serverhost": true,
+   "deployed_component": true,
+   "managedhostcapabilityxref": false,
+   "hostcapabilities": false,
+   "docker": false
+  }
+ }
+}

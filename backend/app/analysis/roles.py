@@ -70,6 +70,10 @@ def resolve_roles(dep: dict[str, Any] | None, managed: list[dict[str, Any]], tab
         if k and (k not in sh_by_mh or str(s.get("status")) == "0"):
             sh_by_mh[k] = s
     sh_by_id = {str(s.get("id")): s for s in serverhosts}
+    ips_by_mh: dict[str, set[str]] = {}                         # every appliance address of a managed host (an HA pair has two)
+    for s in serverhosts:
+        if s.get("managed_host_id") and s.get("ip"):
+            ips_by_mh.setdefault(str(s["managed_host_id"]), set()).add(str(s["ip"]))
     dep_comp_types: dict[str, list[str]] = {}
     for c in dep.get("components", []):
         if str(c.get("host")) not in ("", "0", "None"):
@@ -228,6 +232,7 @@ def resolve_roles(dep: dict[str, Any] | None, managed: list[dict[str, Any]], tab
             "status_raw": m.get("status") or x.get("status"),
             "version": m.get("version") or (sh or {}).get("qradar_version") or x.get("version"),
             "token": bool(x.get("token")), "ha_flag": x.get("ha_flag"), "licence_changed": x.get("license_changed"),
+            "appliance_ips": sorted(ips_by_mh.get(hid, set())),
             "eps": x.get("eps") or m.get("eps"), "fpm": x.get("fpm") or m.get("fpm"),
             "ha_role": m.get("ha_role") or x.get("ha_role"), "ha_peer": m.get("ha_peer") or x.get("ha_peer"),
             "ha_status": m.get("ha_status") or x.get("ha_status"),
@@ -308,12 +313,23 @@ def ha_evidence(dep: dict[str, Any] | None, res: dict[str, Any], managed: list[d
         items.append({"source": "managedhost", "checked": f"secondary_host and haoptions on {len(managed)} row(s)",
                       "result": "secondary host or HA options present" if (secondaries or opts) else "no secondary_host and no haoptions",
                       "configured": bool(secondaries or opts)})
-    mh_of_sh = {str(s.get("id")): str(s.get("managed_host_id")) for s in tables.get("serverhost", [])}
+    sh_rows = {str(s.get("id")): s for s in tables.get("serverhost", [])}
+    mh_of_sh = {k: str(s.get("managed_host_id")) for k, s in sh_rows.items()}
     ids = {n["id"] for n in nodes}
+    unresolved_pairs: list[dict[str, Any]] = []
+
+    def appliance(sid: Any) -> dict[str, Any] | None:           # the serverhost row behind a primary_host / secondary_host reference
+        s = sh_rows.get(str(sid))
+        return {"id": str(s.get("id")), "hostname": s.get("hostname"), "ip": s.get("ip"), "status": s.get("status")} if s else None
+
     for m in secondaries:
         peer = mh_of_sh.get(str(m["secondary_host"]))
         if peer and str(m.get("id")) in ids and peer in ids:
-            pairs.append({"primary": str(m["id"]), "secondary": peer, "status": None, "sync": None, "vip": None})
+            pairs.append({"primary": str(m["id"]), "secondary": peer, "status": None, "sync": None, "vip": None,
+                          "primary_appliance": appliance(m.get("primary_host")), "secondary_appliance": appliance(m.get("secondary_host"))})
+        elif str(m.get("id")) in ids and tables.get("serverhost"):
+            unresolved_pairs.append({"managed_host": str(m.get("id")), "secondary_host": str(m["secondary_host"]),
+                                     "reason": "managedhost.secondary_host does not match any known appliance (serverhost) of a deployed host"})
     ha_tables = [t for t, rows in tables.items() if re.search(r"(^|_)ha(_|$)|hapair|hacluster|high_availability", t) and rows]
     if ha_tables:
         items.append({"source": "HA tables", "checked": ", ".join(ha_tables), "result": f"{sum(len(tables[t]) for t in ha_tables)} row(s)", "configured": True})
@@ -336,4 +352,4 @@ def ha_evidence(dep: dict[str, Any] | None, res: dict[str, Any], managed: list[d
         concl = "not_configured"
     else:
         concl = "unknown"
-    return {"evidence": items, "pairs": pairs, "conclusion": concl}
+    return {"evidence": items, "pairs": pairs, "conclusion": concl, "unresolved_pairs": unresolved_pairs}

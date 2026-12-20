@@ -55,6 +55,7 @@ def build_topology(dep: dict[str, Any], res: dict[str, Any], host_perf: dict[str
     ha_dep = {**(dep or {}), "ha_pairs": list((dep or {}).get("ha_pairs", [])) + list((ha_ev or {}).get("pairs", []))}
     ha = analyse_ha(ha_dep, list(nodes.values()), nodes_alias)
     ha["evidence"] = (ha_ev or {}).get("evidence", [])
+    ha["unresolved_pairs"] = (ha_ev or {}).get("unresolved_pairs", [])
     ha["conclusion"] = (ha_ev or {}).get("conclusion") or ("configured" if ha["configured"] else "unknown")
     hier = build_hierarchy(list(nodes.values()), dep or {}, deployed)
     edges = hier["edges"] + build_ha_edges(ha, set(nodes))
@@ -95,7 +96,8 @@ def analyse_ha(dep: dict[str, Any], nodes: list[dict[str, Any]], alias: dict[str
         a, b = alias.get(_norm(p.get("primary")), p.get("primary")), alias.get(_norm(p.get("secondary")), p.get("secondary"))
         if a or b:
             seen.add(frozenset(x for x in (a, b) if x))
-            pairs.append({"primary": a, "secondary": b, "status": p.get("status"), "sync": p.get("sync"), "vip": p.get("vip")})
+            pairs.append({"primary": a, "secondary": b, "status": p.get("status"), "sync": p.get("sync"), "vip": p.get("vip"),
+                          **{k: p[k] for k in ("primary_appliance", "secondary_appliance") if p.get(k)}})
     for n in nodes:
         peer = alias.get(_norm(n.get("ha_peer")))
         if peer and peer in by_id:

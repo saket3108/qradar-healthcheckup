@@ -132,17 +132,19 @@ def stage_deployment(ctx: Ctx) -> str:
     cands = [p for p in idx.by_cat.get("deployment", [])]
     dep: dict[str, Any] = {}
     best = None
+    found: list[dict[str, Any]] = []
     for p in cands:
         try:
             parsed = parse_deployment_xml(idx.read(p, 128 * 1024 * 1024))
         except OSError:
             continue
         parsed["file"] = p
+        found.append({"file": p, "hosts": len(parsed.get("hosts", []))})
         score = len(parsed.get("hosts", [])) + (1000 if "active" in p.lower() else 0) + (500 if "staging" not in p.lower() else 0)
         if best is None or score > best[0]:
             best = (score, parsed)
     if best:
-        dep = best[1]
+        dep = {**best[1], "candidates": found}
     else:
         ctx.warn("deployment.xml not found")
     ctx.save("deployment_xml", dep)
@@ -569,12 +571,12 @@ def stage_findings(ctx: Ctx) -> str:
     analysis["eps_history"] = eps_history.analyse(eps_history.collect_rows(idx, topo["nodes"]), nodes=topo["nodes"], licensing=lic_res, capacity=analysis["capacity"], bundle_dt=bd)
     for v in analysis["eps_history"]["views"]:
         log.info("eps history: %s average=%s peak60=%s samples=%s span=%s scenario=%s", v["host"], v["average"], v["peak_60s"], v["samples"], v["observation"]["span_text"], v["assessment"]["scenario"])
-    # persist
-    for k, v in analysis.items():
     # host-wise licensing: the host selector's data, built from the same topology / pool / EPS-history views the other tabs use
     lic_res["hosts"] = lic_hosts.build(topo, lic_res, analysis["eps_history"], lic_res.get("as_of"))
     for h in lic_res["hosts"]["hosts"]:
         log.info("licensing host: %s role=%s allocated eps=%s fpm=%s history=%s risk=%s", h["hostname"], h["role"], h["allocation"]["eps"], h["allocation"]["fpm"], h["coverage"]["eps_history"], h["risk"])
+    # persist
+    for k, v in analysis.items():
         ctx.save(f"a_{k}", v)
     fs = fnd.build_findings(analysis)
     ctx.save("_findings", fs)

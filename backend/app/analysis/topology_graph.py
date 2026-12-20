@@ -64,7 +64,7 @@ def _find(nodes: list[dict[str, Any]], ref: Any) -> str | None:
     if not r:
         return None
     for n in nodes:
-        if r in (_norm(n.get("id")), _norm(n.get("ip")), _norm(n.get("hostname"))):
+        if r in (_norm(n.get("id")), _norm(n.get("ip")), _norm(n.get("hostname"))) or r in {_norm(a) for a in n.get("appliance_ips") or []}:
             return n["id"]
     return None
 
@@ -111,17 +111,20 @@ def build_hierarchy(nodes: list[dict[str, Any]], dep: dict[str, Any] | None, dep
     internal = 0
     internal_by_host: dict[str, list[str]] = defaultdict(list)
     unresolved: list[dict[str, Any]] = []
+    links: list[dict[str, Any]] = []                    # every resolved host-to-host relationship, typed, before the parent-chain rules are applied
     for c in dep.get("connections", []) or []:
         sid, tid = str(c.get("source_id")), str(c.get("target_id"))
         sh, th = comp_host.get(sid), comp_host.get(tid)
         if sh is None or th is None or sh not in by_id or th not in by_id:
             why = "component is not placed on any host (hostId=0)" if sid in unplaced or tid in unplaced else "component host is not a deployed managed host"
-            unresolved.append({"type": c.get("type"), "source_component": sid, "target_component": tid, "reason": why})
+            unresolved.append({"type": c.get("type"), "source_component": sid, "target_component": tid, "reason": why, "source_host": sh, "target_host": th})
             continue
         if sh == th:
             internal += 1
             internal_by_host[sh].append(f"{_label(c.get('type'))}: component {sid} -> component {tid}")
             continue
+        links.append({"source": th, "target": sh, "type": c.get("type"), "relationship": _label(c.get("type")), "primary": _norm(c.get("type")) in PRIMARY_CONNECTION_TYPES,
+                      "source_component": tid, "target_component": sid, "origin": "connection"})
         key = (th, sh)                                  # parent (connection target) -> child (connection source)
         bucket = pair if _norm(c.get("type")) in PRIMARY_CONNECTION_TYPES else secondary
         e = bucket.setdefault(key, {"source": th, "target": sh, "kind": "hierarchy", "relationship": _label(c.get("type")), "relationships": [],
@@ -150,10 +153,17 @@ def build_hierarchy(nodes: list[dict[str, Any]], dep: dict[str, Any] | None, dep
     # ---- 2. management-tunnel fallback for hosts that have no routing parent -----------------------------------------
     has_parent = {e["target"] for e in edges}
     tun: dict[tuple[str, str], dict[str, Any]] = {}
+    unresolved_tunnels: list[dict[str, Any]] = []
     for t in dep.get("tunnels", []) or []:
         a, b = _find(nodes, t.get("source")), _find(nodes, t.get("destination"))
         if not a or not b or a == b or not t.get("name"):
+            if a and not b and t.get("name"):
+                unresolved_tunnels.append({"host": a, "destination": t.get("destination"), "port": t.get("port"), "name": t.get("name")})
             continue
+        t_initiator, t_other = (b, a) if t.get("reverse") else (a, b)
+        t_parent = a if by_id[a].get("role") == "Console" else b if by_id[b].get("role") == "Console" else t_initiator
+        links.append({"source": t_parent, "target": b if t_parent == a else a, "type": "sshTunnel", "relationship": "ssh tunnel (management)", "primary": False,
+                      "tunnel": t.get("name"), "port": t.get("port"), "declared_on": a, "origin": "tunnel"})
         initiator, other = (b, a) if t.get("reverse") else (a, b)
         if by_id[a].get("role") == "Console" or by_id[b].get("role") == "Console":
             parent = a if by_id[a].get("role") == "Console" else b
@@ -288,6 +298,7 @@ def build_hierarchy(nodes: list[dict[str, Any]], dep: dict[str, Any] | None, dep
     worst = "CRITICAL" if any(c["status"] == "CRITICAL" for c in integrity_checks) else "WARNING" if any(c["status"] == "WARNING" for c in integrity_checks) else "PASS"
     return {
         "edges": edges, "rejected": rejected, "levels": level, "roots": roots + multi_roots, "unlinked": unlinked, "diagnostics": diagnostics,
+        "component_hosts": comp_host, "links": links, "unresolved_tunnels": unresolved_tunnels,
         "relationship_checks": checks, "internal_connections": internal, "unresolved_connections": unresolved,
         "supplementary_connections": supplementary,
         "integrity": {"status": worst, "passed": worst == "PASS", "checks": integrity_checks},

@@ -61,6 +61,7 @@ def parse_deployment_xml(text: str) -> dict[str, Any]:
         return {"valid_xml": False, "parse_error": str(e)[:200], "hosts": [], "components": [], "ha_pairs": [], "tunnels": [], "connections": []}
 
     hosts: dict[str, dict[str, Any]] = {}
+    duplicate_hosts: list[dict[str, Any]] = []   # the same host key declared by more than one host element (merged below; reported, never hidden)
     components: list[dict[str, Any]] = []
     ha_pairs: list[dict[str, Any]] = []
     tunnels: list[dict[str, Any]] = []
@@ -80,6 +81,8 @@ def parse_deployment_xml(text: str) -> dict[str, Any]:
         if tag in _HOST_TAGS:
             k = host_key(merged)
             if k is not None:
+                if str(k) in hosts:
+                    duplicate_hosts.append({"id": str(k), "hostname": merged.get("hostname") or merged.get("name"), "first_hostname": hosts[str(k)].get("hostname")})
                 h = hosts.setdefault(str(k), {"id": str(k)})
                 h["hostname"] = merged.get("hostname") or merged.get("name") or h.get("hostname")
                 ip = merged.get("ip") or merged.get("ipaddress") or merged.get("ip_address") or merged.get("address")
@@ -161,7 +164,7 @@ def parse_deployment_xml(text: str) -> dict[str, Any]:
                     h["role"] = pref
                     break
     return {
-        "valid_xml": True, "root_tag": _local(root.tag), "hosts": list(hosts.values()), "components": components,
+        "valid_xml": True, "root_tag": _local(root.tag), "hosts": list(hosts.values()), "components": components, "duplicate_hosts": duplicate_hosts,
         "ha_pairs": ha_pairs, "tunnels": tunnels, "connections": connections, "unassigned_components": unassigned, "dangling_refs": sorted({r for r in refs if r not in hosts}),
         "version": _attrs_lower(root).get("version"),
     }

@@ -1,6 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { del, get, patch, post, put } from "./api";
-import type { ArchScene, ArchiveDiagnostics, Assessment, AuditRow, ChatMsg, CommentRow, DeploymentCheck, ExportRow, HaAssessment, Finding, HealthResp, Licensing, NotificationsResp, NotificationView, Overview, Offenses, PerformanceResp, Sizing, Capacity, CapForecastResp, Hosts, ReportConfig, ReportConfigResp, Topology, User, Environment, LogSourceSummary, WinCollectSummary, AppSummary, RefSetSummary, DbStats, EpsHistory } from "@/types";
+import type { TopologyGraph, ArchScene, ArchiveDiagnostics, Assessment, AuditRow, ChatMsg, CommentRow, DeploymentCheck, ExportRow, HaAssessment, Finding, HealthResp, Licensing, NotificationsResp, NotificationView, Overview, Offenses, PerformanceResp, Sizing, Capacity, CapForecastResp, Hosts, ReportConfig, ReportConfigResp, Topology, User, Environment, LogSourceSummary, WinCollectSummary, AppSummary, RefSetSummary, DbStats, EpsHistory } from "@/types";
 
 export const qk = {
   assessments: (q?: string, status?: string) => ["assessments", q ?? "", status ?? ""] as const,
@@ -32,6 +32,8 @@ function useData<T>(id: string, path: string, enabled: boolean, extra = "") {
 export const useDiagnostics = (id: string, ok: boolean) => useData<ArchiveDiagnostics>(id, "diagnostics", ok);
 export const useOverview = (id: string, ok: boolean) => useData<Overview>(id, "overview", ok);
 export const useDeployment = (id: string, ok: boolean) => useData<{ topology: Topology; checks: DeploymentCheck[]; environment: Environment; ha_assessment?: HaAssessment | null }>(id, "deployment", ok);
+/** Normalized host graph (typed, evidence-backed edges + validation) for the Technical Topology View. */
+export const useDeploymentTopology = (id: string, ok: boolean) => useData<TopologyGraph>(id, "deployment/topology", ok);
 /** Layered architecture scene built by the server (same engine as the PDF / DOCX / PPTX exports). */
 export const useArchitecture = (id: string, ok: boolean, expand: string[], collapse: string[]) => {
   const qs = new URLSearchParams({ ...(expand.length ? { expand: expand.join(",") } : {}), ...(collapse.length ? { collapse: collapse.join(",") } : {}) }).toString();
