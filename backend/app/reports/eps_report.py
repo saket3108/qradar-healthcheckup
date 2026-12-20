@@ -46,7 +46,7 @@ def kpi_rows(h: dict[str, Any], v: dict[str, Any]) -> list[list[Any]]:
     a, thr = v["assessment"], v["threshold"]["value"]
     peak = a.get("peak_used") if a.get("peak_used") is not None else v.get("peak_60s")
     return [["Metric", "Value", "Basis"],
-            ["Allocated EPS (pool)", n(h.get("allocated_total")), "License Pool Management - the utilisation basis"],
+            ["Allocated EPS (pool)", n(v.get("allocated") if v.get("host_id") else h.get("allocated_total")), "License Pool Management allocation of " + (v["host"] if v.get("host_id") else "the deployment") + " - the utilisation basis"],
             ["Total entitlement", n(h.get("licensed")), "licences that feed the pool (when validated)"],
             ["Applicable capacity", n(thr), (v["threshold"]["basis"] or NA) + (f" ({v['threshold']['source']})" if thr else "")],
             ["Current EPS", n(v["current"], 1), "latest validated sample"],

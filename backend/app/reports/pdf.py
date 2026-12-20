@@ -779,6 +779,9 @@ def build_pdf(model: dict[str, Any], report_type: str = "detailed") -> bytes:
         if lic.get("has_data"):
             story.append(tbl([["Attribute", "Value"]] + deploy_lic.lic_summary_rows(lic), [45 * mm, 125 * mm], st))
             story.append(Spacer(1, 6))
+            if deploy_lic.lic_host_rows(lic):
+                story += [Paragraph("Host-wise licence allocation and risk", st["H2"]), tbl([deploy_lic.LIC_HOST_HEAD] + deploy_lic.lic_host_rows(lic), [x * mm for x in deploy_lic.LIC_HOST_MM], st),
+                          Paragraph(esc(deploy_lic.lic_host_note(lic)), st["Small"]), Paragraph("Deployment-wide licence summary", st["H2"])]
             story.append(tbl([deploy_lic.LIC_USAGE_HEAD] + deploy_lic.lic_usage_rows(lic), [x * mm for x in deploy_lic.LIC_USAGE_MM], st))
             if deploy_lic.lic_calc_rows(lic):
                 story += [Paragraph("License calculation details", st["H2"]), tbl([["Item", "Value"]] + deploy_lic.lic_calc_rows(lic), [45 * mm, 125 * mm], st)]

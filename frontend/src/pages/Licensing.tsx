@@ -1,14 +1,16 @@
 import { Area, ComposedChart, CartesianGrid, Legend as RLegend, Line, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { useSearchParams } from "react-router-dom";
 import { TrendingUp } from "lucide-react";
 import { Async, Kpi, PageHeader, Section, CommentBox } from "@/components/common";
 import { ChartTooltip, axisProps, gridProps } from "@/components/charts/ChartKit";
 import { LicenseGauge, capacityOf, fmtRate, meterOk, usagePct } from "@/components/license";
 import { Badge } from "@/components/ui/badges";
+import { Select } from "@/components/ui/primitives";
 import { useAssessmentCtx } from "@/pages/AssessmentLayout";
 import { EpsSummary } from "@/pages/EpsHistory";
 import { useComments, useLicensing, useSaveComment } from "@/lib/queries";
 import { fmtDate, fmtNum, fmtUsagePct, NOT_IN_BUNDLE, sevColor, USAGE_NA } from "@/lib/utils";
-import type { LicCalculation, LicDiscovery, LicEvidence, LicMetric, LicReconciliation, LicenseRecord, Licensing as LicensingData } from "@/types";
+import type { LicCalculation, LicDiscovery, LicEvidence, LicHost, LicMetric, LicReconciliation, LicenseRecord, Licensing as LicensingData } from "@/types";
 
 const riskTone = (r: string) => (r === "critical" ? "critical" : r === "high" ? "high" : r === "medium" ? "medium" : r === "low" ? "ok" : "neutral");
 
@@ -24,7 +26,7 @@ export function riskNarrative(m: LicMetric): string {
   return parts.join(" ");
 }
 
-function MetricBlock({ m }: { m: LicMetric }) {
+function MetricBlock({ m, host }: { m: LicMetric; host?: LicHost }) {
   const forecast = m.forecast.map((f) => ({ ts: `+${f.months} mo`, months: f.months, value: f.value }));
   const data = m.series.map((s) => ({ ts: s.ts, value: s.value, peak: s.peak, licensed: capacityOf(m) ?? undefined }));
   return (
@@ -32,7 +34,7 @@ function MetricBlock({ m }: { m: LicMetric }) {
       <div className="grid gap-4 lg:grid-cols-[260px_1fr]">
         <div className="card-surface flex flex-col items-center p-4"><LicenseGauge m={m} size={220} /><div className="mt-3">{meterOk(m) ? <Badge tone={riskTone(m.risk)} dot>{m.risk} risk</Badge> : <Badge tone="neutral">{USAGE_NA}</Badge>}</div>{m.usage?.basis && meterOk(m) && <div className="mt-2 max-w-[240px] text-center text-[11px] text-muted-foreground" title={m.usage.source ?? ""}>{m.usage.basis}{m.usage.scope ? ` · ${m.usage.scope}` : ""}</div>}</div>
         <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
-          <Kpi label={`Allocated ${m.name}`} value={capacityOf(m) != null ? fmtNum(capacityOf(m)) : "N/A"} sub={m.allocated != null ? `${m.unit} · current deployment allocation · entitlement ${m.licensed != null ? fmtNum(m.licensed) : "not validated"}, ${m.unallocated != null ? fmtNum(m.unallocated) : "n/a"} unallocated` : `no licence pool allocation found${m.licensed != null ? ` · entitlement ${fmtNum(m.licensed)}` : ""}`} /><Kpi label={`Current ${m.name}`} value={fmtRate(m.current)} sub={m.average != null ? `avg ${fmtRate(m.average)}` : undefined} /><Kpi label={`Peak ${m.name}`} value={fmtRate(m.peak)} sub={m.peak_pct != null && meterOk(m) ? `${fmtUsagePct(m.peak_pct)} of allocation` : undefined} tone={m.peak_pct != null && m.peak_pct > 100 ? "critical" : undefined} />
+          <Kpi label={`Allocated ${m.name}`} value={capacityOf(m) != null ? fmtNum(capacityOf(m)) : "N/A"} sub={host ? (m.allocated != null ? `${m.unit} · allocated to ${host.hostname} in the licence pool${m.licensed != null ? ` · host licence records ${fmtNum(m.licensed)}` : ""}` : `no licence pool allocation for ${host.hostname}${m.licensed != null ? ` · host licence records ${fmtNum(m.licensed)}` : ""}`) : m.allocated != null ? `${m.unit} · current deployment allocation · entitlement ${m.licensed != null ? fmtNum(m.licensed) : "not validated"}, ${m.unallocated != null ? fmtNum(m.unallocated) : "n/a"} unallocated` : `no licence pool allocation found${m.licensed != null ? ` · entitlement ${fmtNum(m.licensed)}` : ""}`} /><Kpi label={`Current ${m.name}`} value={fmtRate(m.current)} sub={m.average != null ? `avg ${fmtRate(m.average)}` : undefined} /><Kpi label={`Peak ${m.name}`} value={fmtRate(m.peak)} sub={m.peak_pct != null && meterOk(m) ? `${fmtUsagePct(m.peak_pct)} of allocation` : undefined} tone={m.peak_pct != null && m.peak_pct > 100 ? "critical" : undefined} />
           <Kpi label="Utilisation of allocation" value={usagePct(m)} tone={!meterOk(m) ? undefined : m.consumption_pct != null && m.consumption_pct >= 100 ? "critical" : m.consumption_pct != null && m.consumption_pct >= 80 ? "high" : "ok"} />
           <Kpi label="Growth trend" value={m.trend ? `${m.trend.growth_pct_per_month > 0 ? "+" : ""}${m.trend.growth_pct_per_month.toFixed(1)}%/mo` : "—"} sub={m.trend?.direction} icon={<TrendingUp />} />
           <Kpi label="Days to limit" value={m.days_to_limit == null ? "n/a" : m.days_to_limit <= 0 ? "Reached" : fmtNum(m.days_to_limit)} tone={m.days_to_limit != null && m.days_to_limit < 90 ? "critical" : undefined} />
@@ -62,7 +64,7 @@ function MetricBlock({ m }: { m: LicMetric }) {
 
 const statusTone = (s: string | null | undefined) => (s === "Deployed" ? "ok" : s === "Pending" ? "medium" : s === "Expired" ? "critical" : s === "Disabled" ? "neutral" : "neutral");
 
-function UsageTable({ l }: { l: LicensingData }) {
+function UsageTable({ l }: { l: { eps: LicMetric; fpm: LicMetric } }) {
   const rows: [string, LicMetric][] = [["EPS", l.eps], ["FPM", l.fpm]];
   return (
     <table className="w-full text-sm" aria-label="Licence usage">
@@ -172,43 +174,143 @@ export function DiscoveryReport({ d }: { d: LicDiscovery }) {
   );
 }
 
+const hostLabel = (h: LicHost) => `${h.hostname ?? h.host_id} — ${h.role_label}${h.ip ? ` (${h.ip})` : ""}`;
+const RISK_RANK: Record<string, number> = { critical: 3, high: 2, medium: 1, low: 0, unknown: -1 };
+const riskText = (r: string) => (r === "unknown" ? "Not assessed" : r);
+const num = (v: number | null | undefined) => (v == null ? "N/A" : fmtNum(v));
+
+/** The host-wise overview: every current host, its own allocation and its own risk.  Selecting a row switches the page to that host. */
+function HostOverview({ hosts, selected, onSelect }: { hosts: LicHost[]; selected: string; onSelect: (id: string) => void }) {
+  const rows = [...hosts].sort((a, b) => (RISK_RANK[b.risk] ?? -1) - (RISK_RANK[a.risk] ?? -1));
+  return (
+    <Section title="Host-wise licence allocation" description="Each current managed host with its own allocation, peak and risk. Risk is never averaged across hosts.">
+      <div className="max-h-80 overflow-auto"><table className="w-full text-sm" aria-label="Host-wise licensing">
+        <thead><tr className="border-b text-left [&>th]:py-2 [&>th]:pr-3"><th className="label-caps">Host</th><th className="label-caps">Type</th><th className="label-caps text-right">Allocated EPS</th><th className="label-caps text-right">Allocated FPM</th><th className="label-caps text-right">Peak EPS</th><th className="label-caps text-right">Peak utilisation</th><th className="label-caps">Risk</th></tr></thead>
+        <tbody>{rows.map((h) => {
+          const pk = h.eps_history.available ? h.eps_history.peak : h.usage.eps.peak;
+          const pct = h.eps_history.available ? h.eps_history.peak_pct : h.usage.eps.peak_pct;
+          return (
+            <tr key={h.host_id} className={`cursor-pointer border-b last:border-0 hover:bg-accent/40 [&>td]:py-2 [&>td]:pr-3 ${h.host_id === selected ? "bg-accent/30" : ""}`} onClick={() => onSelect(h.host_id)}>
+              <td className="font-medium">{h.hostname ?? h.host_id}</td><td>{h.role_label}</td><td className="text-right tabular-nums">{num(h.allocation.eps)}</td><td className="text-right tabular-nums">{num(h.allocation.fpm)}</td>
+              <td className="text-right tabular-nums">{pk == null ? "N/A" : fmtNum(pk)}</td><td className="text-right tabular-nums">{pct == null ? "N/A" : fmtUsagePct(pct)}</td>
+              <td><Badge tone={riskTone(h.risk)} dot>{riskText(h.risk)}</Badge></td>
+            </tr>);
+        })}</tbody>
+      </table></div>
+    </Section>
+  );
+}
+
+function useSelectedHost(hosts: LicHost[] | undefined, dflt: string | null | undefined): [LicHost | undefined, (id: string) => void] {
+  const [sp, setSp] = useSearchParams();                     // the selection lives in the URL, so it survives a browser refresh and can be shared
+  const asked = sp.get("host");
+  const host = hosts?.find((h) => h.host_id === asked) ?? hosts?.find((h) => h.host_id === dflt) ?? hosts?.[0];
+  return [host, (id) => setSp((p) => { const n = new URLSearchParams(p); n.set("host", id); return n; }, { replace: true })];
+}
+
+function HostCards({ host }: { host: LicHost }) {
+  const u = host.usage, h = host.eps_history;
+  const expiry = host.perpetual ? "Perpetual" : host.expiry ? fmtDate(host.expiry, false) : "N/A";
+  const pctNA = (v: number | null | undefined) => (v == null ? "N/A" : fmtUsagePct(v));
+  return (
+    <div className="space-y-3" data-testid="lic-host-cards">
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+        <Kpi label="License status" value={host.license_status ? <Badge tone={statusTone(host.license_status)} dot className="!text-sm">{host.license_status}</Badge> : "N/A"} sub={host.license_status ? undefined : "no licence record for this host"} />
+        <Kpi label="Expiration" value={expiry} />
+        <Kpi label="Licensing risk" value={<Badge tone={riskTone(host.risk)} dot className="!text-sm">{riskText(host.risk)}</Badge>} sub={`${host.hostname} only`} />
+        <Kpi label="License type" value={host.license_type ?? "N/A"} />
+      </div>
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+        <Kpi label="Allocated EPS" value={num(host.allocation.eps)} sub={host.allocation.status === "validated" ? "licence pool allocation of this host" : "not available for this host"} />
+        <Kpi label="Allocated FPM" value={num(host.allocation.fpm)} sub={host.allocation.status === "validated" ? "licence pool allocation of this host" : "not available for this host"} />
+        <Kpi label="Current / Peak EPS" value={`${u.eps.current == null ? "N/A" : fmtNum(u.eps.current)} / ${u.eps.peak == null ? "N/A" : fmtNum(u.eps.peak)}`} sub="pool calculation of this host" />
+        <Kpi label="Current / Peak FPM" value={`${u.fpm.current == null ? "N/A" : fmtNum(u.fpm.current)} / ${u.fpm.peak == null ? "N/A" : fmtNum(u.fpm.peak)}`} sub="pool calculation of this host" />
+      </div>
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+        <Kpi label="Current utilisation" value={pctNA(h.available ? h.current_pct : u.eps.current_pct)} sub={h.available ? "EPS history · latest sample" : "EPS of the pool calculation"} />
+        <Kpi label="Peak utilisation" value={pctNA(h.available ? h.peak_pct : u.eps.peak_pct)} sub="peak EPS / this host's allocation" />
+        <Kpi label="Average utilisation" value={pctNA(h.available ? h.average_pct : u.eps.current_pct)} sub={h.available ? "overall average EPS / allocation" : "EPS of the pool calculation"} />
+        <Kpi label="FPM peak utilisation" value={pctNA(u.fpm.peak_pct)} sub="peak FPM / this host's allocation" />
+      </div>
+    </div>
+  );
+}
+
 export default function Licensing() {
   const { id, canEdit } = useAssessmentCtx();
   const q = useLicensing(id, true);
   const comments = useComments(id, "licensing");
   const save = useSaveComment(id);
+  const [host, pick] = useSelectedHost(q.data?.licensing.hosts?.hosts, q.data?.licensing.hosts?.default);
   return (
     <div>
-      <PageHeader title="Licensing" description="EPS and FPM consumption against the capacity allocated in the licence pool, growth trend, forecast and utilisation risk." />
+      <PageHeader title="Licensing" description="EPS and FPM consumption against the capacity allocated to each host in the licence pool, growth trend, forecast and utilisation risk." />
       <Async q={q} rows={3}>
-        {({ licensing: l, eps_history: eh }) => (
-          <div className="space-y-8">
-            <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-              <Kpi label="License status" value={l.license_status ? <Badge tone={statusTone(l.license_status)} dot className="!text-sm">{l.license_status}</Badge> : "—"} />
-              <Kpi label="Expiration" value={l.expiration_label ?? (l.expiry ? fmtDate(l.expiry, false) : "—")} sub={l.expiry_days != null && !l.perpetual ? (l.expiry_days < 0 ? "Expired" : `${l.expiry_days} days`) : undefined} tone={l.expiry_days != null && !l.perpetual && l.expiry_days < 60 ? "high" : undefined} />
-              <Kpi label="Utilisation risk" value={<Badge tone={riskTone(l.utilisation_risk)} dot className="!text-sm">{l.utilisation_risk}</Badge>} />
-              <Kpi label="License type" value={l.license_type ?? "—"} />
+        {({ licensing: l, eps_history: eh }) => {
+          const hs = l.hosts;
+          const perHost = !!hs && hs.hosts.length > 0 && !!host;
+          const records = perHost ? (l.licenses ?? []).filter((r) => r.managed_host_id != null && String(r.managed_host_id) === host!.host_id) : l.licenses;
+          return (
+            <div className="space-y-8">
+              {perHost && hs && host && (
+                <div className="card-surface flex flex-wrap items-center gap-3 p-4" data-testid="lic-host-select">
+                  <label htmlFor="lic-host" className="label-caps">Managed host</label>
+                  <Select id="lic-host" aria-label="Managed host" value={host.host_id} onChange={(e) => pick(e.target.value)} className="min-w-[320px]">
+                    {hs.hosts.map((h) => <option key={h.host_id} value={h.host_id}>{hostLabel(h)}</option>)}
+                  </Select>
+                  <span className="text-xs text-muted-foreground">{hs.hosts.length} current host(s){hs.excluded_hosts.length ? ` · ${hs.excluded_hosts.length} deleted host(s) not listed` : ""}. Every figure below belongs to the selected host only.</span>
+                </div>
+              )}
+              {perHost && host
+                ? <HostCards host={host} />
+                : <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+                  <Kpi label="License status" value={l.license_status ? <Badge tone={statusTone(l.license_status)} dot className="!text-sm">{l.license_status}</Badge> : "—"} />
+                  <Kpi label="Expiration" value={l.expiration_label ?? (l.expiry ? fmtDate(l.expiry, false) : "—")} sub={l.expiry_days != null && !l.perpetual ? (l.expiry_days < 0 ? "Expired" : `${l.expiry_days} days`) : undefined} tone={l.expiry_days != null && !l.perpetual && l.expiry_days < 60 ? "high" : undefined} />
+                  <Kpi label="Utilisation risk" value={<Badge tone={riskTone(l.utilisation_risk)} dot className="!text-sm">{l.utilisation_risk}</Badge>} />
+                  <Kpi label="License type" value={l.license_type ?? "—"} />
+                </div>}
+              {!l.has_data ? <div className="rounded-lg border border-dashed py-10 text-center text-sm text-muted-foreground">No licensing data found in the bundle. All extraction sources listed in the discovery report below were searched.</div> : <>
+                {perHost && host && <>
+                  {host.notes.length > 0 && <div role="status" data-testid="lic-host-notes" className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground"><ul className="list-disc space-y-1 pl-5">{host.notes.map((n, i) => <li key={i}>{n}</li>)}</ul></div>}
+                  <Section title={`Licensed capacity and usage · ${host.hostname}`} description="Allocation is this host's own licence pool allocation; current and peak are this host's own pool measurements."><UsageTable l={{ eps: host.eps, fpm: host.fpm }} /></Section>
+                  <section aria-label="EPS history"><h2 className="mb-3 text-sm font-semibold">EPS history and licence threshold · {host.hostname}</h2>
+                    {eh?.available ? <EpsSummary key={host.host_id} h={eh} hostId={host.host_id} allocated={host.allocation.eps} /> : <div className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground" data-testid="eps-history-unavailable">EPS history: Not Available. {eh?.unavailable ?? host.eps_history.reason}</div>}</section>
+                  <section aria-label="EPS licensing"><h2 className="mb-3 text-sm font-semibold">Events per second (EPS) · {host.hostname}</h2><MetricBlock m={host.eps} host={host} /></section>
+                  <section aria-label="FPM licensing"><h2 className="mb-3 text-sm font-semibold">Flows per minute (FPM) · {host.hostname}</h2><MetricBlock m={host.fpm} host={host} /></section>
+                  <HostOverview hosts={hs!.hosts} selected={host.host_id} onSelect={pick} />
+                  <details className="card-surface p-4" data-testid="lic-deployment"><summary className="cursor-pointer text-sm font-semibold">Deployment-wide licence summary <span className="ml-2 font-normal text-muted-foreground">{hs!.deployment.hosts_with_allocation} of {hs!.deployment.hosts} host(s) with an allocation · highest host risk: {riskText(hs!.deployment.worst_risk)}</span></summary>
+                    <div className="mt-4 space-y-4">
+                      <p className="text-xs text-muted-foreground">{hs!.deployment.label} {hs!.policy}</p>
+                      <div className="grid grid-cols-2 gap-3 md:grid-cols-4"><Kpi label="Total allocated EPS" value={num(hs!.deployment.allocated_eps)} /><Kpi label="Total allocated FPM" value={num(hs!.deployment.allocated_fpm)} /><Kpi label="Hosts" value={hs!.deployment.hosts} /><Kpi label="Highest host risk" value={<Badge tone={riskTone(hs!.deployment.worst_risk)} dot className="!text-sm">{riskText(hs!.deployment.worst_risk)}</Badge>} /></div>
+                      {hs!.skipped.length > 0 && <p className="text-xs text-muted-foreground">{hs!.skipped.length} pool allocation(s) belong to hosts that are not part of the current deployment and are not counted.</p>}
+                    </div></details>
+                </>}
+                {!perHost && <>
+                  <ValidationBanner l={l} />
+                  <Section title="Licensed capacity and usage" description={l.capacity_basis ?? undefined}><UsageTable l={l} /></Section>
+                </>}
+                {perHost && <ValidationBanner l={l} />}
+                {l.calculation && <CalcDetails c={l.calculation} />}
+                {l.evidence && l.evidence.length > 0 && <EvidenceTable rows={l.evidence} />}
+                {!perHost && (eh?.available && eh.views.length > 0
+                  ? <section aria-label="EPS history"><h2 className="mb-3 text-sm font-semibold">EPS history and licence threshold</h2><EpsSummary h={eh} /></section>
+                  : eh?.unavailable && <div className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground" data-testid="eps-history-unavailable">Overall Average EPS: Not Available. {eh.unavailable}</div>)}
+                {!perHost && <>
+                  <section aria-label="EPS licensing"><h2 className="mb-3 text-sm font-semibold">Events per second (EPS)</h2><MetricBlock m={l.eps} /></section>
+                  <section aria-label="FPM licensing"><h2 className="mb-3 text-sm font-semibold">Flows per minute (FPM)</h2><MetricBlock m={l.fpm} /></section>
+                </>}
+                {records && records.length > 0 && <Section title={perHost ? `Licence records · ${host!.hostname}` : "Licence records"} description="Every licence record found for this host, including expired and disabled entries."><RecordsTable rows={records} /></Section>}
+                {perHost && records && records.length === 0 && <div className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">No licence record is attached to this host.</div>}
+              </>}
+              <AppFrameworkSection af={l.app_framework} />
+              {l.assumptions && l.assumptions.length > 0 && <Section title="Assumptions"><ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">{l.assumptions.map((a, i) => <li key={i}>{a}</li>)}</ul></Section>}
+              {l.discovery && <DiscoveryReport d={l.discovery} />}
+              <Section title="Consultant notes" description="Included in the licensing section of the report.">
+                <CommentBox label="Licensing comment" value={comments.data?.find((c) => c.target_key === "licensing")?.text ?? ""} readOnly={!canEdit} onSave={(text) => save.mutateAsync({ type: "licensing", key: "licensing", text })} />
+              </Section>
             </div>
-            {!l.has_data ? <div className="rounded-lg border border-dashed py-10 text-center text-sm text-muted-foreground">No licensing data found in the bundle. All extraction sources listed in the discovery report below were searched.</div> : <>
-              <ValidationBanner l={l} />
-              <Section title="Licensed capacity and usage" description={l.capacity_basis ?? undefined}><UsageTable l={l} /></Section>
-              {l.calculation && <CalcDetails c={l.calculation} />}
-              {l.evidence && l.evidence.length > 0 && <EvidenceTable rows={l.evidence} />}
-              {eh?.available && eh.views.length > 0
-                ? <section aria-label="EPS history"><h2 className="mb-3 text-sm font-semibold">EPS history and licence threshold</h2><EpsSummary h={eh} /></section>
-                : eh?.unavailable && <div className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground" data-testid="eps-history-unavailable">Overall Average EPS: Not Available. {eh.unavailable}</div>}
-              <section aria-label="EPS licensing"><h2 className="mb-3 text-sm font-semibold">Events per second (EPS)</h2><MetricBlock m={l.eps} /></section>
-              <section aria-label="FPM licensing"><h2 className="mb-3 text-sm font-semibold">Flows per minute (FPM)</h2><MetricBlock m={l.fpm} /></section>
-              {l.licenses && l.licenses.length > 0 && <Section title="Licence records" description="Every licence record found, including expired and disabled entries."><RecordsTable rows={l.licenses} /></Section>}
-            </>}
-            <AppFrameworkSection af={l.app_framework} />
-            {l.assumptions && l.assumptions.length > 0 && <Section title="Assumptions"><ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">{l.assumptions.map((a, i) => <li key={i}>{a}</li>)}</ul></Section>}
-            {l.discovery && <DiscoveryReport d={l.discovery} />}
-            <Section title="Consultant notes" description="Included in the licensing section of the report.">
-              <CommentBox label="Licensing comment" value={comments.data?.find((c) => c.target_key === "licensing")?.text ?? ""} readOnly={!canEdit} onSave={(text) => save.mutateAsync({ type: "licensing", key: "licensing", text })} />
-            </Section>
-          </div>
-        )}
+          );
+        }}
       </Async>
     </div>
   );

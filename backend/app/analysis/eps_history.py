@@ -132,6 +132,25 @@ def bucket_series(samples: list[dict[str, Any]], weights: list[float], max_point
 
 
 # ------------------------------------------------------------------------------------------------ collection
+def _node_by_identity(idx, prefix: str, nodes: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """The host a package says it is: the ``hostname`` file inside the package matched to the topology by hostname (exactly, then short name).
+    The directory name is only the fallback (``hv.owner_of``) - a renamed archive must not move one host's history onto another host."""
+    f = f"{prefix}/hostname" if prefix else "hostname"
+    if f not in {x for x in idx.find(r"(^|/)hostname$")}:
+        return None
+    try:
+        lines = idx.read(f, 4096).strip().splitlines()
+    except OSError:
+        return None
+    name = lines[0].strip().lower() if lines else ""
+    if not name:
+        return None
+    exact = [n for n in nodes if str(n.get("hostname") or "").lower() == name]
+    short = [n for n in nodes if str(n.get("hostname") or "").lower().split(".")[0] == name.split(".")[0]]
+    hit = exact or short
+    return hit[0] if len(hit) == 1 else None
+
+
 def collect_rows(idx, nodes: list[dict[str, Any]]) -> dict[str, dict[str, list[dict[str, Any]]]]:
     """hostname -> {stage: csv rows}; each host only gets the files of its own tree."""
     nl = [{"id": n.get("id"), "hostname": n.get("hostname"), "ip": n.get("ip"), "role": n.get("role")} for n in nodes]
@@ -143,7 +162,8 @@ def collect_rows(idx, nodes: list[dict[str, Any]]) -> dict[str, dict[str, list[d
                 rows = envinfo.read_pipeline_csv(idx.read(p, 32 * 1024 * 1024))
             except OSError:
                 continue
-            node = hv.owner_of(p.split("pipelinePerformanceCsvFiles")[0].strip("/"), nl, console)
+            prefix = p.split("pipelinePerformanceCsvFiles")[0].strip("/")
+            node = _node_by_identity(idx, prefix, nl) or hv.owner_of(prefix, nl, console)
             if node is not None and rows:
                 out.setdefault(node["hostname"] or str(node["id"]), {})[stage] = [{**r, "source": p} for r in rows]
     return out
@@ -315,7 +335,18 @@ def analyse(rows_by: dict[str, dict[str, list[dict[str, Any]]]], *, nodes: list[
     e = lic.get("eps") or {}
     year, ref_month = (bundle_dt.year, bundle_dt.month) if bundle_dt else (None, None)
     role_of = {n.get("hostname"): n.get("role") for n in nodes}
-    alloc = {p.get("hostname"): cap._num(p.get("allocated_eps")) for p in lic.get("pool") or []}
+    # a host's allocation / peak are looked up by its managed-host id (the stable key shared by the topology and license_pool_allocation); the
+    # pool's hostname text can differ from the topology's, so the name is only a fallback
+    id_of = {n.get("hostname"): n.get("id") for n in nodes}
+    pool_rows = lic.get("pool") or []
+    def pool_for(host: str) -> list[dict[str, Any]]:
+        hid = id_of.get(host)
+        by_id = [p for p in pool_rows if hid and p.get("managed_host_id") and str(p["managed_host_id"]) == str(hid)]
+        return by_id or [p for p in pool_rows if not p.get("managed_host_id") and p.get("hostname") == host]
+    def pool_sum(host: str, key: str) -> float | None:
+        v = [cap._num(p.get(key)) for p in pool_for(host)]
+        v = [x for x in v if x is not None]
+        return sum(v) if v else None
     drops = {h["hostname"]: h.get("drops") for h in (capacity or {}).get("hosts") or []}
     pool_free = ((capacity or {}).get("environment") or {}).get("unallocated")
     if pool_free is None:
@@ -334,8 +365,10 @@ def analyse(rows_by: dict[str, dict[str, list[dict[str, Any]]]], *, nodes: list[
         if stage in ("ec", "ec_ingress"):
             v = [x for r in stages[stage] if (x := envinfo._num(r["raw"].get("LicenseThreshold"))) is not None and x > 0]
             csv_thr = v[-1] if v else None
-        vw = build_view(host, role_of.get(host), stage, stages[stage], year, ref_month, alloc.get(host), csv_thr)
+        vw = build_view(host, role_of.get(host), stage, stages[stage], year, ref_month, pool_sum(host, "allocated_eps"), csv_thr)
         if vw:
+            vw["host_id"] = id_of.get(host)
+            vw["allocated"] = pool_sum(host, "allocated_eps")      # this host's own pool allocation (None when the pool has no row for it)
             views.append(vw)
     if not views:
         out["unavailable"] = "No usable historical EPS samples were found in the bundle's pipeline performance files."
@@ -347,7 +380,9 @@ def analyse(rows_by: dict[str, dict[str, list[dict[str, Any]]]], *, nodes: list[
         out["notes"].append("Collector (ingress) and processor (processed) rates describe the same events and are never added together.")
     allv = ([env] if env else []) + views
     for v in allv:
-        v["assessment"] = assess(v, licensed=out["allocated_total"], pool_free=pool_free, known_peak=out["known_peak"] if (v is env or len(views) == 1) else None, drops=drops.get(v["host"]) if v is not env else
+        # the deployment totals only describe the environment view; a single host is judged against its own allocation and its own pool-recorded peak
+        v["assessment"] = assess(v, licensed=out["allocated_total"] if v is env else None, pool_free=pool_free,
+                                 known_peak=out["known_peak"] if v is env else pool_sum(v["host"], "peak_eps"), drops=drops.get(v["host"]) if v is not env else
                                  next((d for d in drops.values() if d and d.get("licence_related")), None))
     default = allv[0] if env else next((v for v in views if v["role"] == "Console"), views[0])
     out.update({"available": True, "views": allv, "default": default["key"], "pool_unallocated": pool_free})

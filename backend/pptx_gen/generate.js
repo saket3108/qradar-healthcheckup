@@ -491,6 +491,13 @@ if (sec("licensing")) {
   commentBox(s, cm("licensing"));
 }
 
+/* 10a Host-wise licensing (one row per current managed host) */
+if (sec("licensing") && model.licensing.has_data && model.licensing.host_rows && model.licensing.host_rows.length) {
+  const s = slide("Host-wise Licence Allocation and Risk");
+  table(s, ["Host", "Type", "Allocated EPS", "Allocated FPM", "Peak EPS", "Peak utilisation", "Risk"], model.licensing.host_rows, { x: 0.4, y: 1.1, w: 12.5, fontSize: 10, colW: [3.4, 2.0, 1.6, 1.6, 1.3, 1.5, 1.1], rowH: 0.3 });
+  if (model.licensing.host_note) s.addText(model.licensing.host_note, { x: 0.4, y: 6.0, w: 12.5, h: 0.7, fontSize: 9, color: GREY, valign: "top", fit: "shrink" });
+}
+
 /* 10b EPS licensing and capacity utilisation (inside the licensing section) */
 if (sec("licensing") && model.eps && model.eps.has_data) {
   const E = model.eps;

@@ -145,11 +145,57 @@ def _usage_sentence(m: dict[str, Any]) -> str:
     return out
 
 
+def _lic_host(q: str, lic: dict[str, Any]) -> tuple[dict[str, Any] | None, bool]:
+    """The host a licensing question is about: a host named in the question, else the Console (the default host).  Second value: named explicitly."""
+    hs = (lic.get("hosts") or {}).get("hosts") or []
+    if not hs:
+        return None, False
+    named = [h for h in hs if h.get("hostname") and len(str(h["hostname"])) > 1 and re.search(r"(?<![\w.-])" + re.escape(str(h["hostname"])) + r"(?![\w.-])", q, re.I)]
+    if named:
+        return named[0], True
+    return next((h for h in hs if h["host_id"] == (lic.get("hosts") or {}).get("default")), hs[0]), False
+
+
+def _host_lines(h: dict[str, Any], lic: dict[str, Any]) -> list[str]:
+    """Licensing answer for ONE host from that host's own allocation and measurements - never another host's, never a deployment total."""
+    a, hist = h["allocation"], h.get("eps_history") or {}
+    out = [f"**{h['hostname']}** ({h['role_label']}) - licensing risk **{'not assessed' if h['risk'] == 'unknown' else h['risk']}** (this host only)."]
+    if a.get("status") == "validated":
+        out.append(f"- Allocated to this host: **{a['eps']:,.0f} EPS / {a['fpm']:,.0f} FPM** (licence pool).")
+    else:
+        out.append("- Allocated EPS / FPM: **Not Available** - no licence pool allocation exists for this host.")
+    for key, name in (("eps", "EPS"), ("fpm", "FPM")):
+        u = h["usage"][key]
+        if u.get("peak") is not None and u.get("peak_pct") is not None:
+            out.append(f"- {name}: current {u['current']:,.1f}, peak {u['peak']:,.1f} ({u['peak_pct']:.2f}% of this host's allocation).")
+    if hist.get("available"):
+        out.append(f"- EPS history of this host: average {hist['average']:,.1f}, peak {hist['peak']:,.1f}" + (f" ({hist['peak_pct']:.2f}% of its allocation)" if hist.get("peak_pct") is not None else "") + ".")
+    else:
+        out.append("- EPS history: **Not Available** for this host; no other host's measurements are used in its place.")
+    if h["risk"] in ("low", "unknown"):
+        out.append("- No licence change is indicated for this host by the available measurements." if h["risk"] == "low" else "- Not enough host-specific data to assess a licence need.")
+    elif h["risk"] in ("high", "critical"):
+        out.append("- Review this host's allocation in License Pool Management; confirm the peaks recur before any purchase.")
+    return out
+
+
+def _host_summary(lic: dict[str, Any]) -> list[str]:
+    hs = lic.get("hosts") or {}
+    d = hs.get("deployment") or {}
+    lines = [f"\n{d.get('hosts', 0)} current host(s), {d.get('hosts_with_allocation', 0)} with a pool allocation; highest host risk **{d.get('worst_risk', 'unknown')}** (risk is per host, not averaged)."]
+    top = sorted(hs.get("hosts") or [], key=lambda h: -(({"critical": 3, "high": 2, "medium": 1, "low": 0}).get(h["risk"], -1)))[:5]
+    lines += [f"- {h['hostname']} ({h['role_label']}): {h['allocation']['eps'] if h['allocation']['eps'] is not None else 'N/A'} EPS / {h['allocation']['fpm'] if h['allocation']['fpm'] is not None else 'N/A'} FPM, risk {h['risk']}" for h in top]
+    return lines
+
+
 def _eps(q: str, ctx: AssessmentContext) -> dict[str, Any]:
     lic, ls = ctx.get("a_licensing") or {}, ctx.get("a_logsources") or {}
     lines = []
     e = lic.get("eps") or {}
-    if e.get("capacity"):
+    host, _ = _lic_host(q, lic)
+    if host:
+        lines += _host_lines(host, lic)
+    elif e.get("capacity"):
         head = f"EPS allocated: **{e['allocated']:.0f}**" + (f" (total entitlement {e['licensed']:.0f})" if e.get("licensed") is not None else "")
         lines.append(head + ". " + _usage_sentence(e))
     elif e.get("licensed"):
@@ -199,6 +245,13 @@ def _license(q: str, ctx: AssessmentContext) -> dict[str, Any]:
     if not lic.get("has_data"):
         disc = lic.get("discovery") or {}
         return {"answer": f"No licensing data was found in the bundle after scanning {disc.get('files_scanned', 0)} file(s) with every extraction method.", "references": []}
+    host, named = _lic_host(q, lic)
+    if host:
+        lines = _host_lines(host, lic)
+        lines += _host_summary(lic) if not named else []
+        if host.get("license_status"):
+            lines.append(f"- Licence status of this host: **{host['license_status']}**.")
+        return {"answer": "\n".join(lines), "references": []}
     lines = [f"Overall licence utilisation risk: **{lic['utilisation_risk']}**."]
     for m in (lic.get("eps"), lic.get("fpm")):
         if m and m.get("capacity"):

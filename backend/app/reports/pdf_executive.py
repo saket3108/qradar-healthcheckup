@@ -315,7 +315,10 @@ def licensing(model: dict[str, Any], st: dict) -> list[Any]:
     else:
         story.append(Paragraph("No licence information was present in the collected bundle. " + deploy_lic.lic_discovery_text(lic), st["B"]))
     if lic.get("has_data"):
-        story += [Paragraph("Licence utilisation", st["H2"]),
+        if deploy_lic.lic_host_rows(lic):
+            story += [Paragraph("Host-wise licence allocation and risk", st["H2"]), tbl([deploy_lic.LIC_HOST_HEAD] + deploy_lic.lic_host_rows(lic, 12), cw(*deploy_lic.LIC_HOST_MM), st),
+                      Paragraph(esc(deploy_lic.lic_host_note(lic, 12)), st["Small"])]
+        story += [Paragraph("Deployment-wide licence utilisation" if deploy_lic.lic_host_rows(lic) else "Licence utilisation", st["H2"]),
                   tbl([deploy_lic.LIC_USAGE_HEAD] + deploy_lic.lic_usage_rows(lic), cw(*deploy_lic.LIC_USAGE_MM), st)]
         story += [Paragraph(esc(n), st["Small"]) for n in deploy_lic.lic_validation_notes(lic)]
     return story + comment(model, st, "licensing")

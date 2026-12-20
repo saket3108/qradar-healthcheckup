@@ -120,7 +120,25 @@ def build_findings(a: dict[str, Any]) -> list[dict[str, Any]]:
 
     # ---- licensing -----------------------------------------------------------
     lic = a.get("licensing") or {}
-    for m in (lic.get("eps"), lic.get("fpm")):
+    host_block = (lic.get("hosts") or {}).get("hosts") or []
+    for hh in host_block:                       # host-wise: each host is judged against its own allocation and its own measurements
+        u = hh["usage"]
+        for name, key, unit in (("EPS", "eps", "EPS"), ("FPM", "fpm", "FPM")):
+            alloc = hh["allocation"][key]
+            cur = (hh["eps_history"].get("average") if key == "eps" and hh["eps_history"]["available"] else u[key]["current"])
+            peak = (hh["eps_history"].get("peak") if key == "eps" and hh["eps_history"]["available"] else u[key]["peak"])
+            if not alloc or cur is None:
+                continue
+            pct = max(x for x in ((100.0 * peak / alloc) if peak is not None else None, (100.0 * cur / alloc)) if x is not None)
+            sev = "critical" if pct >= 100 else "high" if pct >= 90 else "medium" if pct >= 75 else None
+            if not sev:
+                continue
+            code = "LIC_EPS_EXCEEDED" if key == "eps" and pct >= 100 else "LIC_FPM_EXCEEDED" if key == "fpm" and pct >= 100 else "LIC_NEAR_LIMIT"
+            obs = (f"{hh['hostname']} ({hh['role_label']}) {name}: allocated {alloc:.0f}, average/current {cur:.0f}"
+                   + (f", peak {peak:.0f}" if peak is not None else "") + f" ({pct:.0f}% of this host's allocation).")
+            out.append(make_finding(code, source="licensing", source_ref=f"{hh['host_id']}:{name}", severity=sev, observation=obs, category="licensing", hosts=[str(hh["hostname"])],
+                                    title=f"{hh['hostname']}: {name} licence utilisation {pct:.0f}% of allocation"))
+    for m in (lic.get("eps"), lic.get("fpm")) if not host_block else ():
         if not m or m.get("risk") in (None, "unknown", "low"):
             continue
         pct = m.get("peak_pct") or m.get("consumption_pct") or 0

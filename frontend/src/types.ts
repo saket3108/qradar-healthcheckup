@@ -215,7 +215,7 @@ export interface LicenseRecord {
   id: string; source: string; hostname: string | null; host_status: string | null; identity: string | null; category: string | null; kind: string
   console_event_limit: number | null; non_console_event_limit: number | null; event_limit?: number | null; event_limit_basis?: string; is_console?: boolean | null; flow_limit: number | null; expiration: string | null; perpetual: boolean
   status: "Deployed" | "Pending" | "Expired" | "Disabled" | "Unknown" | string; current: boolean; notes: string[]; file?: string; corroborated?: boolean
-  is_app_host?: boolean; pool_contribution?: { counted: boolean; reason: string | null }
+  is_app_host?: boolean; pool_contribution?: { counted: boolean; reason: string | null }; managed_host_id?: string | null; serverhost_id?: string | null
 }
 export interface LicEvidence {
   metric: string; component: string; source_file: string | null; source_table: string; record_id: string | null; host: string | null
@@ -260,7 +260,26 @@ export interface Retention { cards: RetentionCard[]; available: boolean; note: s
 export type OffenseLevel = "ok" | "warning" | "high" | "critical" | "unknown"
 export interface OffensePanel { key: "active" | "total"; title: string; count: number | null; limit: number; utilization_pct: number | null; remaining: number | null; status: OffenseLevel; status_label: string; notes: string[]; lower_bound?: number; lower_bound_pct?: number; upper_remaining?: number }
 export interface OffenseCounts { total: number | null; active: number | null; inactive: number | null; dormant: number | null }
+/** One current managed host's own licensing (backend app/analysis/licensing_hosts.py): never a deployment total, never another host's figures. */
+export interface LicHostUsage { current: number | null; peak: number | null; current_pct: number | null; peak_pct: number | null }
+export interface LicHost {
+  host_id: string; hostname: string | null; ip: string | null; role: string | null; role_label: string; serverhost_ids: string[]
+  allocation: { eps: number | null; fpm: number | null; status: "validated" | "not_available"; source: string | null; pool_record_ids: (string | null)[]; calculated_at: string | null }
+  entitlement: { eps: number | null; fpm: number | null; records: (string | null)[]; expiry: string | null; perpetual: boolean; types: string[]; status: string | null }
+  usage: { eps: LicHostUsage; fpm: LicHostUsage; basis: string }
+  eps: LicMetric; fpm: LicMetric
+  eps_history: { available: boolean; reason?: string; stage?: string; current?: number | null; average?: number | null; peak?: number | null; threshold?: number | null; average_pct?: number | null; peak_pct?: number | null; current_pct?: number | null; scenario?: string | null; samples?: number | null; span_text?: string | null }
+  risk: string; coverage: { licence_data: string; allocation: string; eps_history: string }; notes: string[]
+  license_status: string | null; license_type: string | null; expiry: string | null; perpetual: boolean
+}
+export interface LicHosts {
+  hosts: LicHost[]; default: string | null
+  skipped: { host_id: string; hostname: string | null; allocated_eps: number | null; allocated_fpm: number | null; reason: string }[]
+  excluded_hosts: { host_id: string; hostname: string | null; reason: string | null }[]; unresolved_hosts: { host_id: string; hostname: string | null; reason: string | null }[]
+  deployment: { hosts: number; hosts_with_allocation: number; allocated_eps: number | null; allocated_fpm: number | null; worst_risk: string; label: string }; policy: string
+}
 export interface Offenses {
+  hosts?: LicHosts
   available: boolean; stats: OffenseCounts; thresholds: { active: OffensePanel; total: OffensePanel }
   /** "consultant" = entered by a user; "magistrate_log" = active / dormant offenses logged by the Console Magistrate (var/log/qradar.log). */
   counts_source: { type: "consultant" | "magistrate_log"; max_offense_id?: number | null; entered_by?: string | null; entered_at?: string | null; note?: string | null
@@ -530,7 +549,7 @@ export interface EpsAssessment {
   recommend_licence_review: boolean; decision?: string; average_pct: number | null; peak_pct: number | null; peak_used?: number | null; recurring: boolean; pool_unallocated?: number | null
 }
 export interface EpsHistoryView {
-  key: string; host: string; role: string | null; stage: string; basis: string; source: string | null
+  key: string; host: string; host_id?: string | null; role: string | null; stage: string; basis: string; source: string | null
   average: number; total_events: number; valid_seconds: number; missing_seconds: number; samples: number; excluded: Record<string, number>
   current: number; peak_60s: number | null; peak_sampled_average: number; max_seen: number | null
   observation: { start: string; end: string; span_seconds: number; span_text: string; label: string }

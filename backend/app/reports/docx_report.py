@@ -805,6 +805,11 @@ def build_docx(model: dict[str, Any]) -> bytes:
         doc.add_heading("Licensing", 1)
         if lic.get("has_data"):
             _table(doc, [["Attribute", "Value"]] + deploy_lic.lic_summary_rows(lic), [4.5, 12])
+            if deploy_lic.lic_host_rows(lic):
+                doc.add_heading("Host-wise licence allocation and risk", 2)
+                _table(doc, [deploy_lic.LIC_HOST_HEAD] + deploy_lic.lic_host_rows(lic))
+                _p(doc, deploy_lic.lic_host_note(lic), size=9, color=GREY)
+                doc.add_heading("Deployment-wide licence summary", 2)
             _table(doc, [deploy_lic.LIC_USAGE_HEAD] + deploy_lic.lic_usage_rows(lic))
             if deploy_lic.lic_calc_rows(lic):
                 doc.add_heading("License calculation details", 2)

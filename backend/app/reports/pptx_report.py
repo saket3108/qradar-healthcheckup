@@ -158,7 +158,7 @@ def build_payload(model: dict[str, Any]) -> dict[str, Any]:
         "capacity": capacity_report.pptx_payload(capm) if capacity_report.has_data(capm) else {"has_data": False},
         "eps": eps_report.pptx_payload(ehm) if eps_report.has_data(ehm) else {"has_data": False},
         "hosts": hosts_report.pptx_payload(model["hosts"]) if hosts_report.has_data(model.get("hosts")) else {"has_data": False},
-        "licensing": {"has_data": bool(lic.get("has_data")), "eps_meter": deploy_lic.meter_text(lic.get("eps"), "EPS"), "fpm_meter": deploy_lic.meter_text(lic.get("fpm"), "FPM"), "rows": _lic_rows(lic), "summary": deploy_lic.lic_summary_rows(lic), "records": deploy_lic.lic_record_rows(lic), "calc": deploy_lic.lic_calc_rows(lic), "notes": deploy_lic.lic_validation_notes(lic),
+        "licensing": {"has_data": bool(lic.get("has_data")), "eps_meter": deploy_lic.meter_text(lic.get("eps"), "EPS"), "fpm_meter": deploy_lic.meter_text(lic.get("fpm"), "FPM"), "rows": _lic_rows(lic), "host_rows": deploy_lic.lic_host_rows(lic, 10), "host_note": deploy_lic.lic_host_note(lic, 10), "summary": deploy_lic.lic_summary_rows(lic), "records": deploy_lic.lic_record_rows(lic), "calc": deploy_lic.lic_calc_rows(lic), "notes": deploy_lic.lic_validation_notes(lic),
                       "discovery": deploy_lic.lic_discovery_text(lic)},
         "recs": [{"rank": t["rank"], "title": t["title"], "severity": t["severity"], "priority": t["priority"], "action": (plain(t["recommendation"][0]) if t["recommendation"] else "")[:160]} for t in model["top_recommendations"]],
         "plan": _plan(model), "next_steps": cfg["next_steps"][:6]},

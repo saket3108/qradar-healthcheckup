@@ -45,6 +45,7 @@ from app.parsers import hostlogs
 from app.analysis import hypervisor as hv_an
 from app.analysis import capacity as capacity_an
 from app.analysis import eps_history, eps_pipeline
+from app.analysis import licensing_hosts as lic_hosts
 from app.analysis import storage_layout as storage_layout_an
 from app.pipeline.collect import FileIndex, _resolve_identity, collect_deploy_files, collect_env_evidence, collect_misc, collect_performance, host_identity
 
@@ -570,6 +571,10 @@ def stage_findings(ctx: Ctx) -> str:
         log.info("eps history: %s average=%s peak60=%s samples=%s span=%s scenario=%s", v["host"], v["average"], v["peak_60s"], v["samples"], v["observation"]["span_text"], v["assessment"]["scenario"])
     # persist
     for k, v in analysis.items():
+    # host-wise licensing: the host selector's data, built from the same topology / pool / EPS-history views the other tabs use
+    lic_res["hosts"] = lic_hosts.build(topo, lic_res, analysis["eps_history"], lic_res.get("as_of"))
+    for h in lic_res["hosts"]["hosts"]:
+        log.info("licensing host: %s role=%s allocated eps=%s fpm=%s history=%s risk=%s", h["hostname"], h["role"], h["allocation"]["eps"], h["allocation"]["fpm"], h["coverage"]["eps_history"], h["risk"])
         ctx.save(f"a_{k}", v)
     fs = fnd.build_findings(analysis)
     ctx.save("_findings", fs)

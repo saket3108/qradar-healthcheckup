@@ -25,16 +25,20 @@ export function OverallAverage({ v }: { v: EpsHistoryView }) {
   );
 }
 
-export function EpsSummary({ h }: { h: EpsHistory }) {
+/** ``hostId`` pins the summary to one managed host: that host's own view and allocation, never the environment aggregate or another host. */
+export function EpsSummary({ h, hostId, allocated }: { h: EpsHistory; hostId?: string; allocated?: number | null }) {
   const [sel, setSel] = useState(h.default ?? h.views[0]?.key);
-  const v = h.views.find((x) => x.key === sel) ?? h.views[0];
+  const pinned = hostId !== undefined;
+  const v = pinned ? h.views.find((x) => x.host_id != null && x.host_id === hostId) : h.views.find((x) => x.key === sel) ?? h.views[0];
+  if (!v) return <div className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground" data-testid="eps-history-host-na">EPS history: Not Available for this host. No pipeline performance files of this host were in the collected bundle(s); the measurements of another host are never shown in its place.</div>;
   const a = v.assessment, thr = v.threshold.value;
   const pk = a.peak_used ?? v.peak_60s;
+  const alloc = pinned ? (allocated ?? null) : h.allocated_total;
   return (
     <div className="space-y-3">
-      {h.views.length > 1 && <div className="flex items-center gap-2"><span className="label-caps">Host</span><Segmented layoutId="eps-host" items={h.views.map((x) => ({ key: x.key, label: x.key === "environment" ? "Environment" : x.host }))} value={v.key} onChange={setSel} /></div>}
+      {!pinned && h.views.length > 1 && <div className="flex items-center gap-2"><span className="label-caps">Host</span><Segmented layoutId="eps-host" items={h.views.map((x) => ({ key: x.key, label: x.key === "environment" ? "Environment" : x.host }))} value={v.key} onChange={setSel} /></div>}
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-        <Kpi label="Allocated EPS" value={h.allocated_total != null ? eps(h.allocated_total) : "N/A"} sub={`${h.licensed != null ? `entitlement ${fmtNum(h.licensed)} · ` : ""}${thr != null ? `${v.threshold.basis}: ${fmtNum(thr)}` : "no allocation found"}`} />
+        <Kpi label="Allocated EPS" value={alloc != null ? eps(alloc) : "N/A"} sub={pinned ? (alloc != null ? "allocated to this host in the licence pool" : "no licence pool allocation for this host") : `${h.licensed != null ? `entitlement ${fmtNum(h.licensed)} · ` : ""}${thr != null ? `${v.threshold.basis}: ${fmtNum(thr)}` : "no allocation found"}`} />
         <Kpi label="Current EPS" value={eps(v.current, 1)} sub={`latest validated sample · ${v.observation.end.slice(0, 16).replace("T", " ")}`} />
         <OverallAverage v={v} />
         <Kpi label="Peak EPS" value={eps(pk, 1)} sub="highest validated observation" tone={a.peak_pct != null && a.peak_pct > 100 ? "critical" : undefined} />

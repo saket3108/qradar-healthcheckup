@@ -272,7 +272,7 @@ def evidence(disc: dict[str, Any], lic: dict[str, Any], pool: dict[str, Any], ep
     return out
 
 
-ANALYSIS_REVISION = 2  # bump when the stored a_licensing shape changes; older stored results are recomputed on read
+ANALYSIS_REVISION = 3  # bump when the stored a_licensing shape changes; older stored results are recomputed on read
 
 
 def licensing_outdated(stored: Any) -> bool:

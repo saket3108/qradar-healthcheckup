@@ -500,6 +500,33 @@ describe("analysis tabs render real assessment data", () => {
     expect(screen.getAllByText(/FPM/).length).toBeGreaterThan(0);
   });
 
+  it("licensing host selector: every card belongs to the selected host, deleted hosts are not offered, a host without history shows N/A", async () => {
+    const lic = JSON.parse(JSON.stringify(fx.licensing));
+    const metric = (alloc: number | null) => ({ ...lic.licensing.eps, allocated: alloc, capacity: alloc, licensed: alloc, series: [], forecast: [], risk: alloc ? "low" : "unknown" });
+    const host = (id: string, name: string, role: string, label: string, eps: number | null, fpm: number | null, risk: string, hist: boolean) => ({
+      host_id: id, hostname: name, ip: `10.0.0.${id}`, role, role_label: label, serverhost_ids: [],
+      allocation: { eps, fpm, status: eps != null ? "validated" : "not_available", source: null, pool_record_ids: [], calculated_at: null },
+      entitlement: { eps, fpm, records: [], expiry: null, perpetual: true, types: ["Appliance"], status: "Deployed" },
+      usage: { eps: { current: eps ? 10 : null, peak: eps ? 20 : null, current_pct: null, peak_pct: eps ? 2 : null }, fpm: { current: null, peak: null, current_pct: null, peak_pct: null }, basis: "" },
+      eps: metric(eps), fpm: metric(fpm), eps_history: hist ? { available: true } : { available: false, reason: "No pipeline files of this host" },
+      risk, coverage: { licence_data: "available", allocation: "validated", eps_history: hist ? "available" : "not_available" }, notes: [], license_status: "Deployed", license_type: "Appliance", expiry: null, perpetual: true });
+    lic.licensing.hosts = { hosts: [host("53", "console-1", "Console", "Console", 1000, 25000, "low", false), host("63", "ep-1", "EP", "Event Processor", 7500, 0, "high", false)], default: "53", skipped: [],
+      excluded_hosts: [{ host_id: "99", hostname: "deleted-host", reason: "Deleted" }], unresolved_hosts: [],
+      deployment: { hosts: 2, hosts_with_allocation: 2, allocated_eps: 8500, allocated_fpm: 25000, worst_risk: "high", label: "Sum." }, policy: "Per host." };
+    lic.eps_history = { available: false, views: [], default: null, notes: [], unavailable: "none", licensed: null };
+    mockApi({ [`GET /api/assessments/${AID}/licensing`]: lic }); open("licensing");
+    const sel = await screen.findByRole("combobox", { name: "Managed host" }) as HTMLSelectElement;
+    expect(sel.value).toBe("53");                                                                 // the Console is the default
+    expect([...sel.options].map((o) => o.textContent)).toEqual(expect.arrayContaining([expect.stringContaining("console-1"), expect.stringContaining("ep-1")]));
+    expect([...sel.options].some((o) => /deleted-host/.test(o.textContent ?? ""))).toBe(false);   // deleted hosts are never offered
+    const cards = await screen.findByTestId("lic-host-cards");
+    expect(within(cards).getByText("1,000")).toBeInTheDocument();
+    await userEvent.selectOptions(sel, "63");
+    expect(within(await screen.findByTestId("lic-host-cards")).getByText("7,500")).toBeInTheDocument();
+    expect(within(screen.getByTestId("lic-host-cards")).queryByText("1,000")).not.toBeInTheDocument();   // nothing of the Console remains
+    expect(screen.getAllByText(/EPS history: Not Available/).length).toBeGreaterThan(0);
+  });
+
   it("licensing shows the calculation details and a confirmation banner when the FPM total is unconfirmed", async () => {
     const lic = JSON.parse(JSON.stringify(fx.licensing));
     const rc = (status: string, licensed: number, allocated: number, note: string) => ({ licensed, allocated, unallocated: licensed - allocated, lower_bound: null, status, note });
