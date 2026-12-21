@@ -36,11 +36,11 @@ def meter_state(licensed: float | None, current: float | None) -> tuple[str, str
 def _metric(name: str, licensed: float | None, history: list[dict], current: float | None, unit: str,
             peak_hint: float | None = None, average_hint: float | None = None, usage_source: str | None = None,
             usage_basis: str | None = None, usage_scope: str | None = None, trusted: bool = True) -> dict[str, Any]:
-    vals = [h["value"] for h in history]
-    peaks = [h.get("peak", h["value"]) for h in history]
+    vals = [h["value"] for h in history if h.get("value") is not None]
+    valid_peaks = [h["peak"] for h in history if h.get("peak") is not None]
     cur = vals[-1] if vals else current
     avg = mean(vals) if vals else average_hint
-    peak = max(peaks) if peaks else peak_hint          # a peak is only ever a measured peak, never a copy of the current value
+    peak = max(valid_peaks) if valid_peaks else (peak_hint if peak_hint is not None else (max(vals) if vals else None))
     m: dict[str, Any] = {"name": name, "unit": unit, "licensed": licensed, "current": cur, "average": avg, "peak": peak,
                          "consumption_pct": None, "peak_pct": None, "trend": None, "forecast": [], "risk": "unknown",
                          "series": [{"ts": h["ts"], "value": h["value"], "peak": h.get("peak")} for h in history[-400:]]}
@@ -51,7 +51,7 @@ def _metric(name: str, licensed: float | None, history: list[dict], current: flo
             m["peak_pct"] = round(100.0 * peak / licensed, 4)
     if len(history) >= 3:
         t0 = datetime.fromisoformat(history[0]["ts"])
-        pts = [((datetime.fromisoformat(h["ts"]) - t0).total_seconds() / 86400.0, h.get("peak", h["value"])) for h in history]
+        pts = [((datetime.fromisoformat(h["ts"]) - t0).total_seconds() / 86400.0, (h.get("peak") if h.get("peak") is not None else h["value"])) for h in history if h.get("value") is not None]
         lr = _linear(pts)
         if lr:
             slope, icpt = lr

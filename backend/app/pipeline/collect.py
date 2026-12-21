@@ -20,8 +20,8 @@ from app.pipeline.perf_metrics import HostSamples, build_fleet
 
 _MARKERS = {"hostname", "uname", "df", "free", "ifconfig", "uptime", "lscpu", "meminfo", "cpuinfo", "top", "sar", "sysstat"}
 _HOSTDIR_RE = re.compile(r"(?P<name>[A-Za-z0-9._\-]*?)[-_]?(?P<ip>(?:\d{1,3}\.){3}\d{1,3})")
-# get_logs run on a managed host and collected by the console nests as  logs_<hostname>_<yyyymmdd>_<id>/
-_BUNDLE_PREFIX = re.compile(r"^(logs_(?P<host>.+?)_\d{8}_[0-9A-Za-z]+)/")
+# get_logs run on a managed host and collected by the console nests as  logs_<hostname>_<yyyymmdd>_<id>/ or logs_<hostname>_<timestamp>/
+_BUNDLE_PREFIX = re.compile(r"^(?:.*?/)?(?P<dir>(?:logs|get_logs|diag|qradar_logs)_(?P<host>[^/]+?)_\d{6,14}(?:_\w+)?)(?:/|$)", re.I)
 
 
 def _base(p: str) -> str:
@@ -41,15 +41,24 @@ class FileIndex:
     def _detect_host_roots(self) -> list[str]:
         marker_dirs: set[str] = set()
         ip_dirs: set[str] = set()
+        bundle_dirs: set[str] = set()
         for f in self.files:
-            d = posixpath.dirname(f["path"])
+            p = f["path"]
+            d = posixpath.dirname(p)
+            bp = _BUNDLE_PREFIX.match(p)
+            if bp:
+                bundle_dirs.add(bp.group("dir"))
+            if "pipelinePerformanceCsvFiles" in p:
+                prefix = p.split("pipelinePerformanceCsvFiles")[0].strip("/")
+                if prefix:
+                    bundle_dirs.add(prefix)
             # systemStabMon date folders (uptime.log ...) and journal dumps (sysstat.service.log) are not host directories
-            if _base(f["path"]) in _MARKERS and f["category"] != "perfdata" and ".service." not in f["path"]:
+            if _base(p) in _MARKERS and f["category"] != "perfdata" and ".service." not in p:
                 marker_dirs.add(d)
-            for i, part in enumerate(f["path"].split("/")[:-1]):
+            for i, part in enumerate(p.split("/")[:-1]):
                 if IP_RE.search(part):
-                    ip_dirs.add("/".join(f["path"].split("/")[: i + 1]))
-        roots = set(ip_dirs)
+                    ip_dirs.add("/".join(p.split("/")[: i + 1]))
+        roots = set(ip_dirs) | set(bundle_dirs)
         for d in sorted(marker_dirs, key=lambda x: x.count("/")):
             if not any(d == r or d.startswith(r + "/") for r in roots):
                 roots.add(d)
@@ -73,26 +82,45 @@ class FileIndex:
 def host_identity(idx: FileIndex, root: str | None, files: list[str]) -> dict[str, Any]:
     name, ip = None, None
     for p in files:
-        if _base(p) == "hostname":
-            t = idx.read(p, 4096).strip().splitlines()
-            if t:
-                name = t[0].strip().split(".")[0]
+        base = _base(p)
+        if base == "hostname" or p.endswith("/hostname") or p.endswith("/etc/hostname"):
+            try:
+                t = idx.read(p, 4096).strip().splitlines()
+                if t:
+                    first = t[0].strip()
+                    if first and not first.startswith("#"):
+                        name = first.split(".")[0]
+            except OSError:
+                pass
+        elif "network" in p.lower() or "nva.conf" in p.lower():
+            try:
+                t = idx.read(p, 16384)
+                m_hn = re.search(r"^\s*HOSTNAME\s*=\s*([A-Za-z0-9._\-]+)", t, re.M | re.I)
+                if m_hn and not name:
+                    name = m_hn.group(1).split(".")[0]
+                m_ip = re.search(r"^\s*(?:NVA_IP|IPADDR|IP)\s*=\s*((?:\d{1,3}\.){3}\d{1,3})", t, re.M | re.I)
+                if m_ip and not ip:
+                    ip = m_ip.group(1)
+            except OSError:
+                pass
     bp = _BUNDLE_PREFIX.match((root or "") + "/")
     if bp and not name:
         name = bp.group("host")
     if root:
         m = _HOSTDIR_RE.search(posixpath.basename(root))
         if m:
-            ip = m.group("ip")
+            ip = ip or m.group("ip")
             name = name or (m.group("name") or None)
         name = name or (None if bp else posixpath.basename(root))
     for p in files:
         if _base(p) in ("ifconfig", "ip") or "ip_addr" in p.lower() or "ipaddr" in p.lower():
-            t = idx.read(p, 256 * 1024)
-            m = re.search(r"inet (?:addr:)?((?:\d{1,3}\.){3}\d{1,3})(?![\d/]*\s*scope host)", t)
-            ips = [x for x in re.findall(r"inet (?:addr:)?((?:\d{1,3}\.){3}\d{1,3})", t) if not x.startswith("127.")]
-            if ips and not ip:
-                ip = ips[0]
+            try:
+                t = idx.read(p, 256 * 1024)
+                ips = [x for x in re.findall(r"inet (?:addr:)?((?:\d{1,3}\.){3}\d{1,3})", t) if not x.startswith("127.")]
+                if ips and not ip:
+                    ip = ips[0]
+            except OSError:
+                pass
     return {"hostname": name, "ip": ip}
 
 
@@ -107,13 +135,23 @@ def _resolve_identity(root: str, ident: dict[str, Any], mh: list[dict[str, Any]]
     hit = None
     if bp:
         hn = bp.group("host").lower()
-        hit = next((r for r in rows if (r.get("hostname") or "").lower() == hn), None)
+        hit = next((r for r in rows if (r.get("hostname") or "").lower() == hn or (r.get("hostname") or "").lower().split(".")[0] == hn.split(".")[0]), None)
         ident["hostname"] = (hit or {}).get("hostname") or ident.get("hostname") or bp.group("host")
     elif not root:
         hit = next((r for r in rows if str(r.get("isconsole") or "").lower() in ("t", "true", "1", "yes")), None)
         ident["hostname"] = ident.get("hostname") or (hit or {}).get("hostname") or "console"
         ident["console"] = True
+    if not hit and ident.get("hostname"):
+        hn = str(ident["hostname"]).lower()
+        hit = next((r for r in rows if (r.get("hostname") or "").lower() == hn or (r.get("hostname") or "").lower().split(".")[0] == hn.split(".")[0]), None)
+    if not hit and ident.get("ip"):
+        hip = str(ident["ip"]).strip()
+        hit = next((r for r in rows if (r.get("ip") or "").strip() == hip), None)
+    if not hit and root:
+        rlow = root.lower()
+        hit = next((r for r in rows if (r.get("hostname") or "").lower() in rlow or (r.get("ip") or "") in rlow), None)
     if hit:
+        ident["hostname"] = (hit or {}).get("hostname") or ident.get("hostname")
         ident["ip"] = ident.get("ip") or hit.get("ip")
         ident["managed_host_id"] = hit.get("id")
     return ident

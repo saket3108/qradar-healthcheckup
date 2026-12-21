@@ -239,8 +239,8 @@ def _signals_for(kind: str, p: dict[str, Any], path: str) -> list[dict[str, Any]
 
 
 # ------------------------------------------------------------------------------------------------ ownership (which host does a file describe)
-_LOGS_DIR = re.compile(r"^logs_(?P<host>.+?)_\d{6,8}(?:_\w+)?$", re.I)
-_NONHOST = re.compile(r"^(PERFDATA_LOGS|perfdata.*|extracted|tmp)$", re.I)
+_LOGS_DIR = re.compile(r"^(?:logs|get_logs|diag|qradar_logs)_(?P<host>.+?)_\d{6,14}(?:_\w+)?$", re.I)
+_NONHOST = re.compile(r"^(PERFDATA_LOGS|perfdata.*|extracted|tmp|var|log|opt|qradar|support|store|tmp|pipelinePerformanceCsvFiles)$", re.I)
 
 
 def _norm(v: Any) -> str:
@@ -268,7 +268,13 @@ def owner_of(prefix: str, nodes: list[dict[str, Any]], console: dict[str, Any] |
     for c in comps:
         m = _LOGS_DIR.match(c)
         if m:
-            return _find_node(m.group("host"), nodes)
+            hit = _find_node(m.group("host"), nodes)
+            if hit:
+                return hit
+    for c in comps:
+        hit = _find_node(c, nodes)
+        if hit and not _NONHOST.match(c):
+            return hit
     keep = [c for c in comps if not _NONHOST.match(c)]
     if not keep:
         return console

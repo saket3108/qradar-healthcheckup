@@ -40,9 +40,9 @@ CANDIDATE_LOCATIONS = [
     ("PERFDATA_LOGS", r"(^|/)PERFDATA_LOGS/"), ("pipelinePerformanceCsvFiles", r"(^|/)pipelinePerformanceCsvFiles/"),
     ("hostcontext", r"hostcontext"),
 ]
-_PERF_DIR = re.compile(r"(^|/)(var/log/sa|sysstat|performance|perf_?data|PERFDATA_LOGS|systemStabMon|store/tmp)(/|$)", re.I)
+_PERF_DIR = re.compile(r"(^|/)(var/log/sa|sysstat|performance|perf_?data|PERFDATA_LOGS|systemStabMon|store/tmp|pipelinePerformanceCsvFiles|opt/qradar/support)(/|$)", re.I)
 # a path component that marks "this subtree belongs to one host" - everything before it is the host's bundle prefix
-_PERF_ROOT_MARK = re.compile(r"(^|/)(PERFDATA_LOGS|var/log/systemStabMon|var/log/sa|sysstat|performance|perf_?data)(/|$)", re.I)
+_PERF_ROOT_MARK = re.compile(r"(^|/)(PERFDATA_LOGS|var/log/systemStabMon|var/log/sa|sysstat|performance|perf_?data|pipelinePerformanceCsvFiles|opt/qradar/support)(/|$)", re.I)
 
 _NAME_RULES: list[tuple[str, re.Pattern[str]]] = [
     ("top_blocks", re.compile(r"^top10(cpu|mem)(\.log)?$")),
@@ -147,7 +147,7 @@ def classify_source(root: Path, path: str) -> PerfSource | None:
                      if _SIG[k].search(head)), None)
         return PerfSource(path, kind, host_root_of(path)) if kind else None
     if kind == "pipeline_csv":
-        return PerfSource(path, kind, "")
+        return PerfSource(path, kind, host_root_of(path))
     head, binary = _sniff(root, path)
     if binary:                                      # binary sysstat file (needs `sadf -d`): found but cannot be parsed as text
         return PerfSource(path, "sar", host_root_of(path), True) if kind == "sar" else None

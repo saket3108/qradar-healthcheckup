@@ -453,13 +453,45 @@ def _num(v: Any) -> float | None:
 
 
 def _stamp(row: dict[str, str]) -> datetime | None:
-    mon = _MONTHS.get(str(row.get("Month", "")).strip()[:3].lower())
-    clock = str(row.get("Hour") or row.get("Time") or "").strip()
-    try:
-        h, mi, *s = (int(x) for x in clock.split(":"))
-        return datetime(2000, mon, int(row.get("Day", "")), h, mi, s[0] if s else 0) if mon else None
-    except (ValueError, TypeError):
-        return None
+    mon_str = str(row.get("Month") or row.get("month") or "").strip()
+    if mon_str:
+        mon = _MONTHS.get(mon_str[:3].lower())
+        day_str = str(row.get("Day") or row.get("day") or "").strip()
+        clock = str(row.get("Hour") or row.get("hour") or row.get("Time") or row.get("time") or "").strip()
+        if mon and day_str and clock:
+            try:
+                h, mi, *s = (int(x) for x in clock.split(":"))
+                return datetime(2000, mon, int(day_str), h, mi, s[0] if s else 0)
+            except (ValueError, TypeError):
+                pass
+
+    for key in ("Date", "date", "Timestamp", "timestamp", "DateTime", "datetime", "Time", "time"):
+        val = str(row.get(key) or "").strip()
+        if not val:
+            continue
+        parts = val.replace(",", " ").split()
+        if len(parts) >= 3:
+            m1 = _MONTHS.get(parts[0][:3].lower())
+            if m1 and parts[1].isdigit() and ":" in parts[2]:
+                try:
+                    h, mi, *s = (int(x) for x in parts[2].split(":"))
+                    return datetime(2000, m1, int(parts[1]), h, mi, s[0] if s else 0)
+                except (ValueError, TypeError):
+                    pass
+            m2 = _MONTHS.get(parts[1][:3].lower())
+            if m2 and parts[0].isdigit() and ":" in parts[2]:
+                try:
+                    h, mi, *s = (int(x) for x in parts[2].split(":"))
+                    return datetime(2000, m2, int(parts[0]), h, mi, s[0] if s else 0)
+                except (ValueError, TypeError):
+                    pass
+        try:
+            cleaned = val.replace("Z", "").replace("T", " ")
+            dt = datetime.fromisoformat(cleaned)
+            return datetime(2000, dt.month, dt.day, dt.hour, dt.minute, dt.second)
+        except (ValueError, TypeError):
+            pass
+    return None
 
 
 def read_pipeline_csv(text: str) -> list[dict[str, Any]]:

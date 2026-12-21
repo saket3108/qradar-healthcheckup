@@ -13,6 +13,7 @@ One basis per host, never mixed.  Preferred: ``ecs_ec_ingress`` (incoming 60 s r
 from __future__ import annotations
 
 import math
+import re
 import statistics
 from datetime import datetime
 from typing import Any
@@ -132,23 +133,92 @@ def bucket_series(samples: list[dict[str, Any]], weights: list[float], max_point
 
 
 # ------------------------------------------------------------------------------------------------ collection
-def _node_by_identity(idx, prefix: str, nodes: list[dict[str, Any]]) -> dict[str, Any] | None:
-    """The host a package says it is: the ``hostname`` file inside the package matched to the topology by hostname (exactly, then short name).
+def _node_by_identity(idx, prefix: str, nodes: list[dict[str, Any]], full_path: str = "") -> dict[str, Any] | None:
+    """The host a package says it is: the ``hostname`` or network files inside the package matched to the topology.
     The directory name is only the fallback (``hv.owner_of``) - a renamed archive must not move one host's history onto another host."""
-    f = f"{prefix}/hostname" if prefix else "hostname"
-    if f not in {x for x in idx.find(r"(^|/)hostname$")}:
-        return None
-    try:
-        lines = idx.read(f, 4096).strip().splitlines()
-    except OSError:
-        return None
-    name = lines[0].strip().lower() if lines else ""
-    if not name:
-        return None
-    exact = [n for n in nodes if str(n.get("hostname") or "").lower() == name]
-    short = [n for n in nodes if str(n.get("hostname") or "").lower().split(".")[0] == name.split(".")[0]]
-    hit = exact or short
-    return hit[0] if len(hit) == 1 else None
+    prefixes_to_try: list[str] = []
+
+    def add_p(p: str | None) -> None:
+        if p is not None:
+            norm_p = p.strip("/")
+            if norm_p not in prefixes_to_try:
+                prefixes_to_try.append(norm_p)
+
+    if full_path:
+        parts = full_path.strip("/").split("/")
+        for i in range(len(parts) - 1, 0, -1):
+            add_p("/".join(parts[:i]))
+    if prefix:
+        parts = prefix.strip("/").split("/")
+        for i in range(len(parts), 0, -1):
+            add_p("/".join(parts[:i]))
+    if full_path and hasattr(idx, "host_of"):
+        add_p(idx.host_of(full_path))
+    if prefix and hasattr(idx, "host_of"):
+        add_p(idx.host_of(prefix))
+    add_p("")
+
+    all_f = {x for x in idx.find(r"(^|/)(hostname|network|nva\.conf)(\.txt)?$")}
+    all_net = {x for x in idx.find(r"(^|/)(ifconfig|ip[_-]?addr|ipaddr|network|ip)(\.txt)?$")}
+
+    for pref in prefixes_to_try:
+        if pref:
+            host_candidates = sorted([x for x in all_f if x == f"{pref}/hostname" or x == f"{pref}/etc/hostname" or x.startswith(f"{pref}/")], key=lambda x: len(x))
+        else:
+            host_candidates = sorted([x for x in all_f if "/" not in x or x.startswith(("etc/", "opt/"))], key=lambda x: len(x))
+
+        for f in host_candidates:
+            try:
+                text = idx.read(f, 16384)
+            except OSError:
+                continue
+            name = ""
+            if "network" in f.lower() or "nva.conf" in f.lower():
+                m_hn = re.search(r"^\s*HOSTNAME\s*=\s*([A-Za-z0-9._\-]+)", text, re.M | re.I)
+                if m_hn:
+                    name = m_hn.group(1).strip().lower()
+            else:
+                lines = text.strip().splitlines()
+                first = lines[0].strip() if lines else ""
+                if first and not first.startswith("#"):
+                    name = first.lower()
+            if not name:
+                continue
+            exact = [n for n in nodes if str(n.get("hostname") or "").lower() == name]
+            short = [n for n in nodes if str(n.get("hostname") or "").lower().split(".")[0] == name.split(".")[0]]
+            hit = exact or short
+            if len(hit) == 1:
+                return hit[0]
+            if len(hit) > 1:
+                return None  # ambiguous identity is never guessed
+            if pref:
+                break
+
+    for pref in prefixes_to_try:
+        if pref:
+            net_candidates = sorted([x for x in all_net if x.startswith(f"{pref}/")], key=lambda x: len(x))
+        else:
+            net_candidates = sorted([x for x in all_net if "/" not in x or x.startswith(("etc/", "opt/"))], key=lambda x: len(x))
+
+        for f in net_candidates:
+            try:
+                content = idx.read(f, 256 * 1024)
+            except OSError:
+                continue
+            ips = [x for x in re.findall(r"inet (?:addr:)?((?:\d{1,3}\.){3}\d{1,3})", content) if not x.startswith("127.")]
+            m_ip = re.search(r"^\s*(?:NVA_IP|IPADDR|IP)\s*=\s*((?:\d{1,3}\.){3}\d{1,3})", content, re.M | re.I)
+            if m_ip:
+                ips.append(m_ip.group(1))
+            for ip in ips:
+                hit = [n for n in nodes if str(n.get("ip") or "").strip() == ip]
+                if len(hit) == 1:
+                    return hit[0]
+                if len(hit) > 1:
+                    return None
+            if ips and pref:
+                break
+
+    return None
 
 
 def collect_rows(idx, nodes: list[dict[str, Any]]) -> dict[str, dict[str, list[dict[str, Any]]]]:
@@ -163,9 +233,12 @@ def collect_rows(idx, nodes: list[dict[str, Any]]) -> dict[str, dict[str, list[d
             except OSError:
                 continue
             prefix = p.split("pipelinePerformanceCsvFiles")[0].strip("/")
-            node = _node_by_identity(idx, prefix, nl) or hv.owner_of(prefix, nl, console)
+            if not prefix and hasattr(idx, "host_of"):
+                prefix = idx.host_of(p) or ""
+            node = _node_by_identity(idx, prefix, nl, full_path=p) or hv.owner_of(prefix, nl, console)
             if node is not None and rows:
-                out.setdefault(node["hostname"] or str(node["id"]), {})[stage] = [{**r, "source": p} for r in rows]
+                key = str(node.get("id") or node.get("hostname"))
+                out.setdefault(key, {})[stage] = [{**r, "source": p} for r in rows]
     return out
 
 
@@ -328,25 +401,44 @@ def assess(view: dict[str, Any], *, licensed: float | None, pool_free: float | N
 
 
 # ------------------------------------------------------------------------------------------------ entry point
+def _match_node(host_key: str, nodes: list[dict[str, Any]]) -> dict[str, Any] | None:
+    hk = str(host_key).strip().lower()
+    for n in nodes:
+        if str(n.get("id")) == str(host_key) or str(n.get("id")).lower() == hk:
+            return n
+    for n in nodes:
+        hn = str(n.get("hostname") or "").lower()
+        if hn == hk or (hn and hn.split(".")[0] == hk.split(".")[0]):
+            return n
+    for n in nodes:
+        if str(n.get("ip") or "").strip() == hk:
+            return n
+    return hv._find_node(hk, nodes)
+
+
 def analyse(rows_by: dict[str, dict[str, list[dict[str, Any]]]], *, nodes: list[dict[str, Any]], licensing: dict[str, Any] | None, capacity: dict[str, Any] | None,
             bundle_dt: datetime | None) -> dict[str, Any]:
     """Everything the Licensing tab, the reports and the finding builder need about historical EPS.  ``unavailable`` carries the reason when nothing can be shown."""
     lic = licensing or {}
     e = lic.get("eps") or {}
     year, ref_month = (bundle_dt.year, bundle_dt.month) if bundle_dt else (None, None)
-    role_of = {n.get("hostname"): n.get("role") for n in nodes}
-    # a host's allocation / peak are looked up by its managed-host id (the stable key shared by the topology and license_pool_allocation); the
-    # pool's hostname text can differ from the topology's, so the name is only a fallback
-    id_of = {n.get("hostname"): n.get("id") for n in nodes}
     pool_rows = lic.get("pool") or []
-    def pool_for(host: str) -> list[dict[str, Any]]:
-        hid = id_of.get(host)
-        by_id = [p for p in pool_rows if hid and p.get("managed_host_id") and str(p["managed_host_id"]) == str(hid)]
-        return by_id or [p for p in pool_rows if not p.get("managed_host_id") and p.get("hostname") == host]
-    def pool_sum(host: str, key: str) -> float | None:
-        v = [cap._num(p.get(key)) for p in pool_for(host)]
+
+    def pool_for(n: dict[str, Any]) -> list[dict[str, Any]]:
+        hid = str(n.get("id")) if n.get("id") is not None else None
+        hname = n.get("hostname")
+        by_id = [p for p in pool_rows if hid and p.get("managed_host_id") and str(p["managed_host_id"]) == hid]
+        if by_id:
+            return by_id
+        return [p for p in pool_rows if hname and p.get("hostname") == hname]
+
+    def pool_sum(n: dict[str, Any] | None, key: str) -> float | None:
+        if not n:
+            return None
+        v = [cap._num(p.get(key)) for p in pool_for(n)]
         v = [x for x in v if x is not None]
         return sum(v) if v else None
+
     drops = {h["hostname"]: h.get("drops") for h in (capacity or {}).get("hosts") or []}
     pool_free = ((capacity or {}).get("environment") or {}).get("unallocated")
     if pool_free is None:
@@ -361,14 +453,21 @@ def analyse(rows_by: dict[str, dict[str, list[dict[str, Any]]]], *, nodes: list[
         stage = next((s for s in STAGES if s in stages), None)
         if not stage:
             continue
+        nd = _match_node(host, nodes)
+        hostname = (nd or {}).get("hostname") or host
+        role = (nd or {}).get("role")
+        node_id = str(nd.get("id")) if nd and nd.get("id") is not None else None
+        node_ip = (nd or {}).get("ip")
         csv_thr = None
         if stage in ("ec", "ec_ingress"):
             v = [x for r in stages[stage] if (x := envinfo._num(r["raw"].get("LicenseThreshold"))) is not None and x > 0]
             csv_thr = v[-1] if v else None
-        vw = build_view(host, role_of.get(host), stage, stages[stage], year, ref_month, pool_sum(host, "allocated_eps"), csv_thr)
+        alloc_eps = pool_sum(nd, "allocated_eps")
+        vw = build_view(hostname, role, stage, stages[stage], year, ref_month, alloc_eps, csv_thr)
         if vw:
-            vw["host_id"] = id_of.get(host)
-            vw["allocated"] = pool_sum(host, "allocated_eps")      # this host's own pool allocation (None when the pool has no row for it)
+            vw["host_id"] = node_id
+            vw["ip"] = node_ip
+            vw["allocated"] = alloc_eps      # this host's own pool allocation (None when the pool has no row for it)
             views.append(vw)
     if not views:
         out["unavailable"] = "No usable historical EPS samples were found in the bundle's pipeline performance files."
@@ -381,8 +480,9 @@ def analyse(rows_by: dict[str, dict[str, list[dict[str, Any]]]], *, nodes: list[
     allv = ([env] if env else []) + views
     for v in allv:
         # the deployment totals only describe the environment view; a single host is judged against its own allocation and its own pool-recorded peak
+        v_node = _match_node(v["host"], nodes) if v is not env else None
         v["assessment"] = assess(v, licensed=out["allocated_total"] if v is env else None, pool_free=pool_free,
-                                 known_peak=out["known_peak"] if v is env else pool_sum(v["host"], "peak_eps"), drops=drops.get(v["host"]) if v is not env else
+                                 known_peak=out["known_peak"] if v is env else pool_sum(v_node, "peak_eps"), drops=drops.get(v["host"]) if v is not env else
                                  next((d for d in drops.values() if d and d.get("licence_related")), None))
     default = allv[0] if env else next((v for v in views if v["role"] == "Console"), views[0])
     out.update({"available": True, "views": allv, "default": default["key"], "pool_unallocated": pool_free})

@@ -103,6 +103,8 @@ def build(nodes: list[dict[str, Any]] | None, host_logs: dict[str, Any] | None, 
     all_views = [v for v in (eps_history or {}).get("views") or [] if v.get("key") not in (None, "environment")]
     by_id = {str(v["host_id"]): v for v in all_views if v.get("host_id") not in (None, "")}      # a view tied to a managed-host id is exact
     views = {v.get("key"): v for v in all_views if v.get("host_id") in (None, "")}                # older views are only known by host name
+    views_by_hn = {str(v.get("host") or "").lower(): v for v in all_views}
+    views_by_short = {_short(v.get("host")): v for v in all_views if v.get("host")}
 
     matched: dict[str, list[dict[str, Any]]] = {}
     packages: list[dict[str, Any]] = []
@@ -122,7 +124,9 @@ def build(nodes: list[dict[str, Any]] | None, host_logs: dict[str, Any] | None, 
         vkey = hn or hid                                                  # eps_history keys its views by host name (id when unnamed)
         dup = bool(hn) and names[_short(hn)] > 1
         pk = matched.get(hid, [])
-        has_view = hid in by_id or vkey in views
+        view_match = by_id.get(hid) or views.get(vkey) or (views_by_hn.get(str(hn).lower()) if hn else None) or (views_by_short.get(_short(hn)) if hn else None)
+        has_view = view_match is not None
+        v_matched_key = view_match["key"] if view_match else vkey
         row = _pool_row(n, pool, dup)
         reason: str | None = None
         eps_ok: bool | None
@@ -148,7 +152,7 @@ def build(nodes: list[dict[str, Any]] | None, host_logs: dict[str, Any] | None, 
             reason = "This host's get_logs were uploaded but contain no usable pipeline EPS history."
         hosts.append({
             "host_id": hid, "hostname": hn, "ip": n.get("ip"), "host_type": TYPE_LABEL.get(n.get("role") or "Unknown", n.get("role") or "Unknown"), "role": n.get("role"),
-            "get_logs_uploaded": uploaded, "eps_history_available": eps_ok, "eps_view_key": ((by_id[hid]["key"] if hid in by_id else vkey) if eps_ok else None),
+            "get_logs_uploaded": uploaded, "eps_history_available": eps_ok, "eps_view_key": (v_matched_key if eps_ok else None),
             "license_data_available": bool(row and (row.get("allocated_eps") is not None or row.get("allocated_fpm") is not None)),
             "allocated_eps": row.get("allocated_eps") if row else None, "allocated_fpm": row.get("allocated_fpm") if row else None,
             "data_status": status, "indicator": INDICATOR[status], "reason": reason,

@@ -15,6 +15,7 @@ import math
 from datetime import datetime
 from typing import Any
 
+from app.analysis import eps_history as eh
 from app.analysis import hypervisor as hv
 from app.parsers import envinfo
 
@@ -97,9 +98,11 @@ def collect(idx, nodes: list[dict[str, Any]], bundle_dt: datetime | None) -> dic
             if not st:
                 continue
             prefix = p.split("pipelinePerformanceCsvFiles")[0].strip("/")
-            node = hv.owner_of(prefix, nodes_l, console)
+            if not prefix and hasattr(idx, "host_of"):
+                prefix = idx.host_of(p) or ""
+            node = eh._node_by_identity(idx, prefix, nodes_l, full_path=p) or hv.owner_of(prefix, nodes_l, console)
             if node is None:
                 continue
             st["source"] = p
-            out.setdefault(node["hostname"] or str(node["id"]), {})[stage] = st
+            out.setdefault(node.get("hostname") or str(node["id"]), {})[stage] = st
     return out

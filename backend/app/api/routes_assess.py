@@ -465,7 +465,12 @@ def _host_data_view(db: Session, aid: str, eps: dict[str, Any] | None) -> dict[s
 def get_licensing(aid: str, user: User = Depends(current_user), db: Session = Depends(get_db)):
     _ready(_get_a(db, aid))
     eps = _eps_history_view(db, aid)
-    return {"licensing": get_data(db, aid, "a_licensing"), "eps_history": eps, "host_data": _host_data_view(db, aid, eps)}
+    lic = get_data(db, aid, "a_licensing")
+    if lic and isinstance(lic, dict) and eps:
+        from app.analysis import licensing_hosts as lic_hosts
+        topo = get_data(db, aid, "a_topology") or {}
+        lic["hosts"] = lic_hosts.build(topo, lic, eps, lic.get("as_of"))
+    return {"licensing": lic, "eps_history": eps, "host_data": _host_data_view(db, aid, eps)}
 
 
 _data_endpoint("sizing", {"sizing": "a_sizing"})

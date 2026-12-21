@@ -26,10 +26,18 @@ export function OverallAverage({ v }: { v: EpsHistoryView }) {
 }
 
 /** ``hostId`` pins the summary to one managed host: that host's own view and allocation, never the environment aggregate or another host. */
-export function EpsSummary({ h, hostId, allocated, viewKey }: { h: EpsHistory; hostId?: string; allocated?: number | null; viewKey?: string | null }) {
+export function EpsSummary({ h, hostId, hostName, allocated, viewKey }: { h: EpsHistory; hostId?: string; hostName?: string; allocated?: number | null; viewKey?: string | null }) {
   const [sel, setSel] = useState(h.default ?? h.views[0]?.key);
-  const pinned = hostId !== undefined;
-  const v = pinned ? h.views.find((x) => (x.host_id != null && x.host_id === hostId) || (x.host_id == null && viewKey != null && x.key === viewKey)) : h.views.find((x) => x.key === sel) ?? h.views[0];
+  const pinned = hostId !== undefined || hostName !== undefined;
+  const v = pinned
+    ? h.views.find(
+        (x) =>
+          (hostId != null && x.host_id != null && String(x.host_id) === String(hostId)) ||
+          (viewKey != null && (x.key === viewKey || x.host === viewKey)) ||
+          (hostName != null && (x.host === hostName || x.key === hostName || (x.host != null && hostName != null && x.host.split(".")[0].toLowerCase() === hostName.split(".")[0].toLowerCase()))) ||
+          (hostId != null && (x.host === hostId || x.key === hostId))
+      )
+    : h.views.find((x) => x.key === sel) ?? h.views[0];
   if (!v) return <div className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground" data-testid="eps-history-host-na">EPS history: Not Available for this host. No pipeline performance files of this host were in the collected bundle(s); the measurements of another host are never shown in its place.</div>;
   const a = v.assessment, thr = v.threshold.value;
   const pk = a.peak_used ?? v.peak_60s;

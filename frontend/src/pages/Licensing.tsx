@@ -53,7 +53,7 @@ function MetricBlock({ m, host }: { m: LicMetric; host?: LicHost }) {
           </ComposedChart></ResponsiveContainer></div>
         </Section>}
         <Section title="Forecast" description="Linear projection from the observed trend">
-          {forecast.length === 0 ? <p className="text-sm text-muted-foreground">Not enough history to forecast. Current, average and peak come from the licence pool allocation snapshot.</p> : (
+          {forecast.length === 0 ? <p className="text-sm text-muted-foreground">{m.usage?.source ? `Not enough history to forecast. Rate metrics are sourced from ${m.usage.source}.` : "Not enough history to forecast."}</p> : (
             <table className="w-full text-sm"><thead><tr className="border-b text-left [&>th]:py-2"><th className="label-caps">Horizon</th><th className="label-caps text-right">Projected</th><th className="label-caps text-right">vs allocation</th></tr></thead>
               <tbody>{m.forecast.map((f) => <tr key={f.months} className="border-b last:border-0 [&>td]:py-2.5"><td>{f.months} months</td><td className="text-right tabular-nums">{fmtNum(f.value)}</td><td className="text-right font-semibold tabular-nums" style={{ color: f.pct != null ? (f.pct >= 100 ? sevColor("critical") : f.pct >= 80 ? sevColor("high") : sevColor("ok")) : undefined }}>{f.pct != null ? `${f.pct.toFixed(0)}%` : "—"}</td></tr>)}</tbody></table>
           )}
@@ -214,6 +214,8 @@ function HostCards({ host }: { host: LicHost }) {
   const u = host.usage, h = host.eps_history;
   const expiry = host.perpetual ? "Perpetual" : host.expiry ? fmtDate(host.expiry, false) : "N/A";
   const pctNA = (v: number | null | undefined) => (v == null ? "N/A" : fmtUsagePct(v));
+  const curEps = h.available && h.current != null ? h.current : u.eps.current;
+  const peakEps = h.available && h.peak != null ? h.peak : u.eps.peak;
   return (
     <div className="space-y-3" data-testid="lic-host-cards">
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
@@ -225,13 +227,13 @@ function HostCards({ host }: { host: LicHost }) {
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <Kpi label="Allocated EPS" value={num(host.allocation.eps)} sub={host.allocation.status === "validated" ? "licence pool allocation of this host" : "not available for this host"} />
         <Kpi label="Allocated FPM" value={num(host.allocation.fpm)} sub={host.allocation.status === "validated" ? "licence pool allocation of this host" : "not available for this host"} />
-        <Kpi label="Current / Peak EPS" value={`${u.eps.current == null ? "N/A" : fmtNum(u.eps.current)} / ${u.eps.peak == null ? "N/A" : fmtNum(u.eps.peak)}`} sub="pool calculation of this host" />
-        <Kpi label="Current / Peak FPM" value={`${u.fpm.current == null ? "N/A" : fmtNum(u.fpm.current)} / ${u.fpm.peak == null ? "N/A" : fmtNum(u.fpm.peak)}`} sub="pool calculation of this host" />
+        <Kpi label="Current / Peak EPS" value={`${curEps == null ? "N/A" : fmtNum(curEps, 1)} / ${peakEps == null ? "N/A" : fmtNum(peakEps, 1)}`} sub={h.available ? "pipeline performance of this host" : (u.eps.current != null ? "pool calculation of this host" : "not available in bundle")} />
+        <Kpi label="Current / Peak FPM" value={`${u.fpm.current == null ? "N/A" : fmtNum(u.fpm.current)} / ${u.fpm.peak == null ? "N/A" : fmtNum(u.fpm.peak)}`} sub={u.fpm.current != null ? "pool calculation of this host" : "not available in bundle"} />
       </div>
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <Kpi label="Current utilisation" value={pctNA(h.available ? h.current_pct : u.eps.current_pct)} sub={h.available ? "EPS history · latest sample" : "EPS of the pool calculation"} />
         <Kpi label="Peak utilisation" value={pctNA(h.available ? h.peak_pct : u.eps.peak_pct)} sub="peak EPS / this host's allocation" />
-        <Kpi label="Average utilisation" value={pctNA(h.available ? h.average_pct : u.eps.current_pct)} sub={h.available ? "overall average EPS / allocation" : "EPS of the pool calculation"} />
+        <Kpi label="Average utilisation" value={pctNA(h.available ? h.average_pct : u.eps.average_pct ?? u.eps.current_pct)} sub={h.available ? "overall average EPS / allocation" : "EPS of the pool calculation"} />
         <Kpi label="FPM peak utilisation" value={pctNA(u.fpm.peak_pct)} sub="peak FPM / this host's allocation" />
       </div>
     </div>
@@ -269,9 +271,23 @@ export default function Licensing() {
         {({ licensing: l, eps_history: eh, host_data: hd }) => {
           const hs = l.hosts;
           const perHost = !!hs && hs.hosts.length > 0 && !!host;
-          const hasView = (hid: string, key?: string | null) => !!eh?.available && eh.views.some((v) => (v.host_id != null ? v.host_id === hid : key != null && v.key === key));
+          const hasView = (hid: string, key?: string | null) =>
+            !!eh?.available &&
+            eh.views.some(
+              (v) =>
+                (v.host_id != null && String(v.host_id) === String(hid)) ||
+                (key != null && (v.key === key || v.host === key)) ||
+                (host != null && (v.host === host.hostname || v.key === host.hostname)) ||
+                v.host === hid ||
+                v.key === hid
+            );
           const entry = perHost && hd ? hd.hosts.find((x) => x.host_id === host!.host_id) : undefined;     // this host's get_logs / EPS-history availability
           const records = perHost ? (l.licenses ?? []).filter((r) => r.managed_host_id != null && String(r.managed_host_id) === host!.host_id) : l.licenses;
+          const usageDesc = host?.eps_history.available
+            ? "Allocation is this host's own licence pool allocation; current, average, and peak EPS are from this host's pipeline performance measurements."
+            : host?.usage.eps.current != null
+            ? "Allocation is this host's own licence pool allocation; current and peak rates are from the licence pool table (license_pool_allocation) as of its last calculation."
+            : "Allocation is this host's own licence pool allocation; EPS usage data is not available in the bundle for this host.";
           return (
             <div className="space-y-8">
               {perHost && hs && host && (
@@ -298,9 +314,9 @@ export default function Licensing() {
               {!l.has_data ? <div className="rounded-lg border border-dashed py-10 text-center text-sm text-muted-foreground">No licensing data found in the bundle. All extraction sources listed in the discovery report below were searched.</div> : <>
                 {perHost && host && <>
                   {host.notes.length > 0 && <div role="status" data-testid="lic-host-notes" className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground"><ul className="list-disc space-y-1 pl-5">{host.notes.map((n, i) => <li key={i}>{n}</li>)}</ul></div>}
-                  <Section title={`Licensed capacity and usage · ${host.hostname}`} description="Allocation is this host's own licence pool allocation; current and peak are this host's own pool measurements."><UsageTable l={{ eps: host.eps, fpm: host.fpm }} /></Section>
+                  <Section title={`Licensed capacity and usage · ${host.hostname}`} description={usageDesc}><UsageTable l={{ eps: host.eps, fpm: host.fpm }} /></Section>
                   <section aria-label="EPS history"><h2 className="mb-3 text-sm font-semibold">EPS history and licence threshold · {host.hostname}</h2>
-                    {eh && hasView(host.host_id, entry?.eps_view_key) ? <EpsSummary key={host.host_id} h={eh} hostId={host.host_id} allocated={host.allocation.eps} viewKey={entry?.eps_view_key} /> : <div className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground" data-testid="eps-history-unavailable">EPS history: Not Available. {entry?.reason ?? eh?.unavailable ?? host.eps_history.reason}</div>}</section>
+                    {eh && hasView(host.host_id, entry?.eps_view_key) ? <EpsSummary key={host.host_id} h={eh} hostId={host.host_id} hostName={host.hostname ?? undefined} allocated={host.allocation.eps} viewKey={entry?.eps_view_key} /> : <div className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground" data-testid="eps-history-unavailable">EPS history: Not Available. {entry?.reason ?? eh?.unavailable ?? host.eps_history.reason}</div>}</section>
                   <section aria-label="EPS licensing"><h2 className="mb-3 text-sm font-semibold">Events per second (EPS) · {host.hostname}</h2><MetricBlock m={host.eps} host={host} /></section>
                   <section aria-label="FPM licensing"><h2 className="mb-3 text-sm font-semibold">Flows per minute (FPM) · {host.hostname}</h2><MetricBlock m={host.fpm} host={host} /></section>
                   <HostOverview hosts={hs!.hosts} selected={host.host_id} onSelect={pick} />

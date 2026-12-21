@@ -86,30 +86,56 @@ def build_host(node: dict[str, Any], pool: list[dict[str, Any]], records: list[d
         v = [x for x in v if x is not None]
         return sum(v) if v else None
     a_eps, a_fpm = tot("allocated_eps"), tot("allocated_fpm")
-    cur_eps, cur_fpm = tot("average_eps"), tot("average_fpm")                 # pool "current" = its average at the last calculation
-    pk_eps, pk_fpm = tot("peak_eps"), tot("peak_fpm")
+    cur_eps_pool, cur_fpm_pool = tot("average_eps"), tot("average_fpm")                 # pool "current" = its average at the last calculation
+    pk_eps_pool, pk_fpm_pool = tot("peak_eps"), tot("peak_fpm")
     has_alloc = bool(rows) and (a_eps is not None or a_fpm is not None)
-    eps_pct, eps_peak_pct = _utilisation(cur_eps, a_eps), _utilisation(pk_eps, a_eps)
-    fpm_pct, fpm_peak_pct = _utilisation(cur_fpm, a_fpm), _utilisation(pk_fpm, a_fpm)
     if view:                                          # this host's own measured history: average / peak / current against this host's own threshold
         thr = (view.get("threshold") or {}).get("value")
         asm = view.get("assessment") or {}
+        pk_val = asm.get("peak_used") if asm.get("peak_used") is not None else view.get("peak_60s")
         hist = {"available": True, "stage": view.get("stage"), "basis": view.get("basis"), "current": view.get("current"), "average": view.get("average"),
-                "peak": asm.get("peak_used") if asm.get("peak_used") is not None else view.get("peak_60s"), "samples": view.get("samples"),
-                "span_text": (view.get("observation") or {}).get("span_text"), "threshold": thr, "average_pct": asm.get("average_pct"), "peak_pct": asm.get("peak_pct"),
-                "current_pct": _utilisation(view.get("current"), thr), "scenario": asm.get("scenario"), "above_runs": (view.get("above") or {}).get("runs"),
+                "peak": pk_val, "samples": view.get("samples"),
+                "span_text": (view.get("observation") or {}).get("span_text"), "threshold": thr,
+                "average_pct": asm.get("average_pct") or _utilisation(view.get("average"), a_eps or thr),
+                "peak_pct": asm.get("peak_pct") or _utilisation(pk_val, a_eps or thr),
+                "current_pct": _utilisation(view.get("current"), a_eps or thr), "scenario": asm.get("scenario"), "above_runs": (view.get("above") or {}).get("runs"),
                 "source": view.get("source")}
     else:
         hist = {"available": False, "reason": ("No pipeline performance files of this host were present in the uploaded package(s), so no host-specific EPS history can be shown. "
                                                "The Console's measurements are never used as a substitute.")}
-    src = "license_pool_allocation (this host's rate at the pool's last calculation)"
     scope = f"{node.get('hostname')} only"
-    metrics = {}
-    for name, key, unit, alloc, cur, pk in (("EPS", "eps", "events/s", a_eps, cur_eps, pk_eps), ("FPM", "fpm", "flows/min", a_fpm, cur_fpm, pk_fpm)):
-        m = lic_an._metric(name, alloc, [], cur, unit, pk, cur, src, "pool average / peak of this host", scope)
-        m.update({"allocated": alloc, "capacity": alloc, "capacity_basis": "Allocated to this host in the licence pool" if alloc else None, "unallocated": None,
-                  "licensed": ent[key], "deployed_capacity": None, "entitlement_status": "host_records", "reconciliation": None})
-        metrics[key] = m
+    eps_cur = hist["current"] if hist.get("current") is not None else cur_eps_pool
+    eps_avg = hist["average"] if hist.get("average") is not None else cur_eps_pool
+    eps_pk = hist["peak"] if hist.get("peak") is not None else pk_eps_pool
+    eps_series = [{"ts": p["t"], "value": p["avg"], "peak": p.get("peak")} for p in view.get("series", [])] if view else []
+    eps_src = (view.get("source") or view.get("basis")) if view else ("license_pool_allocation (this host's rate at the pool's last calculation)" if cur_eps_pool is not None else None)
+    eps_basis = (view.get("basis") or "pipeline performance logs") if view else ("pool average / peak of this host" if cur_eps_pool is not None else None)
+    eps_pct = hist.get("current_pct") if view and hist.get("current_pct") is not None else _utilisation(eps_cur, a_eps)
+    eps_avg_pct = hist.get("average_pct") if view and hist.get("average_pct") is not None else _utilisation(eps_avg, a_eps)
+    eps_peak_pct = hist.get("peak_pct") if view and hist.get("peak_pct") is not None else _utilisation(eps_pk, a_eps)
+
+    fpm_cur = cur_fpm_pool
+    fpm_avg = cur_fpm_pool
+    fpm_pk = pk_fpm_pool
+    fpm_series: list[dict[str, Any]] = []
+    fpm_src = "license_pool_allocation (this host's rate at the pool's last calculation)" if cur_fpm_pool is not None else None
+    fpm_basis = "pool average / peak of this host" if cur_fpm_pool is not None else None
+    fpm_pct = _utilisation(fpm_cur, a_fpm)
+    fpm_peak_pct = _utilisation(fpm_pk, a_fpm)
+
+    m_eps = lic_an._metric("EPS", a_eps, eps_series, eps_cur, "events/s", eps_pk, eps_avg, eps_src, eps_basis, scope)
+    m_eps.update({"allocated": a_eps, "capacity": a_eps, "capacity_basis": "Allocated to this host in the licence pool" if a_eps else None, "unallocated": None,
+                  "licensed": ent["eps"], "deployed_capacity": None, "entitlement_status": "host_records", "reconciliation": None})
+    if eps_pct is not None and m_eps.get("consumption_pct") is None:
+        m_eps["consumption_pct"] = eps_pct
+    if eps_peak_pct is not None and m_eps.get("peak_pct") is None:
+        m_eps["peak_pct"] = eps_peak_pct
+
+    m_fpm = lic_an._metric("FPM", a_fpm, fpm_series, fpm_cur, "flows/min", fpm_pk, fpm_avg, fpm_src, fpm_basis, scope)
+    m_fpm.update({"allocated": a_fpm, "capacity": a_fpm, "capacity_basis": "Allocated to this host in the licence pool" if a_fpm else None, "unallocated": None,
+                  "licensed": ent["fpm"], "deployed_capacity": None, "entitlement_status": "host_records", "reconciliation": None})
+
+    metrics = {"eps": m_eps, "fpm": m_fpm}
     risks = [metrics["eps"]["risk"], metrics["fpm"]["risk"]]
     if hist["available"]:                                             # the host's own measured history against the host's own threshold
         risks.append(_risk_from(hist.get("average_pct"), hist.get("peak_pct")))
@@ -131,9 +157,11 @@ def build_host(node: dict[str, Any], pool: list[dict[str, Any]], records: list[d
         "allocation": {"eps": a_eps, "fpm": a_fpm, "status": "validated" if has_alloc else "not_available", "source": "license_pool_allocation" if has_alloc else None,
                        "pool_record_ids": [p.get("id") for p in rows], "calculated_at": next((p.get("calculated_at") for p in rows if p.get("calculated_at")), None) or as_of},
         "entitlement": ent,
-        "usage": {"eps": {"current": cur_eps, "peak": pk_eps, "current_pct": eps_pct, "peak_pct": eps_peak_pct},
-                  "fpm": {"current": cur_fpm, "peak": pk_fpm, "current_pct": fpm_pct, "peak_pct": fpm_peak_pct},
-                  "basis": "license_pool_allocation: this host's average / peak rate at the pool's last calculation"},
+        "usage": {"eps": {"current": eps_cur, "average": eps_avg, "peak": eps_pk, "current_pct": eps_pct, "average_pct": eps_avg_pct, "peak_pct": eps_peak_pct},
+                  "fpm": {"current": fpm_cur, "average": fpm_avg, "peak": fpm_pk, "current_pct": fpm_pct, "peak_pct": fpm_peak_pct},
+                  "basis": (f"pipeline performance metrics ({view.get('basis', 'pipeline files')})" if view else
+                            ("license_pool_allocation: this host's average / peak rate at the pool's last calculation" if cur_eps_pool is not None else
+                             "No EPS usage data available in the bundle for this host"))},
         "eps": metrics["eps"], "fpm": metrics["fpm"], "eps_history": hist, "risk": risk, "coverage": cov, "notes": notes,
         "license_status": ent["status"], "license_type": ", ".join(ent["types"]) or None,
         "expiry": ent["expiry"], "perpetual": ent["perpetual"],
@@ -145,7 +173,24 @@ def build(topo: dict[str, Any] | None, lic: dict[str, Any], eps_hist: dict[str, 
     nodes = eligible_nodes(topo)
     pool, records = lic.get("pool") or [], lic.get("licenses") or []
     views = {str(v.get("host_id")): v for v in (eps_hist or {}).get("views", []) if v.get("host_id")}
-    hosts = [build_host(n, pool, records, views.get(str(n["id"])), as_of) for n in nodes]
+    views_by_name = {str(v.get("host")).lower(): v for v in (eps_hist or {}).get("views", []) if v.get("host")}
+    views_by_ip = {str(v.get("ip")).strip(): v for v in (eps_hist or {}).get("views", []) if v.get("ip")}
+
+    def view_for_node(n: dict[str, Any]) -> dict[str, Any] | None:
+        mid = str(n.get("id"))
+        if mid in views:
+            return views[mid]
+        hn = str(n.get("hostname") or "").lower()
+        if hn in views_by_name:
+            return views_by_name[hn]
+        if hn and hn.split(".")[0] in views_by_name:
+            return views_by_name[hn.split(".")[0]]
+        nip = str(n.get("ip") or "").strip()
+        if nip and nip in views_by_ip:
+            return views_by_ip[nip]
+        return None
+
+    hosts = [build_host(n, pool, records, view_for_node(n), as_of) for n in nodes]
     ids = {h["host_id"] for h in hosts}
     excluded_ids = {str(x.get("id")): x for x in (topo or {}).get("excluded", [])}
     unknown_ids = {str(x.get("id")): x for x in (topo or {}).get("unknown", [])}
