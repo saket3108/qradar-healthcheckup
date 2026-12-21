@@ -431,7 +431,43 @@ def deployment_architecture(aid: str, format: str = Query("json", pattern="^(jso
 
 
 _data_endpoint("logsources-analysis", {"logsources": "a_logsources", "wincollect": "a_wincollect"})
-_data_endpoint("licensing", {"licensing": "a_licensing", "eps_history": "a_eps_history"})
+def _eps_history_view(db: Session, aid: str) -> dict[str, Any] | None:
+    """Stored historical-EPS analysis; for assessments analysed before it existed it is derived from the extracted pipeline CSVs that are still
+    on disk (nothing is stored), so the Licensing tab and the host selector never mistake "not analysed yet" for "no EPS history"."""
+    stored = get_data(db, aid, "a_eps_history")
+    if stored is not None:
+        return stored
+    manifest = get_data(db, aid, "manifest") or {}
+    topo = get_data(db, aid, "a_topology") or {}
+    root = get_settings().assessments_dir / aid
+    if not (root / "extracted").is_dir() or not manifest.get("entries") or not topo.get("nodes"):
+        return None
+    from app.analysis import eps_history
+    from app.pipeline import lic_discovery
+    from app.pipeline.collect import FileIndex
+    try:
+        idx = FileIndex(root / "extracted", manifest["entries"])
+        return eps_history.analyse(eps_history.collect_rows(idx, topo["nodes"]), nodes=topo["nodes"], licensing=get_data(db, aid, "a_licensing"),
+                                   capacity=get_data(db, aid, "a_capacity"), bundle_dt=lic_discovery.bundle_date(idx))
+    except Exception:       # the page must still load; EPS history is then simply not shown
+        return None
+
+
+def _host_data_view(db: Session, aid: str, eps: dict[str, Any] | None) -> dict[str, Any]:
+    """Per-host get_logs / EPS-history / licence-data availability, derived on every read from the stored analysis of THIS assessment, so it
+    is correct for assessments analysed before it existed and follows any reprocessing or added package."""
+    from app.analysis import host_data
+    topo = get_data(db, aid, "a_topology") or {}
+    return host_data.build(topo.get("nodes"), get_data(db, aid, "host_logs"), get_data(db, aid, "host_perf"), eps, get_data(db, aid, "a_licensing"), topo)
+
+
+@router.get("/assessments/{aid}/licensing", name="get_licensing")
+def get_licensing(aid: str, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    _ready(_get_a(db, aid))
+    eps = _eps_history_view(db, aid)
+    return {"licensing": get_data(db, aid, "a_licensing"), "eps_history": eps, "host_data": _host_data_view(db, aid, eps)}
+
+
 _data_endpoint("sizing", {"sizing": "a_sizing"})
 _data_endpoint("capacity", {"capacity": "a_capacity"})
 

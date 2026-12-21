@@ -6,11 +6,13 @@ import { ChartTooltip, axisProps, gridProps } from "@/components/charts/ChartKit
 import { LicenseGauge, capacityOf, fmtRate, meterOk, usagePct } from "@/components/license";
 import { Badge } from "@/components/ui/badges";
 import { Select } from "@/components/ui/primitives";
+import { HostLegend, HostSelector, StatusLabel } from "@/components/HostSelector";
+import { HOST_STATUS } from "@/lib/hostData";
 import { useAssessmentCtx } from "@/pages/AssessmentLayout";
 import { EpsSummary } from "@/pages/EpsHistory";
 import { useComments, useLicensing, useSaveComment } from "@/lib/queries";
 import { fmtDate, fmtNum, fmtUsagePct, NOT_IN_BUNDLE, sevColor, USAGE_NA } from "@/lib/utils";
-import type { LicCalculation, LicDiscovery, LicEvidence, LicHost, LicMetric, LicReconciliation, LicenseRecord, Licensing as LicensingData } from "@/types";
+import type { LicCalculation, LicDiscovery, LicEvidence, LicHost, HostData, LicMetric, LicReconciliation, LicenseRecord, Licensing as LicensingData } from "@/types";
 
 const riskTone = (r: string) => (r === "critical" ? "critical" : r === "high" ? "high" : r === "medium" ? "medium" : r === "low" ? "ok" : "neutral");
 
@@ -236,6 +238,24 @@ function HostCards({ host }: { host: LicHost }) {
   );
 }
 
+/** Which hosts have their own get_logs / EPS history (green, amber, gray), with the selector and legend.  The licence figures below stay independent of it. */
+function HostAvailability({ hd, hostId, onPick }: { hd: HostData; hostId: string; onPick: (id: string) => void }) {
+  const sm = hd.summary, entry = hd.hosts.find((x) => x.host_id === hostId);
+  return (
+    <div className="space-y-2.5" data-testid="host-availability">
+      <HostSelector hosts={hd.hosts} value={hostId} onChange={onPick} />
+      <HostLegend hosts={hd.hosts} />
+      <p className="text-[11px] text-muted-foreground" data-testid="host-summary">{sm.total} active managed hosts: {sm.complete} with EPS history, {sm.partial} with logs but no EPS history, {sm.deployment_only} without uploaded logs{sm.unknown ? `, ${sm.unknown} uncertain` : ""}.</p>
+      {entry && (
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs" data-testid="host-detail">
+          <StatusLabel status={entry.data_status} /><span className="text-muted-foreground">{HOST_STATUS[entry.data_status].label}</span>
+          <span>Host get_logs: <b>{entry.get_logs_uploaded === true ? "Uploaded" : entry.get_logs_uploaded === false ? "Not uploaded" : "Uncertain"}</b></span>
+          <span>Licence data: <b>{entry.license_data_available ? "Available" : "Not available"}</b></span>
+        </div>)}
+    </div>
+  );
+}
+
 export default function Licensing() {
   const { id, canEdit } = useAssessmentCtx();
   const q = useLicensing(id, true);
@@ -246,19 +266,25 @@ export default function Licensing() {
     <div>
       <PageHeader title="Licensing" description="EPS and FPM consumption against the capacity allocated to each host in the licence pool, growth trend, forecast and utilisation risk." />
       <Async q={q} rows={3}>
-        {({ licensing: l, eps_history: eh }) => {
+        {({ licensing: l, eps_history: eh, host_data: hd }) => {
           const hs = l.hosts;
           const perHost = !!hs && hs.hosts.length > 0 && !!host;
+          const hasView = (hid: string, key?: string | null) => !!eh?.available && eh.views.some((v) => (v.host_id != null ? v.host_id === hid : key != null && v.key === key));
+          const entry = perHost && hd ? hd.hosts.find((x) => x.host_id === host!.host_id) : undefined;     // this host's get_logs / EPS-history availability
           const records = perHost ? (l.licenses ?? []).filter((r) => r.managed_host_id != null && String(r.managed_host_id) === host!.host_id) : l.licenses;
           return (
             <div className="space-y-8">
               {perHost && hs && host && (
-                <div className="card-surface flex flex-wrap items-center gap-3 p-4" data-testid="lic-host-select">
-                  <label htmlFor="lic-host" className="label-caps">Managed host</label>
-                  <Select id="lic-host" aria-label="Managed host" value={host.host_id} onChange={(e) => pick(e.target.value)} className="min-w-[320px]">
-                    {hs.hosts.map((h) => <option key={h.host_id} value={h.host_id}>{hostLabel(h)}</option>)}
-                  </Select>
-                  <span className="text-xs text-muted-foreground">{hs.hosts.length} current host(s){hs.excluded_hosts.length ? ` · ${hs.excluded_hosts.length} deleted host(s) not listed` : ""}. Every figure below belongs to the selected host only.</span>
+                <div className="card-surface relative z-20 p-4" data-testid="lic-host-select">
+                  {hd && hd.hosts.length > 0
+                    ? <HostAvailability hd={hd} hostId={host.host_id} onPick={pick} />
+                    : <div className="flex flex-wrap items-center gap-3">
+                      <label htmlFor="lic-host" className="label-caps">Managed host</label>
+                      <Select id="lic-host" aria-label="Managed host" value={host.host_id} onChange={(e) => pick(e.target.value)} className="min-w-[320px]">
+                        {hs.hosts.map((h) => <option key={h.host_id} value={h.host_id}>{hostLabel(h)}</option>)}
+                      </Select>
+                    </div>}
+                  <p className="mt-2 text-xs text-muted-foreground">{hs.hosts.length} current host(s){hs.excluded_hosts.length ? ` · ${hs.excluded_hosts.length} deleted host(s) not listed` : ""}. Every figure below belongs to the selected host only.</p>
                 </div>
               )}
               {perHost && host
@@ -274,7 +300,7 @@ export default function Licensing() {
                   {host.notes.length > 0 && <div role="status" data-testid="lic-host-notes" className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground"><ul className="list-disc space-y-1 pl-5">{host.notes.map((n, i) => <li key={i}>{n}</li>)}</ul></div>}
                   <Section title={`Licensed capacity and usage · ${host.hostname}`} description="Allocation is this host's own licence pool allocation; current and peak are this host's own pool measurements."><UsageTable l={{ eps: host.eps, fpm: host.fpm }} /></Section>
                   <section aria-label="EPS history"><h2 className="mb-3 text-sm font-semibold">EPS history and licence threshold · {host.hostname}</h2>
-                    {eh?.available ? <EpsSummary key={host.host_id} h={eh} hostId={host.host_id} allocated={host.allocation.eps} /> : <div className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground" data-testid="eps-history-unavailable">EPS history: Not Available. {eh?.unavailable ?? host.eps_history.reason}</div>}</section>
+                    {eh && hasView(host.host_id, entry?.eps_view_key) ? <EpsSummary key={host.host_id} h={eh} hostId={host.host_id} allocated={host.allocation.eps} viewKey={entry?.eps_view_key} /> : <div className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground" data-testid="eps-history-unavailable">EPS history: Not Available. {entry?.reason ?? eh?.unavailable ?? host.eps_history.reason}</div>}</section>
                   <section aria-label="EPS licensing"><h2 className="mb-3 text-sm font-semibold">Events per second (EPS) · {host.hostname}</h2><MetricBlock m={host.eps} host={host} /></section>
                   <section aria-label="FPM licensing"><h2 className="mb-3 text-sm font-semibold">Flows per minute (FPM) · {host.hostname}</h2><MetricBlock m={host.fpm} host={host} /></section>
                   <HostOverview hosts={hs!.hosts} selected={host.host_id} onSelect={pick} />

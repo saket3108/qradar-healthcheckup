@@ -1,6 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { del, get, patch, post, put } from "./api";
-import type { TopologyGraph, ArchScene, ArchiveDiagnostics, Assessment, AuditRow, ChatMsg, CommentRow, DeploymentCheck, ExportRow, HaAssessment, Finding, HealthResp, Licensing, NotificationsResp, NotificationView, Overview, Offenses, PerformanceResp, Sizing, Capacity, CapForecastResp, Hosts, ReportConfig, ReportConfigResp, Topology, User, Environment, LogSourceSummary, WinCollectSummary, AppSummary, RefSetSummary, DbStats, EpsHistory } from "@/types";
+import type { TopologyGraph, ArchScene, ArchiveDiagnostics, Assessment, AuditRow, ChatMsg, CommentRow, DeploymentCheck, ExportRow, HaAssessment, Finding, HealthResp, Licensing, NotificationsResp, NotificationView, Overview, Offenses, PerformanceResp, Sizing, Capacity, CapForecastResp, Hosts, ReportConfig, ReportConfigResp, Topology, User, Environment, LogSourceSummary, WinCollectSummary, AppSummary, RefSetSummary, DbStats, EpsHistory, HostData } from "@/types";
 
 export const qk = {
   assessments: (q?: string, status?: string) => ["assessments", q ?? "", status ?? ""] as const,
@@ -40,7 +40,7 @@ export const useArchitecture = (id: string, ok: boolean, expand: string[], colla
   return useQuery({ queryKey: qk.data(id, "architecture", qs), enabled: ok, placeholderData: keepPreviousData, queryFn: () => get<ArchScene>(`/api/assessments/${id}/deployment/architecture${qs ? `?${qs}` : ""}`) });
 };
 export const useLogSourceAnalysis = (id: string, ok: boolean) => useData<{ logsources: LogSourceSummary; wincollect: WinCollectSummary }>(id, "logsources-analysis", ok);
-export const useLicensing = (id: string, ok: boolean) => useData<{ licensing: Licensing; eps_history?: EpsHistory }>(id, "licensing", ok);
+export const useLicensing = (id: string, ok: boolean) => useData<{ licensing: Licensing; eps_history?: EpsHistory; host_data?: HostData }>(id, "licensing", ok);
 export const useSizing = (id: string, ok: boolean) => useData<{ sizing: Sizing }>(id, "sizing", ok);
 export const useCapacity = (id: string, ok: boolean) => useData<{ capacity: Capacity }>(id, "capacity", ok);
 /** Recalculate one host's storage forecast with the user's planning assumptions (read-only; nothing stored changes). */

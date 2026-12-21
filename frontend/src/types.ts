@@ -585,4 +585,15 @@ export interface EpsHistoryView {
   above: { runs: number; seconds: number; longest_seconds: number; peak: number | null }
   series: { t: string; avg: number; peak: number | null }[]; periods: EpsPeriod[]; method: string; assessment: EpsAssessment
 }
+/** Per-host data availability of the Licensing host selector (backend app/analysis/host_data.py). */
+export type HostDataStatus = "COMPLETE" | "PARTIAL" | "DEPLOYMENT_ONLY" | "UNKNOWN"
+export interface HostDataEntry {
+  host_id: string; hostname: string | null; ip: string | null; host_type: string; role: string | null
+  /** true / false, or null when the package association is uncertain (never reported as "absent"). */
+  get_logs_uploaded: boolean | null; eps_history_available: boolean | null; eps_view_key: string | null
+  license_data_available: boolean; allocated_eps: number | null; allocated_fpm: number | null
+  data_status: HostDataStatus; indicator: "green" | "amber" | "gray" | "unknown"; reason: string | null
+  package: { validated_by: string | null; sources: string[] } | null
+}
+export interface HostData { revision: number; hosts: HostDataEntry[]; packages: { key: string; hostname: string | null; ip: string | null; state: string; host_id: string | null; validated_by: string | null; sources: string[] }[]; unassigned_packages: number; summary: { total: number; complete: number; partial: number; deployment_only: number; unknown: number } }
 export interface EpsHistory { available: boolean; views: EpsHistoryView[]; default: string | null; notes: string[]; unavailable: string | null; licensed: number | null; allocated_total?: number | null; pool_unallocated?: number | null }
