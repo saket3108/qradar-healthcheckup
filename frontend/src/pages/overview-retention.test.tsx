@@ -145,6 +145,23 @@ describe("Dedicated Offenses Tab", () => {
     expect(screen.getByLabelText("Active")).toHaveValue("");           // log values are not pre-filled into the consultant form
   });
 
+  it("shows the PostgreSQL offense table inventory with its source, 3-decimal utilization, unknown codes and the historical Magistrate analysis", async () => {
+    const db: Offenses = { ...NONE, available: true, stats: { total: 101, active: 95, inactive: 3, dormant: 3 }, source_label: "Source: PostgreSQL offense table",
+      counts_source: { type: "database", table: "offense", snapshot_date: "2026-12-01", file: "DB_Text/offenses_by_active_count.20261201.txt", unknown_codes: [{ code: "0", count: 2 }] },
+      reconciliation: { checked: true, ok: false, difference: 2 }, warnings: ["The offense table holds status codes other than 1, 2 and 3: code 0: 2."], missing: [],
+      historical: { samples: 19, active: 97, dormant: 2, peak_active: 98, peak_dormant: 2, last_seen: "2026-12-01T03:59:00", files: ["var/log/qradar.log"], note: "Historical Magistrate samples (trend only)." },
+      thresholds: { active: { ...panel("active", 95, 2500, "ok", "Within Limits"), utilization_pct: 3.8 }, total: { ...panel("total", 101, 100000, "ok", "Within Limits"), utilization_pct: 0.101 } } };
+    openOffenses(db);
+    expect(await screen.findByTestId("offense-source-label")).toHaveTextContent("Source: PostgreSQL offense table");
+    expect(screen.getByTestId("offense-kpi-total")).toHaveTextContent("101");
+    expect(screen.getByTestId("offense-kpi-inactive")).toHaveTextContent("3");
+    expect(screen.getByTestId("offense-active-pct")).toHaveTextContent("3.8%");
+    expect(screen.getByTestId("offense-total-pct")).toHaveTextContent("0.101%");
+    expect(screen.getByTestId("offense-reconciliation")).toHaveTextContent("code 0: 2");
+    expect(screen.queryByTestId("offense-form")).not.toBeInTheDocument();      // the database snapshot is not editable
+    expect(screen.getByTestId("offense-historical")).toHaveTextContent("trend only");
+  });
+
   it("shows the total as an at-least value (active + dormant) when only the Magistrate log is available", async () => {
     const lb: Offenses = { ...NONE, available: true, stats: { total: null, active: 95, inactive: null, dormant: 2 },
       counts_source: { type: "magistrate_log", file: "logs_7/var/log/qradar.log", sampled_at: "2026-11-01T21:48:04", first_seen: "2026-11-01T21:05:34", samples: 86, peak_active: 95, peak_dormant: 2, max_offense_id: 256 },

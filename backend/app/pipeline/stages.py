@@ -27,6 +27,7 @@ from app.analysis import scoring
 from app.analysis import sizing as sizing_an
 from app.analysis import hosts as hosts_an
 from app.analysis import offenses as offenses_an
+from app.analysis import offense_inventory as offense_inventory_an
 from app.analysis import dbstats as dbstats_an
 from app.analysis import referencesets as refset_an
 from app.analysis import retention as retention_an
@@ -558,6 +559,7 @@ def stage_findings(ctx: Ctx) -> str:
     analysis["dbstats"] = dbstats_an.analyse_dbstats(t.get("q_db_size"), t.get("q_table_size"), t.get("q_table_bloat"), as_of=bd)
     analysis["retention"] = retention
     analysis["offense_log"] = offenses_an.scan_bundle(idx, lic_discovery.bundle_date(idx))
+    analysis["offense_inventory"] = offense_inventory_an.scan_bundle(idx)
     analysis["capacity"] = capacity_an.analyse(
         topology=topo, hosts=host_an, sizing=sizing, licensing=lic_res, logsources=ls_res, retention=retention, notifications=notif_res, perf_hosts=perf_hosts,
         pipeline=eps_pipeline.collect(idx, topo["nodes"], bd), layouts=storage_layout_an.by_host(topo["nodes"], ctx.load("env_evidence") or {}))

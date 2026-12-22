@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 
 from sqlalchemy import select
@@ -74,6 +75,38 @@ def get_data(db: Session, assessment_id: str, key: str) -> Any:
         if app_reco_refresh.is_stale(row.data) and app_reco_refresh.refresh(db, assessment_id):
             db.refresh(row)
     return row.data if row else None
+
+
+def offense_inventory_view(db: Session, assessment_id: str) -> dict[str, Any] | None:
+    """Offense inventory by status (PostgreSQL ``offense`` table export) - the single read path of the GUI and every report.
+
+    Stored by the analysis; an assessment analysed before the export was extracted is read once from its original upload (or extracted
+    files) and the result is stored, so the assessment never has to be uploaded again.
+    """
+    row = db.scalar(select(AssessmentData).where(AssessmentData.assessment_id == assessment_id, AssessmentData.key == "a_offense_inventory"))
+    # a stored "missing" result of an analysis that ran on files extracted before the export was extracted is re-read once from the upload
+    if row is not None and not (row.data.get("state") == "missing" and not row.data.get("rescanned")):
+        return row.data
+    from app.analysis import offense_inventory
+    from app.core.config import get_settings
+    a = db.get(Assessment, assessment_id)
+    result = None
+    try:
+        if a is not None and a.source_path and Path(a.source_path).is_file():
+            result = offense_inventory.scan_archive(a.source_path)
+        elif row is None and (get_settings().assessments_dir / assessment_id / "extracted").is_dir():
+            result = offense_inventory.scan_extracted(get_settings().assessments_dir / assessment_id / "extracted")
+    except Exception:           # the Offenses view must still load; it then shows the log observations / "Not Available"
+        return row.data if row else None
+    if result is None:
+        return row.data if row else None
+    result["rescanned"] = True
+    if row is None:
+        db.add(AssessmentData(assessment_id=assessment_id, key="a_offense_inventory", data=result))
+    else:
+        row.data = result
+    db.commit()
+    return result
 
 
 def get_comments(db: Session, assessment_id: str) -> dict[str, str]:
@@ -164,7 +197,8 @@ def build_report_model(db: Session, a: Assessment, include_all_findings: bool = 
     ls_report = report_view(ls_data, bool(cfg.get("full_log_source_inventory"))) if ls_data.get("total") else {}
     ls_data = {k: v for k, v in ls_data.items() if k != "sources"}      # the raw inventory never goes into a report model
     from app.analysis.offenses import analyse_offenses
-    off_data = analyse_offenses(get_data(db, a.id, "notifications_raw") or [], get_data(db, a.id, "offense_counts_input"), get_data(db, a.id, "a_offense_log"))
+    off_data = analyse_offenses(get_data(db, a.id, "notifications_raw") or [], get_data(db, a.id, "offense_counts_input"), get_data(db, a.id, "a_offense_log"),
+                                offense_inventory_view(db, a.id))
     return {
         "topology_graph": topology_graph(db, a.id, topo_raw),
         "assessment": {"id": a.id, "name": a.name, "customer": cfg.get("customer_name") or a.customer_name or "Customer",

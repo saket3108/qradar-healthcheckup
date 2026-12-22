@@ -189,6 +189,7 @@ if (sec("offenses")) {
     kpi(s, 3.55, 1.2, 3.0, "Active", o.active || "n/a", "24A148");
     kpi(s, 6.7, 1.2, 3.0, "Inactive", o.inactive || "n/a");
     kpi(s, 9.85, 1.2, 3.0, "Dormant", o.dormant || "n/a", "FF832B");
+    if (o.source) s.addText("Data source: " + o.source, { x: 0.4, y: 2.3, w: 12.5, h: 0.25, fontSize: 9, color: GREY });
     table(s, ["Metric", "Current Count", "IBM Limit", "Utilization", "Remaining", "Status"], o.matrix, { x: 0.4, y: 2.55, w: 6.2, fontSize: 9, colW: [1.7, 1.0, 1.0, 0.9, 0.8, 0.8] });
     if (o.recommendations && o.recommendations.length) {
       table(s, ["Level", "Title", "Recommendation"], o.recommendations, { x: 6.8, y: 2.55, w: 6.1, fontSize: 8, colW: [1.0, 1.8, 3.3] });

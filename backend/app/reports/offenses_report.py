@@ -8,6 +8,7 @@ from app.analysis.offenses import STATUS_LABEL
 STATUS_HEX = {
     "healthy": "24A148",
     "ok": "24A148",
+    "within limits": "24A148",
     "warning": "B88400",
     "medium": "B88400",
     "high": "FF832B",
@@ -30,16 +31,25 @@ def _fmt(val: Any) -> str:
     return str(val)
 
 
+def _pct(v: float) -> str:
+    """One decimal from 1 %, three below it - identical to the GUI."""
+    return f"{v:.1f}%" if v == 0 or v >= 1 else f"{v:.3f}%"
+
+
 def intro_text(o: dict[str, Any]) -> str:
     src = o.get("counts_source") or {}
     st = o.get("stats") or {}
+    if src.get("type") == "database":
+        when = f" of {src['snapshot_date']}" if src.get("snapshot_date") else ""
+        return (f"Offense counts are the current inventory read from the QRadar PostgreSQL offense table (get_logs snapshot{when}). "
+                "IBM default process thresholds (2,500 active, 100,000 total) are applied. Magistrate log samples are historical trends and are shown separately.")
     if src.get("type") == "consultant":
         by = src.get("entered_by") or "consultant"
         at = f" on {src.get('entered_at')[:10]}" if src.get("entered_at") else ""
         return f"Offense counts were supplied by {by}{at} (read directly from the QRadar console / REST API). IBM default process thresholds (2,500 active, 100,000 total) are applied."
     elif src.get("type") == "magistrate_log":
         samples = src.get("samples", 0)
-        return (f"Active and dormant offense metrics were extracted from Console Magistrate logs ({samples:,} samples). "
+        return (f"Active and dormant offense metrics were observed in Console Magistrate logs ({samples:,} samples; historical observations, not a database inventory). "
                 f"IBM default process thresholds (2,500 active, 100,000 total) are applied.")
     return "Offense volume compared with IBM documented default process limits (2,500 active, 100,000 total)."
 
@@ -55,9 +65,16 @@ def summary_rows(o: dict[str, Any]) -> list[list[str]]:
     if st.get("total") is None and tot.get("lower_bound") is not None:
         total_val = f"≥ {_fmt(tot.get('lower_bound'))} (lower bound)"
     
-    source_str = "Console Magistrate logs" if src.get("type") == "magistrate_log" else "Consultant supplied" if src.get("type") == "consultant" else "Not provided in get_logs"
-    
-    return [
+    if src.get("type") == "database":
+        source_str = "PostgreSQL offense table" + (f" (snapshot {src['snapshot_date']})" if src.get("snapshot_date") else "")
+    elif src.get("type") == "magistrate_log":
+        source_str = "Magistrate log observations (historical samples)"
+    elif src.get("type") == "consultant":
+        source_str = "Consultant supplied"
+    else:
+        source_str = "Offense Inventory: Not Available"
+
+    rows = [
         ["Total offenses", total_val],
         ["Active offenses", _fmt(st.get("active"))],
         ["Inactive offenses", _fmt(st.get("inactive"))],
@@ -66,6 +83,12 @@ def summary_rows(o: dict[str, Any]) -> list[list[str]]:
         ["Total threshold status", tot.get("status_label", "Unknown")],
         ["Data source", source_str],
     ]
+    if src.get("unknown_codes"):
+        rows.insert(4, ["Unknown status codes", ", ".join(f"code {u['code']}: {_fmt(u['count'])}" for u in src["unknown_codes"])])
+    hist = o.get("historical") or {}
+    if src.get("type") == "database" and hist.get("last_seen"):
+        rows.append(["Magistrate log (historical)", f"{_fmt(hist.get('active'))} active / {_fmt(hist.get('dormant'))} dormant, last sample {str(hist['last_seen'])[:10]}"])
+    return rows
 
 
 THRESHOLD_HEADER = ["Metric", "Current Count", "IBM Process Limit", "Utilization", "Remaining Capacity", "Status"]
@@ -85,7 +108,7 @@ def threshold_rows(o: dict[str, Any]) -> list[list[str]]:
         
         pct_val = p.get("utilization_pct")
         if pct_val is not None:
-            pct = f"{pct_val:.1f}%"
+            pct = _pct(pct_val)
         elif p.get("lower_bound_pct") is not None:
             pct = f"≥ {p.get('lower_bound_pct'):.1f}%"
         else:
@@ -130,6 +153,7 @@ def pptx_payload(o: dict[str, Any]) -> dict[str, Any]:
         "active": _fmt(st.get("active")),
         "inactive": _fmt(st.get("inactive")),
         "dormant": _fmt(st.get("dormant")),
+        "source": dict(summary_rows(o)).get("Data source", ""),
         "active_status": act.get("status_label", "Unknown"),
         "total_status": tot.get("status_label", "Unknown"),
         "matrix": threshold_rows(o),

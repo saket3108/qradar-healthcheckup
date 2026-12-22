@@ -318,9 +318,14 @@ export interface OffensePanel { key: "active" | "total"; title: string; count: n
 export interface OffenseCounts { total: number | null; active: number | null; inactive: number | null; dormant: number | null }
 export interface Offenses {
   available: boolean; stats: OffenseCounts; thresholds: { active: OffensePanel; total: OffensePanel }
-  /** "consultant" = entered by a user; "magistrate_log" = active / dormant offenses logged by the Console Magistrate (var/log/qradar.log). */
-  counts_source: { type: "consultant" | "magistrate_log"; max_offense_id?: number | null; entered_by?: string | null; entered_at?: string | null; note?: string | null
+  /** "database" = PostgreSQL offense table snapshot of the bundle (current inventory); "consultant" = entered by a user;
+   *  "magistrate_log" = active / dormant offenses observed in the Console Magistrate log (var/log/qradar.log, historical). */
+  counts_source: { type: "database" | "consultant" | "magistrate_log"; table?: string; snapshot_date?: string | null; nested_only?: boolean; unknown_codes?: { code: string; count: number }[]; max_offense_id?: number | null; entered_by?: string | null; entered_at?: string | null; note?: string | null
     file?: string | null; sampled_at?: string | null; first_seen?: string | null; samples?: number | null; peak_active?: number | null; peak_dormant?: number | null } | null
+  /** "Source: PostgreSQL offense table" | "Source: Magistrate log observations" | "Source: Consultant-entered counts" | "Offense Inventory: Not Available" */
+  source_label?: string
+  /** Magistrate log samples - historical trend, never the inventory. */
+  historical?: { first_seen?: string | null; last_seen?: string | null; samples?: number | null; active?: number | null; dormant?: number | null; peak_active?: number | null; peak_dormant?: number | null; max_offense_id?: number | null; files: string[]; note: string } | null
   activity?: { made_dormant: number; set_inactive: number } | null
   purge?: { runs: number; purged: number; retention_seconds: number; last_run: string } | null
   reconciliation: { checked: boolean; ok: boolean | null; difference: number | null }; warnings: string[]

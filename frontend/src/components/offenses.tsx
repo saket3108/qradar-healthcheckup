@@ -22,6 +22,8 @@ export const LEVEL: Record<OffenseLevel, { color: string; tone: string }> = {
 const REC_TONE: Record<string, string> = { ok: "ok", warning: "medium", high: "high", critical: "critical", unknown: "neutral" };
 export const alertTone = (l: OffenseLevel) => (l === "ok" || l === "unknown" ? undefined : LEVEL[l].tone);
 export const n = (v: number | null | undefined) => (v == null ? NA : fmtNum(v));
+/** Utilization: one decimal from 1 % (and for 0), three below it - 101 of 100,000 is 0.101 %, not 0.1 %. */
+export const fmtPct = (v: number) => `${v === 0 || v >= 1 ? v.toFixed(1) : v.toFixed(3)}%`;
 
 /* ------------------------------------------------------------------ Overview Summary Card */
 
@@ -54,7 +56,7 @@ export function OffenseSummaryCard({ id, o }: { id: string; o?: Offenses | null 
   const statusLabel = act.status === "critical" || tot.status === "critical" ? "Critical"
     : act.status === "high" || tot.status === "high" ? "High Volume"
     : act.status === "warning" || tot.status === "warning" ? "Warning"
-    : act.status === "ok" ? "Healthy" : "Data Not Available";
+    : act.status === "ok" ? "Within limits" : "Data Not Available";
 
   const lb = s.total == null ? tot.lower_bound : undefined;
   const totalDisplay = s.total == null && lb != null ? `≥ ${fmtNum(lb)}` : n(s.total);
@@ -77,7 +79,7 @@ export function OffenseSummaryCard({ id, o }: { id: string; o?: Offenses | null 
       </div>
       <div className="mt-3 flex items-center justify-between border-t pt-2.5 text-xs">
         <span className="text-muted-foreground">
-          {act.utilization_pct != null ? `Active utilization: ${act.utilization_pct.toFixed(1)}%` : "Dedicated threshold & tuning analysis"}
+          {act.utilization_pct != null ? `Active utilization: ${fmtPct(act.utilization_pct)}` : "Dedicated threshold & tuning analysis"}
         </span>
         <Link
           to={`/assessments/${id}/offenses`}
@@ -118,7 +120,7 @@ export function Threshold({ p }: { p: OffensePanel }) {
         <div className="mb-1 flex items-center justify-between text-xs">
           <span className="text-muted-foreground">Utilization</span>
           <span className="font-semibold tabular-nums" style={{ color: p.utilization_pct == null ? undefined : l.color }} data-testid={`offense-${p.key}-pct`}>
-            {p.utilization_pct != null ? `${p.utilization_pct.toFixed(1)}%` : lb != null ? `≥ ${(p.lower_bound_pct ?? 0).toFixed(1)}%` : NA}
+            {p.utilization_pct != null ? fmtPct(p.utilization_pct) : lb != null ? `≥ ${(p.lower_bound_pct ?? 0).toFixed(1)}%` : NA}
           </span>
         </div>
         <Meter value={p.utilization_pct ?? (lb != null ? (p.lower_bound_pct ?? 0) : 0)} color={lb != null ? LEVEL.ok.color : l.color} />
@@ -247,7 +249,7 @@ export function OffenseDetailView({ id, o, canEdit }: { id: string; o?: Offenses
   const tot = o.thresholds.total;
 
   const isHealthy = act.status === "ok" && (tot.status === "ok" || tot.status === "unknown");
-  const healthLabel = isHealthy ? "Healthy" : act.status === "critical" || tot.status === "critical" ? "Critical" : "Attention Required";
+  const healthLabel = isHealthy ? "Within Limits" : act.status === "critical" || tot.status === "critical" ? "Critical" : "Attention Required";
   const healthTone = isHealthy ? "ok" : act.status === "critical" || tot.status === "critical" ? "critical" : "medium";
 
   return (
@@ -290,6 +292,23 @@ export function OffenseDetailView({ id, o, canEdit }: { id: string; o?: Offenses
           </p>
         )}
 
+        <p className="mt-2 text-xs font-semibold text-foreground" data-testid="offense-source-label">
+          {o.source_label ?? "Offense Inventory: Not Available"}
+        </p>
+
+        {src?.type === "database" && (
+          <div className="mt-1 space-y-1 text-xs text-muted-foreground" data-testid="offense-source">
+            <p>
+              Current offense inventory by status read from the PostgreSQL <span className="font-mono">offense</span> table
+              {src.snapshot_date ? ` (snapshot ${src.snapshot_date})` : ""}{src.file ? ` · ${src.file}` : ""}. Magistrate log samples are historical trends and are shown separately.
+            </p>
+            {src.nested_only && <p>The export comes from a nested managed-host package, not the Console bundle root.</p>}
+            {o.warnings.slice(o.reconciliation.ok === false ? 1 : 0).map((w, i) => (
+              <p key={i} className="font-medium text-sev-critical" role="alert">{w}</p>
+            ))}
+          </div>
+        )}
+
         {src?.type === "consultant" && (
           <p className="mt-2 text-xs text-muted-foreground" data-testid="offense-source">
             Counts supplied by {src.entered_by ?? "a consultant"}{src.entered_at ? ` on ${fmtDate(src.entered_at)}` : ""}{src.note ? ` · ${src.note}` : ""}. They are not part of the get_logs bundle.
@@ -298,7 +317,7 @@ export function OffenseDetailView({ id, o, canEdit }: { id: string; o?: Offenses
 
         {src?.type === "magistrate_log" && (
           <p className="mt-2 text-xs text-muted-foreground" data-testid="offense-source">
-            Active and dormant offenses come from the Console Magistrate log ({src.file}), last sampled {src.sampled_at ? fmtDate(src.sampled_at) : "n/a"}; {fmtNum(src.samples ?? 0)} samples{src.first_seen ? ` since ${fmtDate(src.first_seen)}` : ""}, peak active {fmtNum(src.peak_active ?? 0)}. Total, inactive and closed offenses are not logged.
+            Active and dormant offenses are observed in the Console Magistrate log ({src.file}) - historical samples, not an inventory - last sampled {src.sampled_at ? fmtDate(src.sampled_at) : "n/a"}; {fmtNum(src.samples ?? 0)} samples{src.first_seen ? ` since ${fmtDate(src.first_seen)}` : ""}, peak active {fmtNum(src.peak_active ?? 0)}. Total, inactive and closed offenses are not logged.
           </p>
         )}
       </Section>
@@ -308,14 +327,14 @@ export function OffenseDetailView({ id, o, canEdit }: { id: string; o?: Offenses
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           <div className="card-surface p-4 flex flex-col justify-between">
             <div className="flex items-center justify-between">
-              <span className="label-caps">Overall Health</span>
+              <span className="label-caps">Threshold Status</span>
               <Badge tone={healthTone} dot>{healthLabel}</Badge>
             </div>
             <div className="mt-2">
               <div className="text-2xl font-bold">{healthLabel}</div>
               <p className="text-xs text-muted-foreground mt-1">
                 {isHealthy
-                  ? "Offense volume is healthy and operating within standard limits."
+                  ? "Offense counts are below IBM's default limits. This is threshold utilization only; it does not assess offense quality or tuning."
                   : "Threshold warnings or volume limits detected."}
               </p>
             </div>
@@ -325,7 +344,7 @@ export function OffenseDetailView({ id, o, canEdit }: { id: string; o?: Offenses
             <div className="flex items-center justify-between">
               <span className="label-caps">Active Utilization</span>
               <span className="text-sm font-bold tabular-nums" style={{ color: act.utilization_pct == null ? undefined : LEVEL[act.status].color }}>
-                {act.utilization_pct != null ? `${act.utilization_pct.toFixed(1)}%` : NA}
+                {act.utilization_pct != null ? fmtPct(act.utilization_pct) : NA}
               </span>
             </div>
             <div className="mt-2">
@@ -341,7 +360,7 @@ export function OffenseDetailView({ id, o, canEdit }: { id: string; o?: Offenses
             <div className="flex items-center justify-between">
               <span className="label-caps">Total Utilization</span>
               <span className="text-sm font-bold tabular-nums" style={{ color: tot.utilization_pct == null ? undefined : LEVEL[tot.status].color }}>
-                {tot.utilization_pct != null ? `${tot.utilization_pct.toFixed(1)}%` : lb != null ? `≥ ${(tot.lower_bound_pct ?? 0).toFixed(1)}%` : NA}
+                {tot.utilization_pct != null ? fmtPct(tot.utilization_pct) : lb != null ? `≥ ${(tot.lower_bound_pct ?? 0).toFixed(1)}%` : NA}
               </span>
             </div>
             <div className="mt-2">
@@ -426,6 +445,19 @@ export function OffenseDetailView({ id, o, canEdit }: { id: string; o?: Offenses
               </p>
             </div>
 
+            {src?.type !== "magistrate_log" && o.historical && (
+              <div className="rounded-md border bg-muted/20 p-3 text-xs space-y-1" data-testid="offense-historical">
+                <div className="font-semibold text-foreground mb-1">Historical Magistrate Analysis</div>
+                <div className="text-muted-foreground">{o.historical.note}</div>
+                <div><span className="text-muted-foreground">Log File:</span> <span className="font-mono">{o.historical.files[0]}</span></div>
+                <div><span className="text-muted-foreground">Total Samples:</span> {fmtNum(o.historical.samples ?? 0)}</div>
+                {o.historical.first_seen && <div><span className="text-muted-foreground">First Seen:</span> {fmtDate(o.historical.first_seen)}</div>}
+                {o.historical.last_seen && <div><span className="text-muted-foreground">Last Sampled:</span> {fmtDate(o.historical.last_seen)} - {n(o.historical.active)} active / {n(o.historical.dormant)} dormant</div>}
+                <div><span className="text-muted-foreground">Peak Active Observed:</span> {fmtNum(o.historical.peak_active ?? 0)}</div>
+                <div><span className="text-muted-foreground">Peak Dormant Observed:</span> {fmtNum(o.historical.peak_dormant ?? 0)}</div>
+              </div>
+            )}
+
             {src?.type === "magistrate_log" && (
               <div className="rounded-md border bg-muted/20 p-3 text-xs space-y-1">
                 <div className="font-semibold text-foreground mb-1">Magistrate Log Metrics</div>
@@ -442,7 +474,7 @@ export function OffenseDetailView({ id, o, canEdit }: { id: string; o?: Offenses
         </details>
 
         <div className="mt-4">
-          {canEdit ? (
+          {canEdit && src?.type !== "database" ? (
             <CountsForm key={`${src?.entered_at ?? "none"}`} id={id} o={o} />
           ) : (
             o.missing.length > 0 && (

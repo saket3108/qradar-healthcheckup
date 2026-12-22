@@ -334,9 +334,12 @@ def _offense_log_view(db: Session, aid: str) -> dict[str, Any] | None:
 
 
 def _offenses_view(db: Session, aid: str) -> dict[str, Any]:
-    """Offense overview: consultant-supplied counts win; otherwise the active / dormant offenses logged by the Magistrate; otherwise nothing (never estimated)."""
+    """Offense overview: the PostgreSQL offense table snapshot wins; otherwise consultant-supplied counts; otherwise the active / dormant offenses
+    logged by the Magistrate (historical observations); otherwise nothing (never estimated)."""
     from app.analysis.offenses import analyse_offenses
-    return analyse_offenses(get_data(db, aid, "notifications_raw") or [], get_data(db, aid, "offense_counts_input"), _offense_log_view(db, aid))
+    from app.reports.model import offense_inventory_view
+    return analyse_offenses(get_data(db, aid, "notifications_raw") or [], get_data(db, aid, "offense_counts_input"), _offense_log_view(db, aid),
+                            offense_inventory_view(db, aid))
 
 
 @router.get("/assessments/{aid}/offenses")

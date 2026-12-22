@@ -1,10 +1,14 @@
 """QRadar offense overview and comparison with IBM's documented default process limits.
 
-Offense *counts* are not part of a get_logs bundle (no offense table is exported), so they are never estimated.  Two sources are used:
+Offense *counts* are never estimated.  In order of precedence they come from:
 
-* get_logs: the QRadar "maximum number of (active) offenses has been reached" notifications (38750050 / 38750051) - a reliable
-  signal that a limit was hit, even without counts;
-* counts supplied by the consultant (read from the QRadar console / API), stored with who supplied them and when.
+* the PostgreSQL ``offense`` table export of the get_logs bundle (``DB_Text/offenses_by_active_count``, see ``offense_inventory``) - the
+  current inventory by status;
+* counts supplied by the consultant (read from the QRadar console / API), stored with who supplied them and when;
+* the Magistrate log (``qradar.log``) samples - historical observations of the active / dormant offenses, never an inventory.
+
+The QRadar "maximum number of (active) offenses has been reached" notifications (38750050 / 38750051) are a reliable signal that a limit
+was hit, even without counts.
 
 IBM documentation: "Maximum active offenses reached" / "Maximum total offenses reached" - by default the process limit is 2500 active
 offenses and 100,000 overall offenses.  They are default *process* limits, not configurable capacity or guaranteed performance limits.
@@ -25,7 +29,7 @@ HIGH_PCT = 90.0
 LIMIT_NOTIFICATIONS = {"38750050": "active", "38750051": "total"}
 _LIMIT_TEXT = {"active": "maximum number of active offenses has been reached", "total": "maximum number of offenses has been reached"}
 
-STATUS_LABEL = {"ok": "Healthy", "warning": "Warning", "high": "High", "critical": "Critical", "unknown": "Data Not Available"}
+STATUS_LABEL = {"ok": "Within Limits", "warning": "Warning", "high": "High", "critical": "Critical", "unknown": "Data Not Available"}
 
 LIFECYCLE = [
     "Active offenses receive event updates.",
@@ -34,9 +38,12 @@ LIFECYCLE = [
     "Dormant offenses without event updates for five days become inactive.",
 ]
 
-NOT_IN_BUNDLE = ("Offense counts are not included in a get_logs bundle (no offense table is exported), so they cannot be derived from it. "
+NOT_IN_BUNDLE = ("Offense counts are not included in a get_logs bundle (the offense table export DB_Text/offenses_by_active_count is missing), so they cannot be derived from it. "
                  "Read them from the QRadar console or REST API (GET /api/siem/offenses - use the Range header and read the total from the Content-Range "
                  "response header) and enter them here.")
+
+SOURCE_LABEL = {"database": "Source: PostgreSQL offense table", "magistrate_log": "Source: Magistrate log observations",
+                "consultant": "Source: Consultant-entered counts", None: "Offense Inventory: Not Available"}
 
 
 # ------------------------------------------------------------------------------------------------ Magistrate log (var/log/qradar.log)
@@ -172,24 +179,37 @@ def _panel(key: str, title: str, count: int | None, limit: int, notif: dict[str,
         else:
             notes.append(f"QRadar raised the \"maximum number of {'active ' if key == 'active' else ''}offenses has been reached\" notification{when}; "
                          "verify that the current count is still below the limit.")
-    pct = round(count / limit * 100.0, 1) if count is not None else None
+    pct = round(count / limit * 100.0, 1 if count == 0 or count / limit >= 0.01 else 3) if count is not None else None
     return {"key": key, "title": title, "count": count, "limit": limit, "utilization_pct": pct,
             "remaining": max(0, limit - count) if count is not None else None, "status": lvl, "status_label": STATUS_LABEL[lvl], "notes": notes}
 
 
-def analyse_offenses(notifs: list[dict[str, Any]] | None, supplied: dict[str, Any] | None, log: dict[str, Any] | None = None) -> dict[str, Any]:
+def _pct(count: int, limit: int) -> str:
+    """Utilization text: one decimal from 1 %, three below it (101 of 100,000 is 0.101 %, not 0.1 %)."""
+    p = count / limit * 100.0
+    return f"{p:.1f}%" if p == 0 or p >= 1 else f"{p:.3f}%"
+
+
+def analyse_offenses(notifs: list[dict[str, Any]] | None, supplied: dict[str, Any] | None, log: dict[str, Any] | None = None,
+                     inventory: dict[str, Any] | None = None) -> dict[str, Any]:
     """Statistics, IBM threshold comparison and recommendations.  Everything that is not known stays ``None``.
 
-    Counts come from (1) the consultant, when supplied - a complete set read from the console - or else (2) the Magistrate log of the bundle,
-    which reports the active and dormant offenses it tracks but not the total / inactive / closed offenses.
+    Counts come from (1) the PostgreSQL offense table snapshot of the bundle (``inventory``) - the current inventory, which always wins;
+    else (2) the consultant, when supplied - a complete set read from the console; else (3) the Magistrate log of the bundle, which
+    reports the active and dormant offenses it tracks (historical observations) but not the total / inactive / closed offenses.
+    The Magistrate log is never mixed into a database inventory: it is returned separately as ``historical``.
     """
     sup = supplied or {}
     total, active, inactive, dormant = (_int(sup.get(k)) for k in ("total", "active", "inactive", "dormant"))
-    consultant = any(v is not None for v in (total, active, inactive, dormant))
-    from_log = bool(log and log.get("available")) and not consultant
-    if from_log:
+    entered = (total, active, inactive, dormant)
+    from_db = bool(inventory and inventory.get("available"))
+    consultant = any(v is not None for v in entered) and not from_db
+    from_log = bool(log and log.get("available")) and not consultant and not from_db
+    if from_db:
+        total, active, inactive, dormant = (inventory.get(k) for k in ("total", "active", "inactive", "dormant"))
+    elif from_log:
         active, dormant = _int(log.get("active")), _int(log.get("dormant"))
-    have_counts = consultant or from_log
+    have_counts = consultant or from_log or from_db
     notif = limit_notifications(notifs)
 
     # mutually exclusive categories must add up to the total
@@ -197,7 +217,19 @@ def analyse_offenses(notifs: list[dict[str, Any]] | None, supplied: dict[str, An
     complete = total is not None and active is not None and inactive is not None
     recon: dict[str, Any] = {"checked": complete, "ok": None, "difference": None}
     warnings: list[str] = []
-    if complete:
+    if from_db:
+        unknown = inventory.get("unknown_codes") or []
+        recon.update(checked=True, ok=not unknown, difference=inventory.get("unknown_total") or 0)
+        if unknown:
+            warnings.append("The offense table holds status codes other than 1 (Active), 2 (Dormant) and 3 (Inactive): "
+                            + ", ".join(f"code {u['code']}: {u['count']:,}" for u in unknown)
+                            + f". These {inventory['unknown_total']:,} offenses are included in the total but in none of the three statuses; review them in QRadar.")
+        if any(v is not None for v in entered) and entered != (inventory.get("total"), inventory.get("active"), inventory.get("inactive"), inventory.get("dormant")):
+            warnings.append("The counts entered by the consultant differ from the database snapshot of the bundle; the database snapshot is used.")
+        if inventory.get("conflicts"):
+            warnings.append(f"{len(inventory['conflicts'])} other offense table export(s) in the bundle hold different counts; the Console / latest snapshot "
+                            f"({inventory.get('file')}) is used and the copies are not added up.")
+    elif complete:
         s = (active or 0) + (inactive or 0) + (dormant or 0)
         recon.update(ok=s == total, difference=total - s)
         if s != total:
@@ -212,7 +244,10 @@ def analyse_offenses(notifs: list[dict[str, Any]] | None, supplied: dict[str, An
     if dormant is not None and active is not None:
         both = active + dormant
         ap["notes"].append(f"IBM describes the active limit in terms of offenses updated within the last five days, which also includes dormant offenses: "
-                           f"active + dormant = {both:,} ({both / ACTIVE_LIMIT * 100:.1f}% of {ACTIVE_LIMIT:,}).")
+                           f"active + dormant = {both:,} ({_pct(both, ACTIVE_LIMIT)} of {ACTIVE_LIMIT:,}).")
+    if from_db:
+        tp["notes"].append("The total includes active, dormant and inactive offenses (and any unknown status codes). Inactive is a lifecycle state, "
+                           "not 'closed': inactive offenses stay in the table until the retention policy purges them.")
 
     # the Magistrate tracks active + dormant offenses, so their sum is a hard lower bound of the total (inactive and closed are not logged)
     lower = (active + (dormant or 0)) if from_log and total is None and active is not None and (active + (dormant or 0)) > 0 else None
@@ -241,7 +276,24 @@ def analyse_offenses(notifs: list[dict[str, Any]] | None, supplied: dict[str, An
         recs.append({"level": t_l, "title": "Total offense limit",
                      "text": f"Total offenses are approaching IBM's default limit of {TOTAL_LIMIT:,}. Review the offense retention policy and identify inactive offenses that can be removed "
                              "according to your retention requirements."})
-    if not have_counts and not notif:
+    if from_db:
+        snap = f" ({inventory['snapshot_date']})" if inventory.get("snapshot_date") else ""
+        if not recs:
+            recs.append({"level": "ok", "title": "Offense inventory below IBM default limits",
+                         "text": (f"Current inventory{snap}: {active:,} active ({_pct(active, ACTIVE_LIMIT)} of IBM's default active limit of {ACTIVE_LIMIT:,}), "
+                                  f"{dormant:,} dormant and {inactive:,} inactive offenses; {total:,} in total ({_pct(total, TOTAL_LIMIT)} of the default limit of {TOTAL_LIMIT:,}). "
+                                  "This is threshold utilization only and does not by itself show that offense handling is healthy: review offense volume, rule tuning "
+                                  "and the retention policy.")})
+        if inventory.get("unknown_codes"):
+            recs.append({"level": "warning", "title": "Offenses with unknown status codes",
+                         "text": f"{inventory['unknown_total']:,} offenses carry a status code other than 1, 2 or 3. They are counted in the total but not in the "
+                                 "active, dormant or inactive counts; review them in QRadar."})
+        if notif and a_l not in ("critical",) and t_l not in ("critical",):
+            recs.append({"level": "warning", "title": "Offense limit notifications in the collected logs",
+                         "text": "QRadar raised 'maximum number of offenses reached' notifications in the collected logs although the current inventory is below the "
+                                 "limits. They are historical processing events, separate from the current inventory; check when they occurred and whether offenses "
+                                 "were closed or purged since."})
+    elif not have_counts and not notif:
         recs.append({"level": "unknown", "title": "Offense counts not available", "text": NOT_IN_BUNDLE})
     elif from_log and total is None:
         if not recs and active is not None:
@@ -251,24 +303,35 @@ def analyse_offenses(notifs: list[dict[str, Any]] | None, supplied: dict[str, An
                      "text": (f"The Magistrate log does not report inactive or closed offenses, so the exact total cannot be compared with IBM's default limit of {TOTAL_LIMIT:,}. "
                               f"At least {lower:,} offenses exist ({lower / TOTAL_LIMIT * 100:.1f}% of the limit). " if lower is not None else "") + NOT_IN_CONSOLE})
     elif a_l == "ok" and t_l == "ok" and not warnings and have_counts:
-        recs.append({"level": "ok", "title": "Within IBM default limits", "text": "Offense counts are below 70% of IBM's default limits. No action is required."})
+        recs.append({"level": "ok", "title": "Within IBM default limits", "text": "Offense counts are below 70% of IBM's default limits. This is threshold utilization only; "
+                                                                                 "it does not by itself show that offense handling is healthy."})
     elif have_counts and (active is None or total is None) and not recs:
         recs.append({"level": "unknown", "title": "Incomplete offense counts",
                      "text": "Provide both the total and the active offense counts to compare them with IBM's default limits."})
 
     src = None
-    if consultant:
+    if from_db:
+        src = {"type": "database", "table": "offense", "file": inventory.get("file"), "snapshot_date": inventory.get("snapshot_date"),
+               "nested_only": bool(inventory.get("nested_only")), "unknown_codes": inventory.get("unknown_codes") or [], "label": SOURCE_LABEL["database"]}
+    elif consultant:
         src = {"type": "consultant", "entered_by": sup.get("entered_by"), "entered_at": sup.get("entered_at"), "note": sup.get("note")}
     elif from_log:
         src = {"type": "magistrate_log", "file": (log.get("files") or [None])[0], "sampled_at": log.get("last_seen"), "first_seen": log.get("first_seen"),
                "samples": log.get("samples"), "max_offense_id": log.get("max_offense_id"), "peak_active": log.get("peak_active"), "peak_dormant": log.get("peak_dormant")}
+    hist = None
+    if log and log.get("available"):
+        hist = {k: log.get(k) for k in ("first_seen", "last_seen", "samples", "active", "dormant", "peak_active", "peak_dormant", "max_offense_id")}
+        hist["files"] = log.get("files") or []
+        hist["note"] = ("Historical Magistrate samples (trend only); they are not the current offense inventory"
+                        + (f" - the database snapshot reports {active:,} active and {dormant:,} dormant offenses." if from_db else "."))
     return {
-        "available": have_counts, "counts_source": src, "reconciliation": recon, "warnings": warnings,
+        "available": have_counts, "counts_source": src, "source_label": SOURCE_LABEL[src["type"] if src else None], "historical": hist,
+        "reconciliation": recon, "warnings": warnings,
         "stats": {"total": total, "active": active, "inactive": inactive, "dormant": dormant},
         "thresholds": {"active": ap, "total": tp},
         "limit_notifications": list(notif.values()),
         "recommendations": recs, "lifecycle": LIFECYCLE,
         "activity": (log or {}).get("transitions") if (log or {}).get("available") else None, "purge": (log or {}).get("purge"),
         "limits_note": "IBM-documented default process limits; they are not configurable appliance capacity or guaranteed performance limits.",
-        "missing": [] if consultant else [NOT_IN_CONSOLE] if from_log else [NOT_IN_BUNDLE],
+        "missing": [] if consultant or from_db else [NOT_IN_CONSOLE] if from_log else [NOT_IN_BUNDLE],
     }
