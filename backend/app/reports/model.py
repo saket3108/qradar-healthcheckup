@@ -121,6 +121,14 @@ def default_next_steps(findings: list[dict]) -> list[str]:
     return steps
 
 
+def topology_graph(db: Session, assessment_id: str, topo: dict[str, Any] | None) -> dict[str, Any]:
+    """The normalized Technical Topology graph of the Deployment page (same service and inputs as GET /deployment/topology) - the reports draw this data, never a recalculation."""
+    from app.analysis.topology_service import build_topology_graph, enrich_from_tables
+    from app.api.routes_assess import _topology_tables
+    tables = _topology_tables(assessment_id)
+    return build_topology_graph(enrich_from_tables(topo, tables), get_data(db, assessment_id, "deployment_xml"), tables.get("deployed_component"))
+
+
 def build_report_model(db: Session, a: Assessment, include_all_findings: bool = True) -> dict[str, Any]:
     cfg_row = db.get(ReportConfig, a.id)
     cfg = dict(cfg_row.config) if cfg_row else {}
@@ -158,6 +166,7 @@ def build_report_model(db: Session, a: Assessment, include_all_findings: bool = 
     from app.analysis.offenses import analyse_offenses
     off_data = analyse_offenses(get_data(db, a.id, "notifications_raw") or [], get_data(db, a.id, "offense_counts_input"), get_data(db, a.id, "a_offense_log"))
     return {
+        "topology_graph": topology_graph(db, a.id, topo_raw),
         "assessment": {"id": a.id, "name": a.name, "customer": cfg.get("customer_name") or a.customer_name or "Customer",
                        "consultant": cfg.get("consultant_name") or a.consultant_name or "", "source_filename": a.source_filename,
                        "generated": datetime.now(timezone.utc).strftime("%d %B %Y"), "version": a.qradar_version},

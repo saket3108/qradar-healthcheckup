@@ -18,6 +18,7 @@ from app.analysis import wincollect_discovery as wc_disc
 from app.analysis.storage_reco import plain
 from app.reports import app_reco_report as arr
 from app.reports import legal as legal_tpl
+from app.reports import topo_diagram
 from app.reports import app_rows, arch_diagram, capacity_report, charts, eps_report, coalescing_report, deploy_lic, hosts_report, offenses_report, dbstats_report, perf_report, refset_report, sizing_report
 
 NAVY, BLUE, GREY = RGBColor(0x0F, 0x2A, 0x4A), RGBColor(0x0F, 0x62, 0xFE), RGBColor(0x6F, 0x77, 0x82)
@@ -324,6 +325,15 @@ def build_docx(model: dict[str, Any]) -> bytes:
         doc.add_heading("Deployment", 1)
         doc.add_heading("Deployment Architecture", 2)
         _img_fit(doc, arch_diagram.architecture_png(topo, "docx"), 24.6, 13.4)
+        g = model.get("topology_graph") or {}
+        plans = topo_diagram.plan(g, "docx")
+        for k, d in enumerate(plans):                                 # Technical Deployment Topology: one landscape page per diagram, same section as the architecture
+            doc.add_page_break()
+            doc.add_heading("Technical Deployment Topology" if len(plans) == 1 else d["title"], 2)
+            pw, ph = d["placed"]
+            doc.add_picture(io.BytesIO(topo_diagram.png(d["scene"], pw)), width=Pt(pw), height=Pt(ph))
+            doc.paragraphs[-1].alignment = WD_ALIGN_PARAGRAPH.CENTER
+            _p(doc, f"{d['title']}. {d['subtitle']}".strip(), size=8.5, color=GREY)
         _portrait_section(doc)
         doc.add_heading("Deployment Architecture Summary", 2)
         _bullets(doc, arch_diagram.architecture_summary(topo))
@@ -337,6 +347,17 @@ def build_docx(model: dict[str, Any]) -> bytes:
             doc.add_heading("Hosts", 2)
             wm = {"Hostname": 2.6, "IP Address": 2.2, "Role": 2.4, "Version": 1.6, "Appliance Type": 2.0, "Platform": 2.2, "Hypervisor": 2.2, "HA Status": 2.4, "Health Status": 2.0}
             _table(doc, [hdr] + host_rows, [wm.get(c, 2.2) * 16.5 / sum(wm.get(x, 2.2) for x in hdr) for c in hdr])
+        if plans:
+            doc.add_heading("Deployment Counts", 2)
+            _table(doc, [["Item", "Count"]] + topo_diagram.summary_rows(topo, g), [6, 3])
+            for x in topo_diagram.diagram_notes(g):
+                _p(doc, x, size=8.5, color=GREY)
+            doc.add_heading("Validated Relationships", 2)
+            _p(doc, "Only relationships declared in the deployment configuration and validated against the active hosts are described. "
+                    "Data flows from the sending host to the receiving (parent) host.", size=8.5, color=GREY)
+            for title, lines in topo_diagram.relationship_sections(g):
+                doc.add_heading(title, 3)
+                _bullets(doc, lines)
         doc.add_heading("Key Observations", 2)
         _bullets(doc, deploy_lic.deployment_observations(topo, model["deployment_checks"]))
         doc.add_heading("Recommendations", 2)

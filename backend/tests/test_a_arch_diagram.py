@@ -268,7 +268,7 @@ def test_pdf_architecture_is_one_portrait_page_with_standard_furniture_even_for_
     from app.reports import pdf
     for kw in (SIZES[0], SIZES[2], SIZES[3]):
         doc = fitz.open(stream=pdf.build_pdf(_model(synth(**kw))), filetype="pdf")
-        assert not [p for p in doc if p.rect.width > p.rect.height], "no landscape pages any more"
+        assert all("topology" in p.get_text().lower() for p in doc if p.rect.width > p.rect.height), "landscape pages are the Technical Topology only"
         arch = [p for p in doc if "Architecture diagram" in p.get_text() and p.get_images()]
         assert len(arch) == 1, "exactly one deployment page"
         pg = arch[0]
@@ -317,7 +317,7 @@ def test_docx_architecture_gets_a_landscape_section_and_fits_it(client, admin_he
     sizes = re.findall(r'<w:pgSz w:w="(\d+)" w:h="(\d+)"', d)
     assert ("16838", "11906") in sizes and sizes.count(("11906", "16838")) >= 2
     ext = [(int(a), int(b)) for a, b in re.findall(r'<wp:extent cx="(\d+)" cy="(\d+)"', d)]
-    assert ext and all(w <= 24.8 * 360000 + 1 and h <= 13.5 * 360000 + 1 for w, h in ext)      # inside the 25.7 x 16.8 cm text area
+    assert ext and all(w <= 25.5 * 360000 + 1 and h <= 13.5 * 360000 + 1 for w, h in ext)      # inside the 25.7 x 16.8 cm text area
     assert "Deployment Architecture Summary" in re.sub(r"<[^>]+>", " ", d)
 
 

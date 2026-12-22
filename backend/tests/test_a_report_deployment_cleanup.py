@@ -9,7 +9,7 @@ from app.analysis.findings import executive_summary
 from app.reports import charts, deploy_lic
 
 FORBIDDEN = ("Deployment diagnostics", "Topology validation", "Deployment validation", "Host role validation", "Detection source",
-             "Data validation", "Relationship", "Unclassified hosts")
+             "Data validation", "Relationship validation", "Unclassified hosts")
 
 
 def _topo(ha=None, status="healthy"):

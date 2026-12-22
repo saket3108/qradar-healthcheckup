@@ -8,7 +8,7 @@ from typing import Any
 
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_LEFT
-from reportlab.lib.pagesizes import A4
+from reportlab.lib.pagesizes import A4, landscape
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
 from reportlab.platypus import (BaseDocTemplate, CondPageBreak, Frame, Image, KeepTogether, NextPageTemplate, PageBreak, PageTemplate, Paragraph, Spacer, Table, TableStyle)
@@ -37,10 +37,13 @@ class Doc(BaseDocTemplate):
         self.meta = meta
         self._toc_n = 0
         body = Frame(M, BOTTOM, W - 2 * M, H - TOP - BOTTOM, id="body")
+        LW, LH = landscape(A4)
+        wide = Frame(M, BOTTOM, LW - 2 * M, LH - TOP - BOTTOM, id="landscape", leftPadding=0, rightPadding=0, topPadding=2, bottomPadding=0)
         cover = Frame(0, 0, W, H, id="cover", leftPadding=0, rightPadding=0, topPadding=0, bottomPadding=0)
         legal = Frame(LEGAL_X, 28 * mm, W - LEGAL_X - M, H - 28 * mm - 30 * mm, id="legal", leftPadding=0, rightPadding=0, topPadding=0, bottomPadding=0)
         self.addPageTemplates([PageTemplate(id="cover", frames=[cover], onPage=self._cover_bg), PageTemplate(id="legal", frames=[legal], onPage=self._legal_page),
-                               PageTemplate(id="body", frames=[body], onPage=self._decor)])
+                               PageTemplate(id="body", frames=[body], onPage=self._decor),
+                               PageTemplate(id="landscape", frames=[wide], onPage=self._decor_landscape, pagesize=(LW, LH))])
 
     def _cover_bg(self, c, doc):
         c.saveState()
@@ -65,6 +68,9 @@ class Doc(BaseDocTemplate):
 
     def _decor(self, c, doc):
         furniture(c, self.meta, doc.page)
+
+    def _decor_landscape(self, c, doc):
+        furniture(c, self.meta, doc.page, *landscape(A4))
 
     def handle_keepWithNext(self, flowables):
         """A heading is kept with the START of a following table, not with all of it - otherwise a table that fits on an empty page is pushed
@@ -275,12 +281,14 @@ def build_pdf(model: dict[str, Any], report_type: str = "detailed") -> bytes:
         story.append(CondPageBreak(110 * mm))
 
     if "deployment" in secs:
-        story += pdf_deploy.page(model, st, detailed=True, title="Deployment Architecture")
+        story += pdf_deploy.page(model, st, detailed=True, title="Deployment Architecture", findings=False)
         topo = model["topology"]
         story += [Paragraph("Deployment Architecture Summary", st["H2"])]
         for line in arch_diagram.architecture_summary(topo):
             story.append(Paragraph("&bull; " + esc(line), st["B"]))
         story += [Paragraph("High Availability Assessment", st["H2"]), tbl([["Item", "Assessment"]] + deploy_lic.ha_assessment_rows(topo), [38 * mm, INNER_W - 38 * mm], st)]
+        story += pdf_deploy.topology_section(model, st)                  # Architecture > Technical Topology > findings: overview to detail to recommendations
+        story += pdf_deploy.findings_block(model, st, True)
         hdr, host_rows = deploy_lic.host_table(topo)
         if host_rows and len(topo.get("nodes") or []) <= pdf_deploy.CLUSTER_OVER:
             wmap = {"Hostname": 30, "IP Address": 24, "Role": 26, "Version": 18, "Appliance Type": 22, "Platform": 24, "Hypervisor": 24, "HA Status": 26, "Health Status": 22}

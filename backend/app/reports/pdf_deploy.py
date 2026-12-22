@@ -6,12 +6,13 @@ reach the page.  Estates above ``CLUSTER_OVER`` hosts are drawn as role clusters
 """
 from __future__ import annotations
 
+import io
 from typing import Any
 
 from reportlab.lib.units import mm
-from reportlab.platypus import CondPageBreak, Image, KeepTogether, Paragraph, Spacer
+from reportlab.platypus import CondPageBreak, Image, KeepTogether, NextPageTemplate, PageBreak, Paragraph, Spacer
 
-from app.reports import arch_diagram, deploy_lic
+from app.reports import arch_diagram, deploy_lic, topo_diagram
 from app.reports.pdf_design import INNER_W, esc, kpi_row, tbl
 
 CLUSTER_OVER = 25
@@ -53,8 +54,9 @@ def role_detail_rows(topo: dict[str, Any]) -> list[list[str]]:
     return [want] + [[r[i] for i in idx] for r in sorted(rows, key=lambda r: (r[hdr.index("Role")] if "Role" in hdr else "", r[0]))]
 
 
-def page(model: dict[str, Any], st: dict, *, detailed: bool = False, title: str = "Deployment Architecture") -> list[Any]:
-    """Flowables of the whole deployment page (and the cluster detail pages for large estates).  The caller starts it on a fresh page."""
+def page(model: dict[str, Any], st: dict, *, detailed: bool = False, title: str = "Deployment Architecture", findings: bool = True) -> list[Any]:
+    """Flowables of the whole deployment page (and the cluster detail pages for large estates).  The caller starts it on a fresh page.
+    ``findings=False`` leaves out Key Observations / Recommendations so the caller can place them after the Technical Topology (see ``findings_block``)."""
     topo = model["topology"]
     if not topo.get("role_counts") and topo.get("nodes"):             # counts come from the parsed nodes when the topology carries no precomputed role counts
         topo = {**topo, "role_counts": arch_diagram.summary_counts(topo)}
@@ -68,6 +70,17 @@ def page(model: dict[str, Any], st: dict, *, detailed: bool = False, title: str 
                            "No relationship is inferred.", st["Small"]))
     ha = dict(deploy_lic.ha_assessment_rows(topo))
     story.append(Paragraph(f"<b>High availability:</b> {esc(ha.get('Status', 'Not Available'))}. {esc(ha.get('Risk', ''))}", st["B"]))
+    if findings:
+        story += findings_block(model, st, detailed)
+    return story
+
+
+def findings_block(model: dict[str, Any], st: dict, detailed: bool) -> list[Any]:
+    """Key Observations, Recommendations and (large estates) the per-role host table."""
+    topo = model["topology"]
+    if not (topo.get("nodes") or []):
+        return []
+    story: list[Any] = []
     obs, recs = observations(model, detailed), recommendations(model)
     for title, items in (("Key Observations", obs[:7]), ("Recommendations", recs[:4])):
         paras = [Paragraph(esc(x), st["Bullet"], bulletText="\u2022") for x in items]
@@ -77,4 +90,35 @@ def page(model: dict[str, Any], st: dict, *, detailed: bool = False, title: str 
         story += [CondPageBreak(60 * mm), Paragraph("Deployment detail by role", st["H2"]),
                   Paragraph("Role clusters in the diagram are listed host by host below.", st["Small"]),
                   tbl(role_detail_rows(topo), [38 * mm, 30 * mm, 30 * mm, 28 * mm, 24 * mm, INNER_W - 150 * mm], st)]
+    return story
+
+
+def topology_section(model: dict[str, Any], st: dict) -> list[Any]:
+    """Technical Deployment Topology: landscape page(s) with the diagram(s), then (portrait) the deployment counts and the validated relationships.
+    Drawn from the same normalized graph as the Deployment page; always the full deployment, never a filtered view."""
+    g = model.get("topology_graph") or {}
+    plans = topo_diagram.plan(g, "pdf")
+    if not plans:
+        return []
+    story: list[Any] = [NextPageTemplate("landscape"), PageBreak(), Paragraph("Technical Deployment Topology", st["H1"])]
+    n = len(plans)
+    for k, d in enumerate(plans):
+        if k:
+            story.append(PageBreak())
+        if n > 1:
+            story.append(Paragraph(esc(d["title"]).replace("Technical Deployment Topology - ", "").capitalize(), st["H3"]))
+        pw, ph = d["placed"]
+        im = Image(io.BytesIO(topo_diagram.png(d["scene"], pw)), width=pw, height=ph)
+        im.hAlign = "CENTER"
+        story += [im, Paragraph(f"{esc(d['title'])}. {esc(d['subtitle'])}".strip(), st["Small"])]
+    notes = topo_diagram.diagram_notes(g)
+    story += [NextPageTemplate("body"), PageBreak(), Paragraph("Deployment Counts", st["H2"]),
+              tbl([["Item", "Count"]] + topo_diagram.summary_rows(model["topology"], g), [70 * mm, 30 * mm], st)]
+    story += [Paragraph(esc(x), st["Small"]) for x in notes]
+    story.append(Paragraph("Validated Relationships", st["H2"]))
+    story.append(Paragraph("Only relationships declared in the deployment configuration and validated against the active hosts are described. "
+                           "Data flows from the sending host to the receiving (parent) host.", st["Small"]))
+    for title, lines in topo_diagram.relationship_sections(g):
+        paras = [Paragraph(esc(x), st["Bullet"], bulletText="\u2022") for x in lines]
+        story += [KeepTogether([Paragraph(title, st["H3"]), *paras[:1]]), *paras[1:]]
     return story
