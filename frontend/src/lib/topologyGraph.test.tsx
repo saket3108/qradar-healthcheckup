@@ -20,12 +20,12 @@ describe("topology view model", () => {
     expect(new Set(v.edges.map((e) => e.relationship))).toEqual(new Set(S.edges.map((e) => e.relationship)));
   });
 
-  it("places parents above children (Console > EP > EC) and never joins the Console straight to an EC", () => {
+  it("lays out left to right (Console > EP > EC) and never joins the Console straight to an EC", () => {
     const v = open(S);
-    const y = (h: string) => v.nodes.find((n) => n.label === h)!.y;
-    expect(y("qr-console01")).toBeLessThan(y("qr-ep01"));
-    expect(y("qr-ep01")).toBeLessThan(y("qr-ec01"));
-    expect(y("qr-fp01")).toBeLessThan(y("qr-dn01"));
+    const x = (h: string) => v.nodes.find((n) => n.label === h)!.x;
+    expect(x("qr-console01")).toBeLessThan(x("qr-ep01"));
+    expect(x("qr-ep01")).toBeLessThan(x("qr-ec01"));
+    expect(x("qr-fp01")).toBeLessThan(x("qr-dn01"));
     expect(v.edges.some((e) => e.source === id(S, "qr-console01") && e.target === id(S, "qr-ec01"))).toBe(false);
   });
 
@@ -60,11 +60,47 @@ describe("topology view model", () => {
     expect(v.edges.every((e) => v.nodes.some((n) => n.id === e.source) && v.nodes.some((n) => n.id === e.target))).toBe(true);
   });
 
-  it("starts large graphs with only the parent chain, HA and unresolved relationships", () => {
-    const wide = { ...L, edges: [...L.edges, ...Array.from({ length: 100 }, (_, i) => ({ ...L.edges[0]!, id: `x${i}`, relationship: "management" as RelKey }))] } as TopologyGraph;
-    expect(defaultFilters(wide).rels.has("management")).toBe(false);
-    expect(defaultFilters(wide).rels.has("event_forwarding")).toBe(true);
-    expect(defaultFilters(S).rels.has("management")).toBe(true);
+  it("starts with event forwarding, flow processing and data node attachments only; management, association and HA stay in the graph, hidden", () => {
+    for (const g of [S, L]) {
+      expect([...defaultFilters(g).rels].sort()).toEqual(["data_node_attachment", "event_forwarding", "flow_processing"]);
+      const v = buildView(g, { filters: defaultFilters(g), collapsed: new Set() });
+      expect(v.edges.every((e) => ["event_forwarding", "flow_processing", "data_node_attachment"].includes(e.relationship))).toBe(true);
+      expect(g.edges.some((e) => e.relationship === "management")).toBe(true);                      // nothing was removed from the underlying graph
+    }
+    const onlyMgmt = { ...S, edges: S.edges.filter((e) => e.relationship === "management"), relationship_types: S.relationship_types.filter((t) => t.key === "management") } as TopologyGraph;
+    expect(defaultFilters(onlyMgmt).rels.has("management")).toBe(true);                             // a deployment without the primary types still shows what it has
+  });
+
+  it("keeps every relationship: switching all types on draws exactly the edges of the graph", () => {
+    expect(open(S).edges).toHaveLength(S.edges.length);
+    expect(open(L).edges).toHaveLength(L.edges.length);
+  });
+
+  it("routes lines orthogonally from the right side of a card to the left side of the next column, never through a card", () => {
+    for (const g of [S, L]) {
+      const v = open(g, {}, g === L ? [] : []);
+      const cards = v.nodes.filter((n) => n.lane === "topology");
+      for (const e of v.edges) {
+        expect(e.geom.vertical).toBeUndefined();
+        const nums = (e.geom.d.match(/-?\d+(\.\d+)?/g) ?? []).map(Number);
+        const pts: [number, number][] = []; for (let i = 0; i + 1 < nums.length; i += 2) pts.push([nums[i]!, nums[i + 1]!]);
+        const segs = pts.slice(0, -1).map((p, i) => [p, pts[i + 1]!] as const).filter(([a, b]) => a[1] === b[1] && Math.abs(a[0] - b[0]) > 40);   // the long horizontal runs
+        for (const [a, b] of segs) for (const c of cards) {
+          if (c.id === e.source || c.id === e.target) continue;
+          const inside = Math.max(a[0], b[0]) > c.x + 1 && Math.min(a[0], b[0]) < c.x + c.w - 1 && a[1] > c.y && a[1] < c.y + c.h;
+          expect(inside, `${e.id} crosses ${c.label}`).toBe(false);
+        }
+      }
+    }
+  });
+
+  it("gives parallel relationships between the same two hosts separate, individual lines", () => {
+    const e0 = L.edges.find((e) => e.relationship === "event_forwarding")!;
+    const g = { ...L, edges: [...L.edges, { ...e0, id: "dup-mgmt", relationship: "management" as RelKey, structural: false }] } as TopologyGraph;
+    const v = open(g);
+    const pair = v.edges.filter((e) => e.source === e0.source && e.target === e0.target);
+    expect(pair.map((e) => e.relationship).sort()).toEqual(["event_forwarding", "management"]);
+    expect(pair[0]!.geom.d).not.toEqual(pair[1]!.geom.d);
   });
 
   it("styles each relationship type with its own dash pattern (colour is never the only cue)", () => {
@@ -130,6 +166,40 @@ describe("collapse and expand", () => {
   });
 });
 
+describe("focus mode", () => {
+  it("shows only the host and its direct connections (over the enabled relationship types), with nothing collapsed", () => {
+    const ep = id(L, "ep05");
+    const v = buildView(L, { filters: defaultFilters(L), collapsed: defaultCollapsed(L), focus: ep });
+    const kids = L.nodes.find((n) => n.id === ep)!.downstream;
+    expect(new Set(v.nodes.map((n) => n.id))).toEqual(new Set([ep, id(L, "console"), ...kids]));
+    expect(v.edges.length).toBe(kids.length + 1);
+    expect(v.nodes.some((n) => n.hiddenBelow > 0)).toBe(false);
+    expect(buildView(L, { filters: defaultFilters(L), collapsed: new Set(), focus: "no-such-host" }).nodes.length).toBe(open(L, { rels: defaultFilters(L).rels }).nodes.length);
+    expect(L.nodes.length).toBe(82);                                                                      // the underlying graph is untouched
+  });
+
+  it("includes the HA partner only when HA relationships are enabled", () => {
+    const ep = id(L, "ep00"), partner = id(L, "ep01");
+    expect(buildView(L, { filters: defaultFilters(L), collapsed: new Set(), focus: ep }).nodes.some((n) => n.id === partner)).toBe(false);
+    expect(buildView(L, { filters: all(L), collapsed: new Set(), focus: ep }).nodes.some((n) => n.id === partner)).toBe(true);
+  });
+});
+
+describe("direct connections", () => {
+  it("highlights only the host, its directly connected hosts and the lines between them", () => {
+    const v = open(L);
+    const ec = id(L, "ec00"), ep = id(L, "ep00");
+    const d = highlightFor(v, { node: ep }, { direct: true })!, full = highlightFor(v, { node: ep })!;
+    expect(d.nodes.has(id(L, "console"))).toBe(true);
+    expect(d.nodes.has(ec)).toBe(true);
+    expect(d.edges.size).toBeLessThanOrEqual(full.edges.size);
+    const grand = highlightFor(v, { node: ec }, { direct: true })!;
+    expect(grand.nodes.has(id(L, "console"))).toBe(false);                    // two hops away: not direct
+    expect(grand.nodes.has(ep)).toBe(true);
+    expect([...grand.upstream]).toEqual([ep]);
+  });
+});
+
 describe("hosts that are not part of the active topology", () => {
   it("historical, unresolved and unlinked hosts sit in their own lanes, below the topology, never as active nodes", () => {
     const v = open(L);
@@ -141,6 +211,7 @@ describe("hosts that are not part of the active topology", () => {
     expect(lane("old-ep").y).toBeGreaterThan(bottom);
     expect(lane("lonely-ec").y).toBeGreaterThan(bottom);
     expect(v.lanes.map((l) => l.lane)).toEqual(["unlinked", "historical"]);
+    expect(v.lanes.find((l) => l.lane === "historical")!.title).toBe("Historical Hosts");
     expect(v.nodes.some((n) => n.lane === "topology" && n.status !== "active")).toBe(false);
   });
 
@@ -270,5 +341,20 @@ describe("SVG export", () => {
     expect(svg).toContain("Unresolved relationship");
     expect(svg).toContain("Historical host (dashed)");
     expect(svg).toContain("Historical - not active");
+  });
+
+  it("keeps hidden relationship types out of the diagram and the legend, and leaves folded historical hosts out", () => {
+    const g = { ...L, nodes: [...L.nodes, { ...L.nodes.find((n) => n.status === "historical")!, id: "900", hostname: "old-ep-2" }] } as TopologyGraph;
+    const f = defaultFilters(g);
+    const v = buildView(g, { filters: f, collapsed: defaultCollapsed(g), omitCollapsedLanes: true });
+    expect(v.nodes.some((n) => n.lane === "historical")).toBe(false);
+    expect(v.lanes.some((l) => l.lane === "historical")).toBe(false);
+    const { svg } = buildExportSvg(g, v, { title: "t", filtersText: "x", hl: null, selNode: null, selEdge: null, rels: f.rels });
+    expect(svg).not.toContain('data-relationship="management"');
+    expect(svg).not.toContain("Management (");
+    expect(svg).toContain("Event forwarding (");
+    expect(svg).not.toContain("old-ep-2");
+    const open2 = buildView(g, { filters: f, collapsed: new Set(), omitCollapsedLanes: true });
+    expect(open2.nodes.some((n) => n.label === "old-ep-2")).toBe(true);                                  // an opened historical group is exported
   });
 });

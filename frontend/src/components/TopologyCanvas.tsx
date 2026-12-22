@@ -29,8 +29,10 @@ function Marker({ cat, x, y }: { cat: IssueCategory; x: number; y: number }) {
   return <g>{shape}<text x={x} y={y + (m.shape === "triangle" ? 6 : 4)} fontSize={11} fontWeight={700} textAnchor="middle" fill="#0b0e15" fontFamily={FONT} pointerEvents="none">{m.glyph}</text><title>{m.label}</title></g>;
 }
 
-function Arrow({ x, y, dir, color }: { x: number; y: number; dir: 1 | -1; color: string }) {
-  return <polygon points={`${x},${y} ${x - 5},${y + dir * 10} ${x + 5},${y + dir * 10}`} fill={color} pointerEvents="none" />;
+/** Arrow head with its tip at (x, y); `dir` is the direction the line runs away from the tip, along x (or along y for `vertical` lines). */
+function Arrow({ x, y, dir, color, vertical }: { x: number; y: number; dir: 1 | -1; color: string; vertical?: boolean }) {
+  const pts = vertical ? `${x},${y} ${x - 5},${y + dir * 10} ${x + 5},${y + dir * 10}` : `${x},${y} ${x + dir * 10},${y - 5} ${x + dir * 10},${y + 5}`;
+  return <polygon points={pts} fill={color} pointerEvents="none" />;
 }
 
 export function EdgeShape({ e, dim, selected, onClick, label }: { e: VEdge; dim: boolean; selected: boolean; onClick?: () => void; label?: string }) {
@@ -42,8 +44,8 @@ export function EdgeShape({ e, dim, selected, onClick, label }: { e: VEdge; dim:
       {onClick && <path d={e.geom.d} fill="none" stroke="transparent" strokeWidth={14} style={{ cursor: "pointer" }} onClick={(ev) => { ev.stopPropagation(); onClick(); }} role="button" aria-label={`${st.label}${e.count > 1 ? ` (${e.count} relationships)` : ""}`} />}
       {selected && <path d={e.geom.d} fill="none" stroke={color} strokeWidth={st.width + 5} opacity={0.25} pointerEvents="none" />}
       <path d={e.geom.d} fill="none" stroke={color} strokeWidth={selected ? st.width + 1 : st.width} strokeDasharray={dash || undefined} strokeLinecap="round" pointerEvents="none" />
-      {(st.arrow === "source" || st.arrow === "both") && <Arrow x={e.geom.s.x} y={e.geom.s.y} dir={e.geom.s.dir} color={color} />}
-      {st.arrow === "both" && <Arrow x={e.geom.t.x} y={e.geom.t.y} dir={e.geom.t.dir} color={color} />}
+      {(st.arrow === "source" || st.arrow === "both") && <Arrow x={e.geom.s.x} y={e.geom.s.y} dir={e.geom.s.dir} color={color} vertical={e.geom.vertical ?? e.geom.sv} />}
+      {st.arrow === "both" && <Arrow x={e.geom.t.x} y={e.geom.t.y} dir={e.geom.t.dir} color={color} vertical={e.geom.vertical ?? e.geom.tv} />}
       {(e.count > 1 || label) && (
         <g pointerEvents="none">
           <rect x={e.geom.mid.x - (label ? label.length * 3.2 + 8 : 14)} y={e.geom.mid.y - 9} width={label ? label.length * 6.4 + 16 : 28} height={18} rx={9} fill={THEME.panel} stroke={color} strokeWidth={1} />
@@ -61,7 +63,8 @@ export function NodeShape({ n, dim, selected, partner, onSelect, onToggle }: { n
   const dash = hist ? "5 3" : unres ? "2 3" : undefined;
   const sw = selected || partner || n.match ? 2.6 : 1.4;
   const label = n.kind === "group" ? n.label : n.label;
-  const status = n.kind === "group" ? n.sub : hist ? "Historical - not active" : unres ? "Not in deployment.xml" : n.host?.version ? `Active · v${n.host.version}` : "Active";
+  const status = n.kind === "group" ? n.sub : hist ? "Historical - not active" : unres ? "Not in deployment.xml" : "";
+  const kind = n.kind === "group" ? "Historical hosts are not drawn as active" : n.host?.version ? `${n.type} · v${n.host.version}` : n.type;
   return (
     <g transform={`translate(${n.x} ${n.y})`} opacity={dim ? 0.2 : hist ? 0.75 : 1} data-testid={n.kind === "group" ? `group-${n.lane}` : `node-${n.label}`} data-status={n.status} data-node-id={n.id}
       onClick={onSelect ? (ev) => { ev.stopPropagation(); onSelect(); } : undefined} style={onSelect ? { cursor: "pointer" } : undefined}>
@@ -69,17 +72,19 @@ export function NodeShape({ n, dim, selected, partner, onSelect, onToggle }: { n
       <rect width={n.w} height={n.h} rx={10} fill={THEME.card} stroke={stroke} strokeWidth={sw} strokeDasharray={dash}
         role={onSelect ? "button" : undefined} tabIndex={onSelect ? 0 : undefined} aria-label={onSelect ? (n.kind === "group" ? `${n.label}: expand` : `Select ${n.label}`) : undefined}
         onKeyDown={onSelect ? (ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); onSelect(); } } : undefined} />
+      <rect width={n.w} height={n.h} rx={10} fill={n.kind === "group" ? "#6f7890" : color} opacity={0.07} pointerEvents="none" />
       <rect width={6} height={n.h} rx={3} fill={n.kind === "group" ? "#6f7890" : color} pointerEvents="none" />
       <title>{n.kind === "group" ? label : `${label}${n.sub ? ` · ${n.sub}` : ""}`}</title>
       {(() => {
-        const [l1, l2] = nameLines(label, 27);
+        const [l1, l2] = nameLines(label, 28);
         return l2 === undefined
-          ? <text x={18} y={24} fontSize={12.5} fontWeight={700} fill={THEME.text} fontFamily={FONT} pointerEvents="none">{l1}</text>
-          : <><text x={18} y={19} fontSize={11.5} fontWeight={700} fill={THEME.text} fontFamily={FONT} pointerEvents="none">{l1}</text><text x={18} y={32} fontSize={11.5} fontWeight={700} fill={THEME.text} fontFamily={FONT} pointerEvents="none">{l2}</text></>;
+          ? <text x={18} y={26} fontSize={12.5} fontWeight={700} fill={THEME.text} fontFamily={FONT} pointerEvents="none">{l1}</text>
+          : <><text x={18} y={20} fontSize={11.5} fontWeight={700} fill={THEME.text} fontFamily={FONT} pointerEvents="none">{l1}</text><text x={18} y={34} fontSize={11.5} fontWeight={700} fill={THEME.text} fontFamily={FONT} pointerEvents="none">{l2}</text></>;
       })()}
-      <text x={18} y={44} fontSize={10.5} fill={THEME.muted} fontFamily={FONT} pointerEvents="none">{n.kind === "group" ? "Historical hosts are not drawn as active" : truncate(`${n.type} · ${n.sub}`, 34)}</text>
-      <text x={18} y={60} fontSize={10} fill={unres ? THEME.amber : THEME.muted} fontFamily={FONT} fontWeight={unres || hist ? 700 : 400} pointerEvents="none">{truncate(status, 28)}</text>
-      {n.ha && <g pointerEvents="none"><rect x={n.w - 38} y={46} width={28} height={16} rx={8} fill="none" stroke="#a56eff" strokeWidth={1.6} strokeDasharray="4 2" /><text x={n.w - 24} y={58} fontSize={10} fontWeight={700} textAnchor="middle" fill="#c4a4ff" fontFamily={FONT}>HA</text></g>}
+      <text x={18} y={51} fontSize={10.5} fill={THEME.text} fontFamily={FONT} pointerEvents="none">{n.kind === "group" ? n.sub : truncate(n.sub, 30)}</text>
+      <text x={18} y={66} fontSize={10.5} fill={THEME.muted} fontFamily={FONT} pointerEvents="none">{truncate(kind, 38)}</text>
+      {status && n.kind === "host" && <text x={18} y={79} fontSize={10} fill={unres ? THEME.amber : THEME.muted} fontFamily={FONT} fontWeight={700} pointerEvents="none">{truncate(status, 36)}</text>}
+      {n.ha && <g pointerEvents="none"><rect x={n.w - 40} y={39} width={30} height={16} rx={8} fill="none" stroke="#a56eff" strokeWidth={1.6} strokeDasharray="4 2" /><text x={n.w - 25} y={51} fontSize={10} fontWeight={700} textAnchor="middle" fill="#c4a4ff" fontFamily={FONT}>HA</text></g>}
       {n.worst && n.kind === "host" && <Marker cat={n.worst} x={n.w - 16} y={16} />}
       {n.kind === "host" && n.host && (n.host.downstream.length > 0 || n.hiddenBelow > 0) && onToggle && (
         <g onClick={(ev) => { ev.stopPropagation(); onToggle(); }} style={{ cursor: "pointer" }} role="button" aria-label={n.hiddenBelow ? `Expand ${n.label}: ${n.hiddenBelow} hosts hidden` : `Collapse branch of ${n.label}`} data-testid={`toggle-${n.label}`}>
@@ -100,17 +105,20 @@ export function Scene({ view, hl, selNode, selEdge, interactive, onNode, onEdge,
   const selectedEdge = selEdge ? view.edges.find((e) => e.id === selEdge) : undefined;
   return (
     <g>
-      {view.lanes.map((l) => (
-        <g key={l.lane} transform={`translate(0 ${l.y})`}>
-          <text x={0} y={14} fontSize={11.5} fontWeight={700} fill={THEME.muted} fontFamily={FONT} letterSpacing={0.4}>{l.title.toUpperCase()} · {l.count}</text>
-          {interactive && l.toggle && onToggleLane && (
-            <g onClick={(ev) => { ev.stopPropagation(); onToggleLane(`lane:${l.lane}`); }} style={{ cursor: "pointer" }} role="button" aria-label={`${l.collapsed ? "Expand" : "Collapse"} ${l.title}`} data-testid={`lane-toggle-${l.lane}`}>
-              <rect x={Math.min(l.title.length * 6.9 + 60, 640)} y={0} width={64} height={18} rx={9} fill={THEME.panel} stroke={THEME.border} />
-              <text x={Math.min(l.title.length * 6.9 + 60, 640) + 32} y={13} fontSize={10.5} fontWeight={700} textAnchor="middle" fill={THEME.text} fontFamily={FONT} pointerEvents="none">{l.collapsed ? "Expand" : "Collapse"}</text>
-            </g>
-          )}
-        </g>
-      ))}
+      {view.lanes.map((l) => {
+        const title = `${l.title} (${l.count})`, bx = Math.min(title.length * 7.4 + 24, 640);
+        return (
+          <g key={l.lane} transform={`translate(0 ${l.y})`}>
+            <text x={0} y={14} fontSize={12} fontWeight={700} fill={THEME.muted} fontFamily={FONT} letterSpacing={0.4}>{title}</text>
+            {interactive && l.toggle && onToggleLane && (
+              <g onClick={(ev) => { ev.stopPropagation(); onToggleLane(`lane:${l.lane}`); }} style={{ cursor: "pointer" }} role="button" aria-label={`${l.collapsed ? "Expand" : "Collapse"} ${l.title}`} data-testid={`lane-toggle-${l.lane}`}>
+                <rect x={bx} y={0} width={64} height={18} rx={9} fill={THEME.panel} stroke={THEME.border} />
+                <text x={bx + 32} y={13} fontSize={10.5} fontWeight={700} textAnchor="middle" fill={THEME.text} fontFamily={FONT} pointerEvents="none">{l.collapsed ? "Expand" : "Collapse"}</text>
+              </g>
+            )}
+          </g>
+        );
+      })}
       <g>{view.edges.map((e) => <EdgeShape key={e.id} e={e} dim={!!hl && !hl.edges.has(e.id)} selected={selEdge === e.id} onClick={interactive && onEdge ? () => onEdge(e) : undefined} />)}</g>
       {selectedEdge && <EdgeShape key={`sel-${selectedEdge.id}`} e={selectedEdge} dim={false} selected label={REL_STYLE[selectedEdge.relationship].label} />}
       <g>{view.nodes.map((n) => <NodeShape key={n.id} n={n} dim={!!hl && !hl.nodes.has(n.id)} selected={selNode === n.id} partner={hl?.partner === n.id}
@@ -132,7 +140,7 @@ export function LegendSvg({ x, y, width, types }: { x: number; y: number; width:
       {items.map((k) => {
         const s = REL_STYLE[k], p = cell(), t = types.find((q) => q.key === k)!;
         return <g key={k}><line x1={p.x} y1={p.y} x2={p.x + 42} y2={p.y} stroke={s.color} strokeWidth={s.width} strokeDasharray={s.dash || undefined} strokeLinecap="round" />
-          {s.arrow !== "none" && <Arrow x={p.x} y={p.y - 3} dir={1} color={s.color} />}
+          {s.arrow !== "none" && <Arrow x={p.x} y={p.y} dir={1} color={s.color} />}
           <text x={p.x + 52} y={p.y + 4} fontSize={11.5} fill={THEME.text}>{s.label} ({t.count})</text></g>;
       })}
       {(() => { const p = cell(); return <g><line x1={p.x} y1={p.y} x2={p.x + 42} y2={p.y} stroke={UNRESOLVED_STYLE.color} strokeWidth={2.2} strokeDasharray={UNRESOLVED_STYLE.dash} strokeLinecap="round" /><text x={p.x + 52} y={p.y + 4} fontSize={11.5} fill={THEME.text}>Unresolved relationship</text></g>; })()}
@@ -148,10 +156,11 @@ export const legendHeight = (nTypes: number, width: number) => {
 };
 
 /** Self-contained SVG document of the current view: title band, validation summary, the diagram and the legend. */
-export function buildExportSvg(g: TopologyGraph, view: View, opts: { title: string; filtersText: string; hl: Highlight | null; selNode: string | null; selEdge: string | null }): { svg: string; width: number; height: number } {
+export function buildExportSvg(g: TopologyGraph, view: View, opts: { title: string; filtersText: string; hl: Highlight | null; selNode: string | null; selEdge: string | null; rels?: ReadonlySet<string> }): { svg: string; width: number; height: number } {
   const PAD = 28, HEAD = 78;
-  const width = Math.max(view.width + PAD * 2, 900);
-  const lh = legendHeight(g.relationship_types.length, width - PAD * 2);
+  const width = Math.max(view.width + PAD * 2, 1200);
+  const legendTypes = opts.rels ? g.relationship_types.filter((t) => opts.rels!.has(t.key)) : g.relationship_types;     // hidden relationship types are not in the legend either
+  const lh = legendHeight(legendTypes.length, width - PAD * 2);
   const top = HEAD + PAD / 2, diagramH = view.height + 40;
   const height = top + diagramH + lh + PAD;
   const c = g.validation.counts, s = g.summary;
@@ -164,7 +173,7 @@ export function buildExportSvg(g: TopologyGraph, view: View, opts: { title: stri
       <text x={PAD} y={71} fontSize={12} fill={THEME.muted}>{`Validation: ${c.confirmed_problem} confirmed problem · ${c.unresolved} unresolved · ${c.insufficient_data} insufficient data · ${c.valid_independent} valid independent · ${opts.filtersText}`}</text>
       <g transform={`translate(${dx} ${top})`}><Scene view={view} hl={opts.hl} selNode={opts.selNode} selEdge={opts.selEdge} interactive={false} /></g>
       <line x1={PAD} y1={top + diagramH + 4} x2={width - PAD} y2={top + diagramH + 4} stroke={THEME.border} />
-      <LegendSvg x={PAD} y={top + diagramH + 14} width={width - PAD * 2} types={g.relationship_types} />
+      <LegendSvg x={PAD} y={top + diagramH + 14} width={width - PAD * 2} types={legendTypes} />
     </svg>,
   );
   return { svg: `<?xml version="1.0" encoding="UTF-8"?>\n${svg}`, width, height };

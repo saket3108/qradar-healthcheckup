@@ -1,20 +1,20 @@
-/** Pure graph logic of the Technical Topology View: filtering, branch / group collapsing, search, automatic layout, edge geometry and
- *  selection highlighting.  Everything here is derived from the normalized graph served by GET /deployment/topology - no relationship is
+/** Pure graph logic of the Technical Topology View: filtering, branch / group collapsing, focus, search, automatic left-to-right layout, edge routing
+ *  and selection highlighting.  Everything here is derived from the normalized graph served by GET /deployment/topology - no relationship is
  *  ever created on the client. */
 import dagre from "@dagrejs/dagre";
 import type { HostState, IssueCategory, RelKey, TgEdge, TgNode, TopologyGraph } from "@/types";
 
 export const ROLE_COLOR: Record<string, string> = { Console: "#4589ff", EP: "#8a3ffc", EC: "#33b1ff", FP: "#08bdba", DN: "#d12771", "App Host": "#ff832b", Extension: "#f1c21b", Unknown: "#8d8d8d" };
-export const NODE_W = 232, NODE_H = 72;
-const MAX_COLS = 10, SUBROW_GAP = 46;
-const GAP_X = 28, RANK_GAP = 84, LANE_GAP = 72, LANE_HEAD = 30, GRID_GAP = 16, MIN_LANE_COLS = 4;
+export const NODE_W = 260, NODE_H = 84;
+/** Vertical gap between cards of one column, and the horizontal gap between columns (it holds the routing lanes). */
+const NODE_GAP = 18, RANK_GAP = 150, LANE_GAP = 72, LANE_HEAD = 30, GRID_GAP = 16, MIN_LANE_COLS = 4;
 
 export type Lane = "topology" | "unlinked" | "unresolved" | "historical";
 export const LANE_ORDER: Exclude<Lane, "topology">[] = ["unlinked", "unresolved", "historical"];
 export const LANE_TITLE: Record<Exclude<Lane, "topology">, string> = {
   unlinked: "Hosts with no declared relationship",
   unresolved: "Hosts not declared in deployment.xml",
-  historical: "Historical hosts (deleted / removed - not part of the active topology)",
+  historical: "Historical Hosts",
 };
 export const REL_ORDER: RelKey[] = ["event_forwarding", "flow_processing", "data_node_attachment", "management", "component_association", "ha_pairing"];
 export const REL_STYLE: Record<RelKey, { label: string; color: string; dash: string; width: number; arrow: "source" | "both" | "none"; note: string }> = {
@@ -33,7 +33,8 @@ export interface VNode {
   id: string; kind: "host" | "group"; lane: Lane; label: string; sub: string; type: string; role: string; status: HostState; x: number; y: number; w: number; h: number
   host?: TgNode; members: string[]; hiddenBelow: number; branch: boolean; match: boolean; worst: IssueCategory | null; ha: boolean
 }
-export interface Geom { d: string; s: { x: number; y: number; dir: 1 | -1 }; t: { x: number; y: number; dir: 1 | -1 }; mid: { x: number; y: number } }
+/** `s` / `t` are the points where the line meets the source / target card; `dir` is the direction the line leaves the card along (x, or y when `vertical`). */
+export interface Geom { d: string; s: { x: number; y: number; dir: 1 | -1 }; t: { x: number; y: number; dir: 1 | -1 }; mid: { x: number; y: number }; vertical?: boolean; sv?: boolean; tv?: boolean }
 export interface VEdge {
   id: string; source: string; target: string; relationship: RelKey; unresolved: boolean; count: number; ids: string[]; kinds: string[]; structural: boolean; geom: Geom
 }
@@ -42,10 +43,13 @@ export interface View { nodes: VNode[]; edges: VEdge[]; lanes: VLane[]; width: n
 
 export const laneOf = (n: TgNode): Lane => (n.status === "historical" ? "historical" : n.status === "unresolved" ? "unresolved" : n.unlinked ? "unlinked" : "topology");
 
-/** Large graphs start with only the parent chain, HA and the unresolved relationships drawn: the management / association lines would bury it. */
+/** The view starts with the event-processing, flow-processing and data-node relationships only.  Management, component association and HA stay in the
+ *  graph and are one click away.  A deployment that declares none of the primary types starts with every non-HA relationship it has. */
+export const DEFAULT_RELS: readonly RelKey[] = ["event_forwarding", "flow_processing", "data_node_attachment"];
 export function defaultFilters(g: TopologyGraph): TopoFilters {
-  const big = g.edges.length > 150;
-  const rels = new Set<RelKey>(g.relationship_types.map((t) => t.key).filter((k) => !big || (k !== "management" && k !== "component_association")));
+  const present = g.relationship_types.map((t) => t.key);
+  const rels = new Set<RelKey>(present.filter((k) => DEFAULT_RELS.includes(k)));
+  if (!rels.size) present.filter((k) => k !== "ha_pairing").forEach((k) => rels.add(k));
   return { rels, hiddenTypes: new Set(), q: "" };
 }
 export const BIG_TOPOLOGY = 40;
@@ -64,24 +68,87 @@ export function worstByHost(g: TopologyGraph): Map<string, IssueCategory> {
 }
 
 const clip = (v: number, lim: number) => Math.max(-lim, Math.min(lim, v));
-/** Vertical bezier from the bottom (or top) of one card to the other; same-row edges arc above the row so they never cross the cards between. */
-export function edgeGeom(a: { x: number; y: number }, b: { x: number; y: number }, offset: number): Geom {
+type Pt = readonly [number, number];
+export interface Box { x: number; y: number }
+
+/** Polyline with rounded corners. */
+function rounded(raw: Pt[], r = 10): string {
+  const pts = raw.filter((p, i) => i === 0 || p[0] !== raw[i - 1]![0] || p[1] !== raw[i - 1]![1]);
+  let d = `M${pts[0]![0]} ${pts[0]![1]}`;
+  for (let i = 1; i < pts.length - 1; i++) {
+    const [px, py] = pts[i - 1]!, [cx, cy] = pts[i]!, [nx, ny] = pts[i + 1]!;
+    const l1 = Math.hypot(cx - px, cy - py), l2 = Math.hypot(nx - cx, ny - cy), k = Math.min(r, l1 / 2, l2 / 2);
+    d += k < 0.5 ? ` L${cx} ${cy}` : ` L${cx - ((cx - px) / l1) * k} ${cy - ((cy - py) / l1) * k} Q${cx} ${cy} ${cx + ((nx - cx) / l2) * k} ${cy + ((ny - cy) / l2) * k}`;
+  }
+  const last = pts[pts.length - 1]!;
+  return `${d} L${last[0]} ${last[1]}`;
+}
+
+/** Orthogonal route from the right side of `a` to the left side of `b` (b is at least one column to the right).  The vertical runs sit in the gap between
+ *  columns on a lane picked per relationship type, so edges of one parent share a trunk instead of crossing each other.  An edge that skips a column
+ *  runs its long horizontal stretch through a channel between cards, never through one. */
+function forward(a: Box, b: Box, o: { offset: number; lane: number; cards: readonly Box[] }): Geom {
+  const sx = a.x + NODE_W, tx = b.x, sy = a.y + NODE_H / 2 + o.offset, ty = b.y + NODE_H / 2 + o.offset, lane = o.lane - 15;
+  const between = o.cards.filter((c) => c.x >= sx + 20 && c.x + NODE_W <= tx - 20);
+  if (!between.length) {
+    const lx = sx + (tx - sx) / 2 + lane;
+    return { d: rounded([[sx, sy], [lx, sy], [lx, ty], [tx, ty]]), s: { x: sx, y: sy, dir: 1 }, t: { x: tx, y: ty, dir: -1 }, mid: { x: lx, y: (sy + ty) / 2 } };
+  }
+  const pref = (sy + ty) / 2;
+  const blocked = (y: number) => between.some((c) => y > c.y - 6 && y < c.y + NODE_H + 6);
+  const cand = [pref, ...between.flatMap((c) => [c.y - NODE_GAP / 2, c.y + NODE_H + NODE_GAP / 2]), Math.min(...between.map((c) => c.y)) - 24, Math.max(...between.map((c) => c.y)) + NODE_H + 24].filter((y) => !blocked(y));
+  const cy = cand.reduce((best, y) => (Math.abs(y - pref) < Math.abs(best - pref) ? y : best), cand[0]!);
+  const l1 = sx + RANK_GAP / 2 + lane, l2 = tx - RANK_GAP / 2 + lane;
+  return { d: rounded([[sx, sy], [l1, sy], [l1, cy], [l2, cy], [l2, ty], [tx, ty]]), s: { x: sx, y: sy, dir: 1 }, t: { x: tx, y: ty, dir: -1 }, mid: { x: (l1 + l2) / 2, y: cy } };
+}
+
+/** Route between two cards of the left-to-right topology: from the right side of the left card to the left side of the right card, or - for two cards of
+ *  one column - out to the right and back.  `offset` fans out parallel edges between the same two cards, `lane` (0..30) separates relationship types. */
+export function edgeGeom(a: Box, b: Box, o: { offset: number; lane: number; cards: readonly Box[] }): Geom {
+  const side = NODE_W + 20;
+  if (b.x - a.x >= side) return forward(a, b, o);
+  if (a.x - b.x >= side) { const g = forward(b, a, o); return { ...g, s: g.t, t: g.s }; }
+  const x = Math.max(a.x, b.x) + NODE_W, lx = x + 24 + o.lane, ay = a.y + NODE_H / 2 + o.offset, by = b.y + NODE_H / 2 + o.offset;
+  return { d: rounded([[a.x + NODE_W, ay], [lx, ay], [lx, by], [b.x + NODE_W, by]]), s: { x: a.x + NODE_W, y: ay, dir: 1 }, t: { x: b.x + NODE_W, y: by, dir: 1 }, mid: { x: lx, y: (ay + by) / 2 } };
+}
+
+/** Route between a card of the topology and a host in one of the lanes below it: out of the right side of the topology card, down the gap between columns,
+ *  along the channel above the lane row and into the top of the lane host - so the line never crosses a card. */
+export function edgeGeomLane(a: Box & { lane: string }, b: Box & { lane: string }, o: { offset: number; lane: number }): Geom {
+  const aTop = a.lane === "topology", t = aTop ? a : b, l = aTop ? b : a;
+  const sy = t.y + NODE_H / 2 + o.offset, gx = t.x + NODE_W + RANK_GAP / 2 + (o.lane - 15), cy = l.y - 9, lx = l.x + NODE_W / 2;
+  const d = rounded([[t.x + NODE_W, sy], [gx, sy], [gx, cy], [lx, cy], [lx, l.y]]);
+  const mid = { x: gx, y: (sy + cy) / 2 };
+  const card = { x: t.x + NODE_W, y: sy, dir: 1 as const }, lane = { x: lx, y: l.y, dir: -1 as const };
+  return aTop ? { d, s: card, t: lane, mid, tv: true } : { d, s: lane, t: card, mid, sv: true };
+}
+
+/** Vertical bezier from the bottom (or top) of one card to the other, used for the hosts that sit in the lanes below the topology; same-row edges arc above the row. */
+export function edgeGeomVertical(a: { x: number; y: number }, b: { x: number; y: number }, offset: number): Geom {
   const dx = clip(offset, NODE_W / 2 - 14);
   const ax = a.x + NODE_W / 2 + dx, bx = b.x + NODE_W / 2 + dx;
   if (Math.abs(b.y - a.y) < NODE_H / 2) {
     const ay = a.y, h = 34 + Math.min(Math.abs(bx - ax) / 7, 90) + Math.abs(offset) * 1.5;
-    return { d: `M${ax} ${ay} C${ax} ${ay - h} ${bx} ${ay - h} ${bx} ${ay}`, s: { x: ax, y: ay, dir: -1 }, t: { x: bx, y: ay, dir: -1 }, mid: { x: (ax + bx) / 2, y: ay - h * 0.75 } };
+    return { d: `M${ax} ${ay} C${ax} ${ay - h} ${bx} ${ay - h} ${bx} ${ay}`, s: { x: ax, y: ay, dir: -1 }, t: { x: bx, y: ay, dir: -1 }, mid: { x: (ax + bx) / 2, y: ay - h * 0.75 }, vertical: true };
   }
   const down = b.y > a.y;
   const ay = down ? a.y + NODE_H : a.y, by = down ? b.y : b.y + NODE_H;
   const k = Math.max(28, Math.abs(by - ay) / 2);
   const sd: 1 | -1 = down ? 1 : -1;
-  return { d: `M${ax} ${ay} C${ax} ${ay + sd * k} ${bx} ${by - sd * k} ${bx} ${by}`, s: { x: ax, y: ay, dir: sd }, t: { x: bx, y: by, dir: (-sd) as 1 | -1 }, mid: { x: (ax + bx) / 2, y: (ay + by) / 2 } };
+  return { d: `M${ax} ${ay} C${ax} ${ay + sd * k} ${bx} ${by - sd * k} ${bx} ${by}`, s: { x: ax, y: ay, dir: sd }, t: { x: bx, y: by, dir: (-sd) as 1 | -1 }, mid: { x: (ax + bx) / 2, y: (ay + by) / 2 }, vertical: true };
 }
 
-export interface BuildOpts { filters: TopoFilters; collapsed: ReadonlySet<string> }
+export interface BuildOpts {
+  filters: TopoFilters; collapsed: ReadonlySet<string>
+  /** Focus mode: only this host and the hosts it is directly connected to (over the enabled relationship types) are drawn; nothing is collapsed. */
+  focus?: string | null
+  /** Export: lanes that are folded into one group card (e.g. the historical hosts) are left out instead of drawn as that card. */
+  omitCollapsedLanes?: boolean
+}
 
-export function buildView(g: TopologyGraph, { filters, collapsed }: BuildOpts): View {
+export function buildView(g: TopologyGraph, { filters, collapsed: collapsedIn, focus, omitCollapsedLanes }: BuildOpts): View {
+  const focusId = focus && g.nodes.some((n) => n.id === focus) ? focus : null;
+  const collapsed: ReadonlySet<string> = focusId ? new Set() : collapsedIn;
   const q = filters.q.trim().toLowerCase();
   const byId = new Map(g.nodes.map((n) => [n.id, n]));
   const worst = worstByHost(g);
@@ -115,7 +182,9 @@ export function buildView(g: TopologyGraph, { filters, collapsed }: BuildOpts): 
   const hiddenBelow = new Map<string, number>();
   rep.forEach((r) => hiddenBelow.set(r, (hiddenBelow.get(r) ?? 0) + 1));
 
-  const visible = g.nodes.filter((n) => !rep.has(n.id) && !filters.hiddenTypes.has(n.type));
+  const near = new Set<string>(focusId ? [focusId] : []);
+  if (focusId) for (const e of g.edges) if (filters.rels.has(e.relationship) && (e.source === focusId || e.target === focusId)) { near.add(e.source); near.add(e.target); }
+  const visible = g.nodes.filter((n) => !rep.has(n.id) && (n.id === focusId || !filters.hiddenTypes.has(n.type)) && (!focusId || near.has(n.id)));
   const filteredOut = g.nodes.filter((n) => filters.hiddenTypes.has(n.type)).length;
   const lanes = new Map<Lane, TgNode[]>();
   for (const n of visible) lanes.set(laneOf(n), [...(lanes.get(laneOf(n)) ?? []), n]);
@@ -131,6 +200,7 @@ export function buildView(g: TopologyGraph, { filters, collapsed }: BuildOpts): 
     if (!members.length) continue;
     const key = `lane:${lane}`;
     const grouped = collapsed.has(key) && !reveal.has(key) && members.length > 1;
+    if (grouped && omitCollapsedLanes) continue;
     const out: VNode[] = [];
     if (grouped) {
       const id = `group:${lane}`;
@@ -161,8 +231,8 @@ export function buildView(g: TopologyGraph, { filters, collapsed }: BuildOpts): 
   }
   const vedges = [...agg.values()].map(({ edges: _e, ...v }) => v as VEdge);
 
-  // layout: dagre ranks the topology lane from the structural edges; other edges only position hosts that have no structural edge.
-  // It is computed from the unfiltered graph so toggling a relationship filter never moves a host.
+  // layout: dagre ranks the topology lane from the structural edges, left to right (Console > processors > collectors / data nodes); other edges only
+  // position hosts that have no structural edge.  It is computed from the unfiltered graph so toggling a relationship filter never moves a host.
   const top = vnodes;
   const topIds = new Set(top.map((n) => n.id));
   const lay: { source: string; target: string; structural: boolean; ha: boolean }[] = [];
@@ -174,7 +244,7 @@ export function buildView(g: TopologyGraph, { filters, collapsed }: BuildOpts): 
   const hasStruct = new Set(structural.flatMap((e) => [e.source, e.target]));
   const extra = lay.filter((e) => !e.structural && !e.ha && (!hasStruct.has(e.source) || !hasStruct.has(e.target)));
   const dg = new dagre.graphlib.Graph();
-  dg.setGraph({ rankdir: "TB", nodesep: GAP_X, ranksep: RANK_GAP, marginx: 0, marginy: 0, ranker: "network-simplex" });
+  dg.setGraph({ rankdir: "LR", nodesep: NODE_GAP, ranksep: RANK_GAP, marginx: 0, marginy: 0, ranker: "network-simplex" });
   dg.setDefaultEdgeLabel(() => ({}));
   top.forEach((n) => dg.setNode(n.id, { width: n.w, height: n.h }));
   [...structural, ...extra].forEach((e) => dg.setEdge(e.source, e.target));
@@ -183,27 +253,6 @@ export function buildView(g: TopologyGraph, { filters, collapsed }: BuildOpts): 
   top.forEach((n) => { const p = dg.node(n.id)!; n.x = p.x - n.w / 2; n.y = p.y - n.h / 2; minX = Math.min(minX, n.x); minY = Math.min(minY, n.y); });
   if (!top.length) { minX = 0; minY = 0; }
   top.forEach((n) => { n.x -= minX; n.y -= minY; maxX = Math.max(maxX, n.x + n.w); maxY = Math.max(maxY, n.y + n.h); });
-
-  // Wide ranks (e.g. 50 event collectors) are folded into several balanced rows - order along x is kept - so a large deployment stays readable when fitted.
-  {
-    const ranks = new Map<number, VNode[]>();
-    top.forEach((n) => ranks.set(Math.round(n.y), [...(ranks.get(Math.round(n.y)) ?? []), n]));
-    let shift = 0;
-    for (const key of [...ranks.keys()].sort((a, b) => a - b)) {
-      const row = ranks.get(key)!.sort((a, b) => a.x - b.x || a.label.localeCompare(b.label));
-      const sub = Math.ceil(row.length / MAX_COLS), per = Math.ceil(row.length / sub);
-      const center = (Math.min(...row.map((n) => n.x)) + Math.max(...row.map((n) => n.x + n.w))) / 2;
-      for (let r = 0; r < sub; r++) {
-        const chunk = row.slice(r * per, (r + 1) * per);
-        const w = chunk.length * NODE_W + (chunk.length - 1) * GAP_X;
-        chunk.forEach((n, i) => { n.x = center - w / 2 + i * (NODE_W + GAP_X); n.y = key + shift + r * (NODE_H + SUBROW_GAP); });
-      }
-      shift += (sub - 1) * (NODE_H + SUBROW_GAP);
-    }
-    const lo = top.length ? Math.min(...top.map((n) => n.x)) : 0;
-    maxX = 0; maxY = 0;
-    top.forEach((n) => { n.x -= lo; maxX = Math.max(maxX, n.x + n.w); maxY = Math.max(maxY, n.y + n.h); });
-  }
 
   const laneWidth = Math.max(maxX, MIN_LANE_COLS * (NODE_W + GRID_GAP) - GRID_GAP);
   const cols = Math.max(1, Math.floor((laneWidth + GRID_GAP) / (NODE_W + GRID_GAP)));
@@ -217,12 +266,17 @@ export function buildView(g: TopologyGraph, { filters, collapsed }: BuildOpts): 
   }
   maxY = Math.max(maxY, y - 36);
 
-  // geometry; parallel edges between the same two cards are fanned out horizontally
+  // geometry; parallel edges between the same two cards are fanned out, each relationship type has its own routing lane
   const pos = new Map(vnodes.map((n) => [n.id, n]));
+  const cards = vnodes.filter((n) => n.lane === "topology");
   const pairs = new Map<string, VEdge[]>();
   vedges.forEach((e) => { const k = [e.source, e.target].sort().join("|"); pairs.set(k, [...(pairs.get(k) ?? []), e]); });
   pairs.forEach((es) => es.sort((a, b) => REL_ORDER.indexOf(a.relationship) - REL_ORDER.indexOf(b.relationship)).forEach((e, i) => {
-    e.geom = edgeGeom(pos.get(e.source)!, pos.get(e.target)!, (i - (es.length - 1) / 2) * 16);
+    const a = pos.get(e.source)!, b = pos.get(e.target)!, k = i - (es.length - 1) / 2;
+    const o = { offset: clip(k * 12, NODE_H / 2 - 14), lane: Math.max(0, REL_ORDER.indexOf(e.relationship)) * 6 };
+    e.geom = a.lane === "topology" && b.lane === "topology" ? edgeGeom(a, b, { ...o, cards })
+      : a.lane === "topology" || b.lane === "topology" ? edgeGeomLane(a, b, o)
+      : edgeGeomVertical(a, b, k * 16);
   }));
   // keep the shortest, most important edges on top when drawn
   vedges.sort((a, b) => Number(a.unresolved) - Number(b.unresolved) || REL_ORDER.indexOf(b.relationship) - REL_ORDER.indexOf(a.relationship));
@@ -230,14 +284,26 @@ export function buildView(g: TopologyGraph, { filters, collapsed }: BuildOpts): 
 }
 
 export interface Highlight { nodes: Set<string>; edges: Set<string>; upstream: Set<string>; downstream: Set<string>; partner: string | null }
-/** Selecting a host highlights its direct relationships plus everything upstream / downstream along the parent chain; an edge highlights both ends. */
-export function highlightFor(view: View, sel: { node?: string | null; edge?: string | null }): Highlight | null {
+/** Selecting a host highlights its direct relationships plus everything upstream / downstream along the parent chain; an edge highlights both ends.
+ *  With `direct` only the host, its directly connected hosts and the lines between them are highlighted. */
+export function highlightFor(view: View, sel: { node?: string | null; edge?: string | null }, opts: { direct?: boolean } = {}): Highlight | null {
   if (sel.edge) {
     const e = view.edges.find((x) => x.id === sel.edge);
     return e ? { nodes: new Set([e.source, e.target]), edges: new Set([e.id]), upstream: new Set(), downstream: new Set(), partner: null } : null;
   }
   const id = sel.node;
   if (!id || !view.nodes.some((n) => n.id === id)) return null;
+  if (opts.direct) {
+    const nodes = new Set([id]), edges = new Set<string>(), upstream = new Set<string>(), downstream = new Set<string>();
+    let partner: string | null = null;
+    for (const e of view.edges) {
+      if (e.source !== id && e.target !== id) continue;
+      nodes.add(e.source); nodes.add(e.target); edges.add(e.id);
+      if (e.structural) (e.target === id ? upstream : downstream).add(e.target === id ? e.source : e.target);
+      if (e.relationship === "ha_pairing") partner = e.source === id ? e.target : e.source;
+    }
+    return { nodes, edges, upstream, downstream, partner };
+  }
   const st = view.edges.filter((e) => e.structural);
   const reach = (from: string, next: (e: VEdge) => string | null) => {
     const seen = new Set<string>(), stack = [from];

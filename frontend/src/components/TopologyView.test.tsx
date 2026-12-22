@@ -16,6 +16,7 @@ const nodeAt = (h: string) => document.querySelector<SVGGElement>(`[data-testid=
 const dimmed = (h: string) => nodeAt(h)?.getAttribute("opacity") === "0.2";
 const click = (el: Element) => fireEvent.click(el);
 /** The 82 host fixture starts with its processor branches collapsed; most tests need every host on screen. */
+const openValidation = () => fireEvent.click(screen.getByRole("button", { name: "Expand validation details" }));
 const renderExpanded = () => { const r = render(<TopologyWorkspace g={L} />); fireEvent.click(screen.getByRole("button", { name: /Expand all/ })); return r; };   // fireEvent: user-event's mousedown trips d3 handlers in jsdom
 
 describe("Technical Topology View - panels", () => {
@@ -26,6 +27,10 @@ describe("Technical Topology View - panels", () => {
     expect(await screen.findByTestId("topology-workspace")).toBeInTheDocument();
     expect(calls.some((c) => c.path === `/api/assessments/${AID}/deployment/topology`)).toBe(true);
     const vp = screen.getByTestId("validation-panel");
+    const summary = within(vp).getByTestId("validation-summary");                 // compact by default: four numbers, details on demand
+    for (const t of ["Active Hosts", "Unresolved Relationships", "HA Pairs", "Validation Status"]) expect(summary).toHaveTextContent(t);
+    expect(within(vp).queryByText("Total hosts")).toBeNull();
+    openValidation();
     expect(within(vp).getByText("Total hosts").nextSibling).toHaveTextContent(String(S.summary.total_hosts));
     expect(within(vp).getByText("Active hosts").nextSibling).toHaveTextContent(String(S.summary.active_hosts));
     expect(within(vp).getByText("Unlinked hosts")).toBeInTheDocument();
@@ -114,6 +119,7 @@ describe("selection and details", () => {
 
   it("selecting an HA member shows and highlights its partner, with the HA evidence", () => {
     renderExpanded();
+    fireEvent.click(screen.getByRole("checkbox", { name: /^Show HA relationships/ }));       // HA lines are off until asked for
     click(node("ep00"));
     const d = screen.getByRole("region", { name: "Details for ep00" });
     const ha = within(d).getByTestId("details-ha");
@@ -167,23 +173,28 @@ describe("selection and details", () => {
 });
 
 describe("filters, search and collapse", () => {
-  it("the relationship legend filters lines by type", () => {
+  it("the legend filters lines by type; only event / flow / data-node relationships are drawn by default", () => {
     render(<TopologyWorkspace g={S} />);
     const legend = screen.getByTestId("topology-legend");
     const lines = () => document.querySelectorAll("[data-relationship]").length;
-    const before = lines();
-    expect(before).toBe(S.edges.length);
+    const primary = S.edges.filter((e) => ["event_forwarding", "flow_processing", "data_node_attachment"].includes(e.relationship)).length;
+    expect(lines()).toBe(primary);
+    expect(document.querySelectorAll('[data-relationship="management"]')).toHaveLength(0);
+    expect(within(legend).getByRole("checkbox", { name: /^Management/ })).not.toBeChecked();
+    fireEvent.click(within(legend).getByRole("checkbox", { name: /^Management/ }));            // secondary relationships are one click away, nothing was deleted
+    expect(lines()).toBe(S.edges.length);
     fireEvent.click(within(legend).getByRole("checkbox", { name: /^Event forwarding/ }));
     expect(document.querySelectorAll('[data-relationship="event_forwarding"]')).toHaveLength(0);
-    expect(lines()).toBe(before - S.edges.filter((e) => e.relationship === "event_forwarding").length);
+    expect(lines()).toBe(S.edges.length - S.edges.filter((e) => e.relationship === "event_forwarding").length);
     fireEvent.click(within(legend).getByRole("checkbox", { name: /^Event forwarding/ }));
-    expect(lines()).toBe(before);
+    expect(lines()).toBe(S.edges.length);
     for (const t of S.relationship_types) expect(within(legend).getByText(new RegExp(t.label))).toBeInTheDocument();
     expect(within(legend).getByText("Unresolved")).toBeInTheDocument();
   });
 
   it("the host-type filter hides hosts of that type", () => {
     render(<TopologyWorkspace g={S} />);
+    fireEvent.click(screen.getByRole("button", { name: /^Host types/ }));
     const group = screen.getByRole("group", { name: "Host type filter" });
     fireEvent.click(within(group).getByRole("checkbox", { name: /^Event Collector/ }));
     expect(nodeAt("qr-ec01")).toBeNull();
@@ -242,9 +253,72 @@ describe("filters, search and collapse", () => {
   });
 });
 
+describe("selection bar, focus mode and side panels", () => {
+  it("shows upstream and downstream names of the selected host and enables the selection controls", () => {
+    render(<TopologyWorkspace g={S} />);
+    const bar = screen.getByTestId("selection-bar");
+    expect(within(bar).getByRole("button", { name: "Focus on Host" })).toBeDisabled();
+    expect(within(bar).getByRole("button", { name: "Reset Selection" })).toBeDisabled();
+    click(node("qr-ep01"));
+    expect(screen.getByTestId("selection-summary")).toHaveTextContent(/qr-ep01.*Upstream: qr-console01.*Downstream: qr-ec01/);
+    expect(within(bar).getByRole("button", { name: "Focus on Host" })).toBeEnabled();
+    fireEvent.click(within(bar).getByRole("button", { name: "Reset Selection" }));
+    expect(screen.queryByRole("region", { name: "Details for qr-ep01" })).toBeNull();
+  });
+
+  it("Show Direct Connections dims everything but the host's direct neighbours; Show All Relationships restores the full chain", () => {
+    renderExpanded();
+    click(node("ec05"));
+    expect(dimmed("console")).toBe(false);                                   // whole upstream chain
+    fireEvent.click(screen.getByRole("button", { name: "Show Direct Connections" }));
+    expect(dimmed("ep05")).toBe(false);
+    expect(dimmed("console")).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Show All Relationships" }));
+    expect(dimmed("console")).toBe(false);
+  });
+
+  it("Focus on Host keeps only the host and its direct connections, hides the rest and can be left again", () => {
+    renderExpanded();
+    click(node("ep05"));
+    fireEvent.click(screen.getByRole("button", { name: "Focus on Host" }));
+    const kids = L.nodes.find((n) => n.hostname === "ep05")!.downstream.length;
+    expect(screen.getByTestId("focus-banner")).toHaveTextContent("ep05");
+    expect(document.querySelectorAll("[data-node-id]")).toHaveLength(kids + 2);       // host + Console + its collectors
+    expect(nodeAt("ep06")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Exit Focus" }));
+    expect(nodeAt("ep06")).not.toBeNull();
+    expect(screen.queryByTestId("focus-banner")).toBeNull();
+  });
+
+  it("the validation panel and the host-details panel both collapse", () => {
+    render(<TopologyWorkspace g={S} />);
+    expect(screen.getByTestId("validation-summary")).toBeInTheDocument();
+    openValidation();
+    fireEvent.click(screen.getByRole("button", { name: "Collapse validation details" }));
+    expect(screen.getByTestId("validation-summary")).toBeInTheDocument();
+    click(node("qr-ep01"));
+    fireEvent.click(screen.getByRole("button", { name: "Collapse host details" }));
+    expect(screen.queryByRole("region", { name: "Details for qr-ep01" })).toBeNull();
+    expect(screen.getByTestId("selection-summary")).toHaveTextContent("qr-ep01");     // the selection is still readable in the toolbar
+    fireEvent.click(screen.getByRole("button", { name: "Expand host details" }));
+    expect(screen.getByRole("region", { name: "Details for qr-ep01" })).toBeInTheDocument();
+  });
+
+  it("choosing a search result selects the host and opens its details", async () => {
+    renderExpanded();
+    await userEvent.type(screen.getByTestId("topology-search"), "ec1");
+    const list = screen.getByTestId("search-results");
+    expect(within(list).getAllByRole("button").length).toBeLessThanOrEqual(8);
+    fireEvent.click(within(list).getByRole("button", { name: /^ec12/ }));
+    expect(screen.getByRole("region", { name: "Details for ec12" })).toBeInTheDocument();
+    expect(screen.queryByTestId("search-results")).toBeNull();
+  });
+});
+
 describe("validation panel", () => {
   it("lists the four validation categories with counts, and unresolved items are not shown as faults", () => {
     renderExpanded();
+    openValidation();
     const vp = screen.getByTestId("validation-panel");
     for (const t of ["Confirmed configuration problems", "Unresolved relationships", "Insufficient data", "Valid independent components"]) expect(within(vp).getByRole("button", { name: new RegExp(t) })).toBeInTheDocument();
     expect(within(vp).getByTestId("issues-unresolved")).toHaveTextContent(String(L.validation.counts.unresolved));
@@ -255,6 +329,7 @@ describe("validation panel", () => {
 
   it("shows a confirmed problem from the data (unknown host id) and opens a category on click", () => {
     render(<TopologyWorkspace g={S} />);
+    openValidation();
     const vp = screen.getByTestId("validation-panel");
     expect(within(vp).getByTestId("issue-unknown_host_id")).toHaveTextContent("999");
     fireEvent.click(within(vp).getByTestId("issues-valid_independent"));
@@ -264,6 +339,7 @@ describe("validation panel", () => {
   it("clicking an issue selects and reveals the affected host", () => {
     renderExpanded();
     click(screen.getByTestId("toggle-ep05"));
+    openValidation();
     fireEvent.click(within(screen.getByTestId("validation-panel")).getByTestId("issue-no_relationship_declared"));
     expect(screen.getByRole("region", { name: "Details for lonely-ec" })).toBeInTheDocument();
   });
@@ -301,6 +377,23 @@ describe("export", () => {
     expect(text).toContain("Validation:");
     expect(text).not.toContain('data-relationship="event_forwarding"');
     expect(text).toContain('data-relationship="flow_processing"');
+  });
+
+  it("the SVG export keeps hidden relationship types hidden and offers the full graph with every branch expanded", async () => {
+    let blob: Blob | null = null;
+    vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: vi.fn((b: Blob) => { blob = b; return "blob:x"; }), revokeObjectURL: vi.fn() }));
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    const text = async () => new Promise<string>((ok) => { const r = new FileReader(); r.onload = () => ok(String(r.result)); r.readAsText(blob!); });
+    render(<TopologyWorkspace g={L} />);                                       // large deployment: branches start collapsed
+    fireEvent.click(screen.getByRole("button", { name: "Export SVG" }));
+    const folded = await text();
+    expect(folded).not.toContain('data-relationship="management"');
+    expect(folded).not.toContain("ec05");
+    fireEvent.click(screen.getByRole("checkbox", { name: "Export full graph" }));
+    fireEvent.click(screen.getByRole("button", { name: "Export SVG" }));
+    const full = await text();
+    expect(full).toContain("ec05");
+    expect(full).not.toContain('data-relationship="management"');
   });
 
   it("PNG export renders the same SVG on a canvas and downloads a PNG", async () => {

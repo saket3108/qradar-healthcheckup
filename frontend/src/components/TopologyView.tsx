@@ -1,13 +1,14 @@
 /** Technical Topology View: three panels (deployment validation | interactive topology | selected host / relationship) over the normalized
- *  graph served by GET /deployment/topology.  Nothing is drawn that deployment.xml (or the HA engine) does not state. */
-import { select, zoom, zoomIdentity, type ZoomBehavior } from "d3";
-import { AlertTriangle, CheckCircle2, ChevronDown, Download, HelpCircle, Info, Maximize2, Minimize2, RotateCcw, Search, X, XCircle, ZoomIn, ZoomOut } from "lucide-react";
+ *  graph served by GET /deployment/topology.  Nothing is drawn that deployment.xml (or the HA engine) does not state.  Both side panels collapse
+ *  to leave the room to the diagram. */
+import { select, zoom, zoomIdentity, zoomTransform, type ZoomBehavior } from "d3";
+import { AlertTriangle, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, Crosshair, Download, HelpCircle, Info, Maximize2, Minimize2, RotateCcw, Search, X, XCircle, ZoomIn, ZoomOut } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { buildExportSvg, downloadPng, downloadSvg, MARKER, Scene, THEME } from "@/components/TopologyCanvas";
 import { Badge } from "@/components/ui/badges";
 import { Button } from "@/components/ui/button";
 import { useDeploymentTopology } from "@/lib/queries";
-import { branchHosts, buildView, defaultCollapsed, defaultFilters, edgesOfHost, highlightFor, ISSUE_RANK, laneOf, REL_ORDER, REL_STYLE, revealHost, ROLE_COLOR, UNRESOLVED_STYLE, type TopoFilters, type View } from "@/lib/topologyGraph";
+import { branchHosts, buildView, DEFAULT_RELS, defaultCollapsed, defaultFilters, edgesOfHost, highlightFor, ISSUE_RANK, laneOf, REL_ORDER, REL_STYLE, revealHost, ROLE_COLOR, UNRESOLVED_STYLE, type TopoFilters, type View } from "@/lib/topologyGraph";
 import { cn } from "@/lib/utils";
 import type { IssueCategory, RelKey, TgEdge, TgIssue, TgNode, TopologyGraph } from "@/types";
 
@@ -33,15 +34,30 @@ function Row({ k, children }: { k: string; children: ReactNode }) {
 const linkBtn = "rounded text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
 /* ------------------------------------------------------------------------------------------------ left: validation */
-function ValidationPanel({ g, names, onIssue }: { g: TopologyGraph; names: Map<string, string>; onIssue: (i: TgIssue) => void }) {
+function ValidationPanel({ g, names, onIssue, expanded, onToggle }: { g: TopologyGraph; names: Map<string, string>; onIssue: (i: TgIssue) => void; expanded: boolean; onToggle: () => void }) {
   const [open, setOpen] = useState<Record<string, boolean>>({ confirmed_problem: true, unresolved: true });
   const s = g.summary, c = g.validation.counts;
   const stat = (label: string, value: ReactNode, tone?: string) => <div className="rounded-md border bg-card/60 p-2"><div className="label-caps">{label}</div><div className={cn("text-lg font-semibold tabular-nums", tone)}>{value}</div></div>;
   const ha = s.ha;
+  const status = <Badge tone={g.validation.status === "OK" ? "ok" : g.validation.status === "REVIEW" ? "medium" : "critical"}>{g.validation.status === "OK" ? "No open findings" : g.validation.status === "REVIEW" ? "Needs review" : "Problems found"}</Badge>;
+  const toggle = <Button variant="ghost" size="icon" className="size-7 shrink-0" onClick={onToggle} aria-expanded={expanded} aria-label={expanded ? "Collapse validation details" : "Expand validation details"}>{expanded ? <ChevronLeft /> : <ChevronRight />}</Button>;
+  if (!expanded) {
+    const row = (label: string, value: ReactNode, tone?: string) => <div className="flex items-center justify-between gap-2 rounded-md border bg-card/60 px-2 py-1.5 text-xs"><span className="text-muted-foreground">{label}</span><span className={cn("font-semibold tabular-nums", tone)}>{value}</span></div>;
+    return (
+      <aside className="space-y-2" aria-label="Deployment validation" data-testid="validation-panel">
+        <div className="flex items-center justify-between gap-1"><h3 className="text-sm font-semibold">Deployment validation</h3>{toggle}</div>
+        <div className="space-y-1.5" data-testid="validation-summary">
+          {row("Active Hosts", s.active_hosts)}
+          {row("Unresolved Relationships", s.unresolved_relationships, s.unresolved_relationships ? "text-sev-medium" : undefined)}
+          {row("HA Pairs", ha.configured ? ha.pairs : ha.conclusion === "unknown" ? "?" : 0)}
+          <div className="flex items-center justify-between gap-2 rounded-md border bg-card/60 px-2 py-1.5 text-xs"><span className="text-muted-foreground">Validation Status</span>{status}</div>
+        </div>
+      </aside>
+    );
+  }
   return (
     <aside className="space-y-3" aria-label="Deployment validation" data-testid="validation-panel">
-      <div className="flex items-center justify-between"><h3 className="text-sm font-semibold">Deployment validation</h3>
-        <Badge tone={g.validation.status === "OK" ? "ok" : g.validation.status === "REVIEW" ? "medium" : "critical"}>{g.validation.status === "OK" ? "No open findings" : g.validation.status === "REVIEW" ? "Needs review" : "Problems found"}</Badge></div>
+      <div className="flex items-center justify-between gap-1"><h3 className="text-sm font-semibold">Deployment validation</h3><div className="flex items-center gap-1">{status}{toggle}</div></div>
       <div className="rounded-md border bg-card/60 p-2 text-xs" data-testid="validation-config">
         <div className="label-caps mb-1">Deployment configuration</div>
         {s.deployment_configuration.file ? <>
@@ -186,6 +202,10 @@ function EdgeDetails({ g, ids, names, onSelect, onClose }: { g: TopologyGraph; i
 
 /* ------------------------------------------------------------------------------------------------ center + orchestration */
 type Tf = { k: number; x: number; y: number };
+/** "Fit" never zooms out below this: a very large deployment is panned instead of shrunk until the host cards are unreadable. */
+const MIN_FIT = 0.8, MAX_FIT = 1.15;
+const PRIMARY_RELS = REL_ORDER.filter((k) => DEFAULT_RELS.includes(k));
+const SECONDARY_RELS = REL_ORDER.filter((k) => !DEFAULT_RELS.includes(k) && k !== "ha_pairing");
 
 export function TopologyView({ id }: { id: string }) {
   const q = useDeploymentTopology(id, true);
@@ -197,34 +217,54 @@ export function TopologyView({ id }: { id: string }) {
   return <TopologyWorkspace key={`${id}:${ver.current.n}`} g={q.data} />;
 }
 
+const GRID: Record<string, string> = {
+  "c-c": "xl:grid-cols-[230px_minmax(0,1fr)_44px]", "c-o": "xl:grid-cols-[230px_minmax(0,1fr)_320px]",
+  "o-c": "xl:grid-cols-[330px_minmax(0,1fr)_44px]", "o-o": "xl:grid-cols-[330px_minmax(0,1fr)_320px]",
+};
+
 export function TopologyWorkspace({ g }: { g: TopologyGraph }) {
   const names = useMemo(() => new Map(g.nodes.map((n) => [n.id, n.hostname])), [g]);
   const [filters, setFilters] = useState<TopoFilters>(() => defaultFilters(g));
   const [collapsed, setCollapsed] = useState<Set<string>>(() => defaultCollapsed(g));
   const [selNode, setSelNode] = useState<string | null>(null);
   const [selEdge, setSelEdge] = useState<string | null>(null);
+  const [focusId, setFocusId] = useState<string | null>(null);
+  const [direct, setDirect] = useState(false);
+  const [leftOpen, setLeftOpen] = useState(false);
+  const [rightOpen, setRightOpen] = useState(true);
+  const [typesOpen, setTypesOpen] = useState(false);
+  const [fullExport, setFullExport] = useState(false);
+  const [showResults, setShowResults] = useState(false);
   const [tf, setTf] = useState<Tf>({ k: 1, x: 0, y: 0 });
   const [error, setError] = useState<string | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
   const zb = useRef<ZoomBehavior<SVGSVGElement, unknown> | null>(null);
+  const mounted = useRef(false);
 
-  const view: View = useMemo(() => buildView(g, { filters, collapsed }), [g, filters, collapsed]);
+  const view: View = useMemo(() => buildView(g, { filters, collapsed, focus: focusId }), [g, filters, collapsed, focusId]);
   const selectedEdgeIds = useMemo(() => (selEdge ? view.edges.find((e) => e.id === selEdge)?.ids ?? [] : []), [view, selEdge]);
-  const hl = useMemo(() => {
-    const h = highlightFor(view, { node: selNode, edge: selEdge });
-    if (h || !view.matches.size) return h;
-    const ids = new Set<string>([...view.matches].map((m) => view.rep.get(m) ?? m));
-    return { nodes: ids, edges: new Set(view.edges.filter((e) => ids.has(e.source) || ids.has(e.target)).map((e) => e.id)), upstream: new Set<string>(), downstream: new Set<string>(), partner: null };
-  }, [view, selNode, selEdge]);
+  const highlightOf = (v: View) => {
+    const h = highlightFor(v, { node: selNode, edge: selEdge }, { direct });
+    if (h || !v.matches.size) return h;
+    const ids = new Set<string>([...v.matches].map((m) => v.rep.get(m) ?? m));
+    return { nodes: ids, edges: new Set(v.edges.filter((e) => ids.has(e.source) || ids.has(e.target)).map((e) => e.id)), upstream: new Set<string>(), downstream: new Set<string>(), partner: null };
+  };
+  const hl = useMemo(() => highlightOf(view), [view, selNode, selEdge, direct]);   // eslint-disable-line react-hooks/exhaustive-deps
   const size = () => ({ w: box.current?.clientWidth || 900, h: box.current?.clientHeight || 620 });
 
+  /** Fit the diagram to the canvas, but never below a readable zoom: a graph that is still too big is aligned left and centred on its root, and panned. */
   const fit = useCallback((v: View = view) => {
     const sv = svgRef.current, z = zb.current;
     if (!sv || !z) return;
     const { w, h } = size();
-    const k = Math.min(1.1, Math.max(0.05, Math.min((w - 40) / v.width, (h - 40) / v.height)));
-    select(sv).call(z.transform, zoomIdentity.translate((w - v.width * k) / 2, Math.max(20, (h - v.height * k) / 2)).scale(k));
+    const k = Math.min(MAX_FIT, Math.max(MIN_FIT, Math.min((w - 40) / v.width, (h - 40) / v.height)));
+    const cards = v.nodes.filter((n) => n.lane === "topology");
+    const left = cards.length ? Math.min(...cards.map((n) => n.x)) : 0, roots = cards.filter((n) => n.x === left);
+    const rootY = roots.length ? roots.reduce((a, n) => a + n.y + n.h / 2, 0) / roots.length : v.height / 2;
+    const tx = v.width * k + 40 <= w ? (w - v.width * k) / 2 : 20;
+    const ty = v.height * k + 40 <= h ? (h - v.height * k) / 2 : Math.min(20, Math.max(h - v.height * k - 20, h / 2 - rootY * k));
+    select(sv).call(z.transform, zoomIdentity.translate(tx, ty).scale(k));
   }, [view]);
 
   useEffect(() => {
@@ -232,60 +272,123 @@ export function TopologyWorkspace({ g }: { g: TopologyGraph }) {
     if (!sv) return;
     const z = zoom<SVGSVGElement, unknown>().scaleExtent([0.04, 3]).extent(() => [[0, 0], [box.current?.clientWidth || 900, box.current?.clientHeight || 620]]).on("zoom", (ev) => setTf({ k: ev.transform.k, x: ev.transform.x, y: ev.transform.y }));
     zb.current = z;
-    select(sv).call(z).on("dblclick.zoom", null);
-    return () => { select(sv).on(".zoom", null); };
+    select(sv).call(z).on("dblclick.zoom", null).on("wheel.zoom", null);
+    // wheel scrolls the diagram (shift: sideways); Ctrl / Cmd + wheel and trackpad pinch zoom
+    const onWheel = (ev: WheelEvent) => {
+      ev.preventDefault();
+      const r = sv.getBoundingClientRect();
+      if (ev.ctrlKey || ev.metaKey) select(sv).call(z.scaleBy, Math.pow(2, -ev.deltaY * 0.01), [ev.clientX - r.left, ev.clientY - r.top]);
+      else { const k = zoomTransform(sv).k; select(sv).call(z.translateBy, -(ev.shiftKey ? ev.deltaY : ev.deltaX) / k, ev.shiftKey ? 0 : -ev.deltaY / k); }
+    };
+    sv.addEventListener("wheel", onWheel, { passive: false });
+    return () => { select(sv).on(".zoom", null); sv.removeEventListener("wheel", onWheel); };
   }, []);
   // fit once on arrival; later changes (filters, collapsing) keep the user's pan / zoom
   useEffect(() => { fit(view); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
+  // collapsing or opening a side panel changes the canvas width: use the room
+  useEffect(() => {
+    if (!mounted.current) { mounted.current = true; return; }
+    const t = setTimeout(() => fit(), 60);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [leftOpen, rightOpen]);
 
   const zoomBy = (f: number) => { const sv = svgRef.current, z = zb.current; if (sv && z) select(sv).call(z.scaleBy, f); };
-  const focus = useCallback((hostId: string, v: View) => {
+  const centerOn = useCallback((hostId: string, v: View) => {
     const sv = svgRef.current, z = zb.current;
     const nid = v.rep.get(hostId) ?? hostId, n = v.nodes.find((x) => x.id === nid);
     if (sv && z && n) select(sv).call(z.translateTo, n.x + n.w / 2, n.y + n.h / 2);
   }, []);
+  const refit = (v: View, center?: string | null) => setTimeout(() => { fit(v); if (center) centerOn(center, v); }, 0);
 
   const selectHost = useCallback((hostId: string | null, opts: { reveal?: boolean; center?: boolean } = {}) => {
     setSelEdge(null);
     if (!hostId) { setSelNode(null); return; }
     let c = collapsed;
-    if (opts.reveal) { c = revealHost(g, collapsed, hostId); if (c.size !== collapsed.size || [...c].some((x) => !collapsed.has(x))) setCollapsed(c); }
+    if (opts.reveal) { c = revealHost(g, collapsed, hostId); if (c.size !== collapsed.size || [...c].some((x) => !collapsed.has(x))) setCollapsed(c); setRightOpen(true); }
+    const foc = focusId && opts.reveal ? hostId : focusId;      // in focus mode, navigating to another host moves the focus with it
+    if (foc !== focusId) setFocusId(foc);
     setSelNode(hostId);
-    if (opts.center) { const v = c === collapsed ? view : buildView(g, { filters, collapsed: c }); setTimeout(() => focus(hostId, v), 0); }
-  }, [g, collapsed, view, filters, focus]);
+    if (opts.center) {
+      const v = c === collapsed && foc === focusId ? view : buildView(g, { filters, collapsed: c, focus: foc });
+      setTimeout(() => { if (foc !== focusId) fit(v); centerOn(hostId, v); }, 0);
+    }
+  }, [g, collapsed, view, filters, focusId, fit, centerOn]);
   const selectEdge = (eid: string) => { setSelNode(null); setSelEdge(eid); };
   const toggle = (key: string) => setCollapsed((c) => { const n = new Set(c); if (n.has(key)) n.delete(key); else n.add(key); return n; });
 
+  const enterFocus = () => { if (!selNode) return; setSelEdge(null); setFocusId(selNode); refit(buildView(g, { filters, collapsed, focus: selNode }), selNode); };
+  const exitFocus = () => { setFocusId(null); refit(buildView(g, { filters, collapsed }), selNode); };
+  const resetSelection = () => { const was = focusId; setSelNode(null); setSelEdge(null); setFocusId(null); if (was) refit(buildView(g, { filters, collapsed })); };
+
   const onIssue = (i: TgIssue) => { const h = i.hosts.find((x) => names.has(x)); if (h) selectHost(h, { reveal: true, center: true }); };
   const typeCounts = useMemo(() => { const m = new Map<string, number>(); g.nodes.forEach((n) => m.set(n.type, (m.get(n.type) ?? 0) + 1)); return [...m.entries()].sort((a, b) => b[1] - a[1]); }, [g]);
+  const results = useMemo(() => g.nodes.filter((n) => view.matches.has(n.id)).sort((a, b) => a.hostname.localeCompare(b.hostname)), [g, view.matches]);
   const relOn = (k: RelKey) => filters.rels.has(k);
   const toggleRel = (k: RelKey) => setFilters((f) => { const r = new Set(f.rels); if (r.has(k)) r.delete(k); else r.add(k); return { ...f, rels: r }; });
   const toggleType = (t: string) => setFilters((f) => { const r = new Set(f.hiddenTypes); if (r.has(t)) r.delete(t); else r.add(t); return { ...f, hiddenTypes: r }; });
   const branches = useMemo(() => new Set(branchHosts(g)), [g]);
   const collapsible = g.nodes.filter((n) => branches.has(n.id) && n.upstream.length > 0 && laneOf(n) === "topology").map((n) => n.id);
   const anyCollapsed = collapsible.some((x) => collapsed.has(x));
-  const reset = () => { const f = defaultFilters(g), c = defaultCollapsed(g); setFilters(f); setCollapsed(c); setSelNode(null); setSelEdge(null); setTimeout(() => fit(buildView(g, { filters: f, collapsed: c })), 0); };
+  const reset = () => {
+    const f = defaultFilters(g), c = defaultCollapsed(g);
+    setFilters(f); setCollapsed(c); setSelNode(null); setSelEdge(null); setFocusId(null); setDirect(false);
+    setTimeout(() => fit(buildView(g, { filters: f, collapsed: c })), 0);
+  };
 
-  const filtersText = `Relationships: ${[...filters.rels].map((k) => REL_STYLE[k].label).join(", ") || "none"}${filters.hiddenTypes.size ? ` · hidden types: ${[...filters.hiddenTypes].join(", ")}` : ""}${filters.q ? ` · search "${filters.q}"` : ""}`;
-  const exportSvg = () => buildExportSvg(g, view, { title: "QRadar deployment - technical topology", filtersText, hl, selNode, selEdge });
+  /** The export is the whole diagram at 1:1 (never the viewport), with the current filters.  Folded historical hosts are left out unless their group is open;
+   *  "full graph" additionally opens every collapsed branch. */
+  const exportSvg = () => {
+    const keep = fullExport ? new Set([...collapsed].filter((k) => k.startsWith("lane:"))) : collapsed;
+    const ev = buildView(g, { filters, collapsed: keep, focus: focusId, omitCollapsedLanes: true });
+    const filtersText = `Relationships: ${[...filters.rels].map((k) => REL_STYLE[k].label).join(", ") || "none"}${filters.hiddenTypes.size ? ` · hidden types: ${[...filters.hiddenTypes].join(", ")}` : ""}${focusId ? ` · focus: ${names.get(focusId)}` : ""}${filters.q ? ` · search "${filters.q}"` : ""}`;
+    return buildExportSvg(g, ev, { title: "QRadar deployment - technical topology", filtersText, hl: highlightOf(ev), selNode, selEdge, rels: filters.rels });
+  };
   const doSvg = () => { try { setError(null); downloadSvg(exportSvg().svg, "deployment-topology.svg"); } catch (e) { setError((e as Error).message); } };
   const doPng = async () => { try { setError(null); const x = exportSvg(); await downloadPng(x.svg, x.width, x.height, "deployment-topology.png"); } catch (e) { setError((e as Error).message); } };
 
   const selected = selNode ? g.nodes.find((n) => n.id === selNode) ?? null : null;
   const hidden = g.nodes.length - view.nodes.reduce((a, n) => a + (n.kind === "group" ? n.members.length : 1), 0);
   const empty = g.nodes.length === 0;
+  const hiddenRels = selected ? edgesOfHost(g, selected.id).filter((e) => !filters.rels.has(e.relationship)).length : 0;
+  const nameList = (ids: string[]) => (ids.length ? `${ids.slice(0, 4).map((i) => names.get(i) ?? i).join(", ")}${ids.length > 4 ? ` +${ids.length - 4}` : ""}` : "—");
+
+  const relChip = (k: RelKey) => {
+    const t = g.relationship_types.find((x) => x.key === k) ?? (k === "ha_pairing" ? { count: 0 } : null);     // the HA switch is always offered; it is disabled when no HA line exists
+    if (!t) return null;
+    const label = k === "ha_pairing" ? "Show HA relationships" : REL_STYLE[k].label;
+    return (
+      <label key={k} className={cn("flex cursor-pointer items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs transition-colors focus-within:ring-2 focus-within:ring-ring", relOn(k) ? "border-primary/50 bg-primary/10" : "opacity-60 hover:opacity-100")} title={REL_STYLE[k].note}>
+        <input type="checkbox" className="sr-only" checked={relOn(k)} disabled={t.count === 0} onChange={() => toggleRel(k)} aria-label={`${label} (${t.count})`} />
+        <Dash rel={k} />{label} <span className="text-muted-foreground">({t.count})</span></label>
+    );
+  };
+  const hiddenTypeCount = filters.hiddenTypes.size;
 
   return (
-    <div className="grid gap-4 xl:grid-cols-[300px_minmax(0,1fr)_340px]" data-testid="topology-workspace">
-      <div className="card-surface max-h-[820px] overflow-auto p-3"><ValidationPanel g={g} names={names} onIssue={onIssue} /></div>
+    <div className={cn("grid gap-4", GRID[`${leftOpen ? "o" : "c"}-${rightOpen ? "o" : "c"}`])} data-testid="topology-workspace">
+      <div className="card-surface max-h-[820px] min-w-0 overflow-auto p-3"><ValidationPanel g={g} names={names} onIssue={onIssue} expanded={leftOpen} onToggle={() => setLeftOpen((o) => !o)} /></div>
 
       <div className="card-surface min-w-0 overflow-hidden">
         <div className="space-y-2 border-b p-2">
           <div className="flex flex-wrap items-center gap-2">
-            <label className="relative min-w-[190px] flex-1"><span className="sr-only">Search hosts</span><Search className="pointer-events-none absolute left-2.5 top-2.5 size-4 text-muted-foreground" />
-              <input value={filters.q} onChange={(e) => setFilters((f) => ({ ...f, q: e.target.value }))} placeholder="Search hostname, IP or host ID"
-                onKeyDown={(e) => { if (e.key === "Enter") { const m = [...view.matches][0]; if (m) selectHost(m, { reveal: true, center: true }); } }}
-                className="h-9 w-full rounded-md border bg-background pl-8 pr-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" data-testid="topology-search" /></label>
+            <div className="relative min-w-[190px] flex-1" onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setShowResults(false); }}>
+              <label className="relative block"><span className="sr-only">Search hosts</span><Search className="pointer-events-none absolute left-2.5 top-2.5 size-4 text-muted-foreground" />
+                <input value={filters.q} onChange={(e) => { setFilters((f) => ({ ...f, q: e.target.value })); setShowResults(true); }} placeholder="Search hostname, IP or host ID"
+                  onKeyDown={(e) => {
+                    if (e.key === "Escape") setShowResults(false);
+                    if (e.key === "Enter") { const m = [...view.matches][0]; if (m) { setShowResults(false); selectHost(m, { reveal: true, center: true }); } }
+                  }}
+                  className="h-9 w-full rounded-md border bg-background pl-8 pr-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" data-testid="topology-search" /></label>
+              {showResults && filters.q && results.length > 0 && (
+                <ul className="absolute left-0 top-10 z-20 max-h-64 w-full min-w-[260px] overflow-auto rounded-md border bg-background p-1 shadow-lg" aria-label="Search results" data-testid="search-results">
+                  {results.slice(0, 8).map((n) => (
+                    <li key={n.id}><button type="button" className="flex w-full flex-col rounded px-2 py-1 text-left text-xs hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => { setShowResults(false); selectHost(n.id, { reveal: true, center: true }); }}>
+                      <span className="break-all font-medium">{n.hostname}</span><span className="text-muted-foreground">{[n.ip, n.type, `ID ${n.id}`].filter(Boolean).join(" · ")}</span></button></li>))}
+                  {results.length > 8 && <li className="px-2 py-1 text-[11px] text-muted-foreground">{results.length - 8} more - refine the search</li>}
+                </ul>)}
+            </div>
             {filters.q && <span className="text-xs text-muted-foreground" data-testid="search-count">{view.matches.size} match{view.matches.size === 1 ? "" : "es"}</span>}
             <div className="ml-auto flex flex-wrap items-center gap-1">
               <Button size="icon" variant="outline" className="size-8" aria-label="Zoom in" onClick={() => zoomBy(1.3)}><ZoomIn /></Button>
@@ -296,26 +399,46 @@ export function TopologyWorkspace({ g }: { g: TopologyGraph }) {
                 {anyCollapsed ? <Maximize2 /> : <Minimize2 />}{anyCollapsed ? "Expand all" : "Collapse branches"}</Button>}
               <Button size="sm" variant="outline" onClick={doSvg} aria-label="Export SVG"><Download />SVG</Button>
               <Button size="sm" variant="outline" onClick={() => void doPng()} aria-label="Export PNG"><Download />PNG</Button>
+              <label className="flex cursor-pointer items-center gap-1 text-[11px] text-muted-foreground" title="Export every branch expanded instead of the branches currently folded on screen">
+                <input type="checkbox" className="size-3.5 accent-primary" checked={fullExport} onChange={(e) => setFullExport(e.target.checked)} aria-label="Export full graph" />Full graph</label>
             </div>
           </div>
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5" role="group" aria-label="Relationship legend and filter" data-testid="topology-legend">
+
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5" role="group" aria-label="Relationship legend and filter" data-testid="topology-legend">
             <span className="label-caps">Relationships</span>
-            {REL_ORDER.filter((k) => g.relationship_types.some((t) => t.key === k)).map((k) => {
-              const t = g.relationship_types.find((x) => x.key === k)!;
-              return <label key={k} className={cn("flex cursor-pointer items-center gap-1.5 text-xs", !relOn(k) && "opacity-50")} title={REL_STYLE[k].note}>
-                <input type="checkbox" className="size-3.5 accent-primary" checked={relOn(k)} onChange={() => toggleRel(k)} aria-label={`${REL_STYLE[k].label} (${t.count})`} />
-                <Dash rel={k} />{REL_STYLE[k].label} <span className="text-muted-foreground">({t.count})</span></label>;
-            })}
+            {PRIMARY_RELS.map(relChip)}
+            {SECONDARY_RELS.some((k) => g.relationship_types.some((t) => t.key === k)) && <><span className="mx-1 h-4 w-px bg-border" aria-hidden /><span className="text-[11px] text-muted-foreground">Hidden by default</span>{SECONDARY_RELS.map(relChip)}</>}
+            <span className="mx-1 h-4 w-px bg-border" aria-hidden />{relChip("ha_pairing")}
+            <span className="mx-1 h-4 w-px bg-border" aria-hidden />
             <span className="flex items-center gap-1.5 text-xs" title="A relationship whose far end or host cannot be fully resolved"><Dash unresolved />Unresolved</span>
+            <button type="button" className="ml-auto flex items-center gap-1 rounded text-xs text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-expanded={typesOpen} onClick={() => setTypesOpen((o) => !o)}>
+              Host types{hiddenTypeCount ? ` (${hiddenTypeCount} hidden)` : ""}<ChevronDown className={cn("size-3.5 transition-transform", typesOpen && "rotate-180")} /></button>
           </div>
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5" role="group" aria-label="Host type filter">
-            <span className="label-caps">Host types</span>
+          {typesOpen && <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5" role="group" aria-label="Host type filter">
             {typeCounts.map(([t, n]) => <label key={t} className={cn("flex cursor-pointer items-center gap-1.5 text-xs", filters.hiddenTypes.has(t) && "opacity-50")}>
               <input type="checkbox" className="size-3.5 accent-primary" checked={!filters.hiddenTypes.has(t)} onChange={() => toggleType(t)} aria-label={`${t} (${n})`} />{t} <span className="text-muted-foreground">({n})</span></label>)}
+          </div>}
+
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-md border bg-card/40 px-2 py-1.5" role="group" aria-label="Selection and focus" data-testid="selection-bar">
+            <div className="min-w-0 flex-1 text-xs">
+              {focusId && <span className="mr-2 rounded bg-primary/15 px-1.5 py-0.5 font-semibold text-primary" data-testid="focus-banner">Focus mode: {names.get(focusId)} and its direct connections</span>}
+              {selected ? <span data-testid="selection-summary"><span className="font-semibold">{selected.hostname}</span>
+                <span className="text-muted-foreground"> · Upstream: </span>{nameList(selected.upstream)}
+                <span className="text-muted-foreground"> · Downstream: </span>{nameList(selected.downstream)}
+                {selected.ha?.partner && <><span className="text-muted-foreground"> · HA partner: </span>{names.get(selected.ha.partner) ?? selected.ha.partner}</>}
+                {hiddenRels > 0 && <span className="text-sev-medium"> · {hiddenRels} relationship{hiddenRels === 1 ? "" : "s"} hidden by the filters</span>}</span>
+                : !focusId && <span className="text-muted-foreground">Select a host to highlight its upstream and downstream connections.</span>}
+            </div>
+            <div className="flex flex-wrap items-center gap-1">
+              <Button size="sm" variant={direct ? "secondary" : "outline"} aria-pressed={direct} disabled={!selected} onClick={() => setDirect(true)}>Show Direct Connections</Button>
+              <Button size="sm" variant={!direct ? "secondary" : "outline"} aria-pressed={!direct} disabled={!selected} onClick={() => setDirect(false)}>Show All Relationships</Button>
+              <Button size="sm" variant={focusId ? "secondary" : "outline"} disabled={!selected && !focusId} onClick={focusId ? exitFocus : enterFocus}><Crosshair />{focusId ? "Exit Focus" : "Focus on Host"}</Button>
+              <Button size="sm" variant="outline" disabled={!selNode && !selEdge && !focusId} onClick={resetSelection}>Reset Selection</Button>
+            </div>
           </div>
         </div>
 
-        <div ref={box} className="relative h-[640px] w-full overflow-hidden" style={{ background: THEME.bg }} data-testid="topology-canvas">
+        <div ref={box} className="relative h-[calc(100vh-340px)] min-h-[520px] w-full overflow-hidden" style={{ background: THEME.bg }} data-testid="topology-canvas">
           {empty ? <div className="grid h-full place-items-center p-6 text-sm text-muted-foreground">No managed hosts were found in the bundle.</div> : (
             <svg ref={svgRef} className="size-full touch-none select-none" role="img" aria-label="Deployment technical topology" onClick={() => { setSelNode(null); setSelEdge(null); }} data-testid="topology-svg" data-k={tf.k.toFixed(3)} data-tx={tf.x.toFixed(1)} data-ty={tf.y.toFixed(1)}>
               <g transform={`translate(${tf.x} ${tf.y}) scale(${tf.k})`} data-testid="topology-viewport">
@@ -332,16 +455,22 @@ export function TopologyWorkspace({ g }: { g: TopologyGraph }) {
         </div>
         <div className="flex flex-wrap gap-x-4 gap-y-1 border-t px-3 py-1.5 text-[11px] text-muted-foreground">
           {(Object.keys(MARKER) as IssueCategory[]).map((c) => <span key={c} className="flex items-center gap-1"><span className="inline-grid size-4 place-items-center rounded-sm text-[10px] font-bold text-black" style={{ background: MARKER[c].color }}>{MARKER[c].glyph}</span>{MARKER[c].label}</span>)}
-          <span>Dashed card = historical · dotted amber card = not in deployment.xml · click a card or line · drag to pan · wheel to zoom</span>
+          <span>Dashed card = historical · dotted amber card = not in deployment.xml · click a card or line · drag to pan · wheel to scroll · Ctrl / ⌘ + wheel to zoom</span>
         </div>
       </div>
 
-      <div className="card-surface max-h-[820px] overflow-auto p-3" data-testid="details-panel">
-        {selected ? <HostDetails g={g} n={selected} names={names} onSelect={(i) => selectHost(i, { reveal: true, center: true })} onEdge={selectEdge} onClose={() => setSelNode(null)} />
-          : selEdge && selectedEdgeIds.length ? <EdgeDetails g={g} ids={selectedEdgeIds} names={names} onSelect={(i) => selectHost(i, { reveal: true, center: true })} onClose={() => setSelEdge(null)} />
-          : <div className="space-y-2 text-sm text-muted-foreground"><div className="font-semibold text-foreground">Host details</div>
-            <p>Select a host to see its details, upstream and downstream connections, HA partner and the deployment.xml evidence behind each relationship.</p>
-            <p>Select a line to see its source, destination, type and the configuration that declares it.</p></div>}
+      <div className="card-surface min-w-0 max-h-[820px] overflow-auto p-3" data-testid="details-panel">
+        {!rightOpen ? (
+          <button type="button" className="flex w-full items-center justify-center gap-2 rounded text-xs font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring xl:h-full xl:flex-col" aria-expanded={false} aria-label="Expand host details" onClick={() => setRightOpen(true)}>
+            <ChevronLeft className="size-4" /><span className="xl:[writing-mode:vertical-rl]">Host details</span></button>
+        ) : (
+          <div className="space-y-2">
+            <div className="flex items-center justify-between"><span className="label-caps">Host details</span>
+              <Button variant="ghost" size="icon" className="size-7" aria-expanded aria-label="Collapse host details" onClick={() => setRightOpen(false)}><ChevronRight /></Button></div>
+            {selected ? <HostDetails g={g} n={selected} names={names} onSelect={(i) => selectHost(i, { reveal: true, center: true })} onEdge={selectEdge} onClose={() => setSelNode(null)} />
+              : selEdge && selectedEdgeIds.length ? <EdgeDetails g={g} ids={selectedEdgeIds} names={names} onSelect={(i) => selectHost(i, { reveal: true, center: true })} onClose={() => setSelEdge(null)} />
+              : <p className="text-sm text-muted-foreground">Select a host or a line to see its details, upstream and downstream connections, HA partner and deployment.xml evidence.</p>}
+          </div>)}
       </div>
     </div>
   );
