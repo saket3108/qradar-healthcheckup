@@ -271,7 +271,7 @@ export interface AppFramework {
   hosts?: { id: string; hostname: string; licensed: boolean; licence: string | null; status: string; cpu_cores: number | null; memory_mb: number | null }[]
 }
 /** One current managed host's own licensing (backend app/analysis/licensing_hosts.py): never a deployment total, never another host's figures. */
-export interface LicHostUsage { current: number | null; peak: number | null; current_pct: number | null; peak_pct: number | null }
+export interface LicHostUsage { current: number | null; average?: number | null; peak: number | null; current_pct: number | null; average_pct?: number | null; peak_pct: number | null }
 export interface LicHost {
   host_id: string; hostname: string | null; ip: string | null; role: string | null; role_label: string; serverhost_ids: string[]
   allocation: { eps: number | null; fpm: number | null; status: "validated" | "not_available"; source: string | null; pool_record_ids: (string | null)[]; calculated_at: string | null }
