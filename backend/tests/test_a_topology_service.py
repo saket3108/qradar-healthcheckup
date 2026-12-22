@@ -290,7 +290,7 @@ def test_graph_is_json_serialisable_and_service_is_reusable():
     svc = DeploymentTopologyService()
     a, b = svc.build(_topo(CHAIN_SPEC), parse_deployment_xml(CHAIN_XML)), svc.build(_topo(CHAIN_SPEC), parse_deployment_xml(CHAIN_XML))
     assert json.dumps(a) == json.dumps(b)
-    assert set(a) == {"nodes", "edges", "validation", "summary", "relationship_types", "sources"}
+    assert set(a) == {"nodes", "edges", "validation", "summary", "relationship_types", "relationship_report", "sources"}
 
 
 def test_appliance_addresses_drop_deleted_markers():

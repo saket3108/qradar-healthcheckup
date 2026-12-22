@@ -5,7 +5,7 @@ import dagre from "@dagrejs/dagre";
 import type { HostState, IssueCategory, RelKey, TgEdge, TgNode, TopologyGraph } from "@/types";
 
 export const ROLE_COLOR: Record<string, string> = { Console: "#4589ff", EP: "#8a3ffc", EC: "#33b1ff", FP: "#08bdba", DN: "#d12771", "App Host": "#ff832b", Extension: "#f1c21b", Unknown: "#8d8d8d" };
-export const NODE_W = 212, NODE_H = 70;
+export const NODE_W = 232, NODE_H = 72;
 const MAX_COLS = 10, SUBROW_GAP = 46;
 const GAP_X = 28, RANK_GAP = 84, LANE_GAP = 72, LANE_HEAD = 30, GRID_GAP = 16, MIN_LANE_COLS = 4;
 
@@ -21,7 +21,7 @@ export const REL_STYLE: Record<RelKey, { label: string; color: string; dash: str
   management: { label: "Management", color: "#4589ff", dash: "", width: 2, arrow: "none", note: "SSH tunnel declared between two hosts" },
   event_forwarding: { label: "Event forwarding", color: "#33b1ff", dash: "10 4", width: 2.2, arrow: "source", note: "eventCxn: child host sends events to its parent" },
   flow_processing: { label: "Flow processing", color: "#42be65", dash: "3 3", width: 2.2, arrow: "source", note: "flowCxn: flow processor sends flows to its parent" },
-  data_node_attachment: { label: "Data node attachment", color: "#ee5396", dash: "12 3 2 3", width: 2.2, arrow: "source", note: "dnCxn: data node attached to its parent" },
+  data_node_attachment: { label: "Data node attachment", color: "#08bdba", dash: "12 3 2 3", width: 2.2, arrow: "source", note: "dnCxn: data node attached to its parent" },
   component_association: { label: "Component association", color: "#a8a8a8", dash: "1 5", width: 1.8, arrow: "none", note: "visibility / ariel / QRM connections between components" },
   ha_pairing: { label: "HA pairing", color: "#a56eff", dash: "6 4", width: 2.8, arrow: "both", note: "primary / secondary pair from the HA engine" },
 };

@@ -126,22 +126,29 @@ export interface TgIssue { id: string; category: IssueCategory; code: string; ti
 export interface TopologyGraph {
   nodes: TgNode[]; edges: TgEdge[]
   validation: { issues: TgIssue[]; counts: Record<IssueCategory, number>; status: "OK" | "REVIEW" | "PROBLEM" }
-  summary: { total_hosts: number; active_hosts: number; unresolved_hosts: number; historical_hosts: number; unlinked_hosts: number; edges: number; unresolved_relationships: number
+  relationship_report?: { edge: string; source: string; target: string; source_host: string | null; target_host: string | null; relationship: string; xml_element: string | null; xml_attribute: string; xml_reference: string; evidence: string | null; status: string }[]
+  summary: { total_hosts: number; total_components?: number; validated_relationships?: number; unresolved_references?: number; ha_pairs?: number; active_hosts: number; unresolved_hosts: number; historical_hosts: number; unlinked_hosts: number; edges: number; unresolved_relationships: number
     ha: { configured: boolean; pairs: number; protected_hosts: number; conclusion?: string | null }
     deployment_configuration: { file: string | null; valid_xml: boolean | null; version: string | null; hosts: number; components: number; connections: number; tunnels: number } }
   relationship_types: { key: RelKey; label: string; count: number; structural: number }[]
   sources: { deployment_xml: string | null; candidates: { file: string; hosts: number }[]; notes: string[] }
 }
 export type ArchItem =
-  | { t: "rect"; x: number; y: number; w: number; h: number; fill: string; stroke: string; sw: number; rx: number; ref?: { host?: string; group?: string }; tip?: string }
-  | { t: "text"; x: number; y: number; s: string; size: number; fill: string; bold: boolean; anchor: "start" | "middle" | "end" }
-  | { t: "circle"; cx: number; cy: number; r: number; fill: string }
-  | { t: "path"; pts: [number, number][]; stroke: string; sw: number }
-  | { t: "poly"; pts: [number, number][]; fill: string }
-export interface ArchGroup { key: string; role: string; title: string; count: number; collapsed: boolean; unlinked: boolean; x: number; y: number; w: number; h: number; toggle: boolean }
+  | { t: "rect"; x: number; y: number; w: number; h: number; fill: string; stroke: string; sw: number; rx: number; ref?: { host?: string; group?: string }; tip?: string; g?: string }
+  | { t: "text"; x: number; y: number; s: string; size: number; fill: string; bold: boolean; anchor: "start" | "middle" | "end"; g?: string }
+  | { t: "circle"; cx: number; cy: number; r: number; fill: string; g?: string }
+  | { t: "path"; pts: [number, number][]; stroke: string; sw: number; edge?: string; dash?: string; g?: string }
+  | { t: "poly"; pts: [number, number][]; fill: string; edge?: string; g?: string }
+export interface ArchGroup { key: string; role: string; title: string; count: number; collapsed: boolean; unlinked: boolean; x: number; y: number; w: number; h: number; toggle: boolean; members?: string[] }
+export interface ArchHostRel { parent: string; child: string; id?: string | null; relationships?: string[]; evidence?: string[]; evidence_total?: number; status?: string | null }
+export interface ArchEdge {
+  id?: string; source: string; target: string; count: number; relationships: string[]; hosts: ArchHostRel[]; points: [number, number][]
+  kind?: string; label?: string; aggregated?: boolean; source_kind?: "host" | "group"; target_kind?: "host" | "group"; approx?: boolean
+}
 export interface ArchScene {
   width: number; height: number; items: ArchItem[]; groups: ArchGroup[]; cards: { id: string; hostname: string | null; x: number; y: number; w: number; h: number; group: string }[]
-  edges: { source: string; target: string; count: number; relationships: string[]; hosts: { parent: string; child: string }[]; points: [number, number][] }[]
+  edges: ArchEdge[]; ha_links?: { id: string; source: string; target: string; hosts: { a: string; b: string; status?: string | null }[]; points: [number, number][] }[]
+  relationships?: { hosts: number; host_level: number; connectors: number; inside_collapsed_groups: number; ha_pairs: number; merged_into_counts: number }
   summary: { counts: Record<string, number>; lines: string[] }; font: string
 }
 export interface DeploymentCheck { id: string; name: string; status: "PASS" | "WARNING" | "CRITICAL"; detail: string; recommendation: string }

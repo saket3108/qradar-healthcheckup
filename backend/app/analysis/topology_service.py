@@ -72,6 +72,7 @@ class DeploymentTopologyService:
             n["issues"] = by_node.get(i, [])
         return {"nodes": list(nodes.values()), "edges": edges, "validation": self._validation(issues),
                 "summary": self._summary(nodes, edges, issues, dep, topology), "relationship_types": self._types(edges),
+                "relationship_report": self._report(edges, names),
                 "sources": self._sources(dep, topology)}
 
     # ------------------------------------------------------------------------------------------------------ nodes
@@ -298,13 +299,31 @@ class DeploymentTopologyService:
         unresolved_rel = sum(i["count"] for i in issues if i["category"] == "unresolved" and i["code"] in
                              ("unplaced_component_reference", "connection_host_not_deployed", "tunnel_destination_unresolved")) \
             + sum(1 for e in edges if e["validation"]["status"] != "validated")
-        return {"total_hosts": len(nodes), "active_hosts": by_state["active"], "unresolved_hosts": by_state["unresolved"], "historical_hosts": by_state["historical"],
+        return {"total_hosts": len(nodes), "total_components": len(dep.get("components") or []),
+                "validated_relationships": sum(1 for e in edges if e["validation"]["status"] == "validated"),
+                "unresolved_references": unresolved_rel, "ha_pairs": len(ha.get("pairs") or []), "active_hosts": by_state["active"], "unresolved_hosts": by_state["unresolved"], "historical_hosts": by_state["historical"],
                 "unlinked_hosts": sum(1 for n in nodes.values() if n["unlinked"]), "edges": len(edges),
                 "unresolved_relationships": unresolved_rel,
                 "ha": {"configured": bool(ha_nodes or ha.get("pairs")), "pairs": len(ha.get("pairs") or []), "protected_hosts": len(ha_nodes), "conclusion": ha.get("conclusion")},
                 "deployment_configuration": {"file": dep.get("file"), "valid_xml": dep.get("valid_xml"), "version": dep.get("version"),
                                              "hosts": len(dep.get("hosts") or []), "components": len(dep.get("components") or []),
                                              "connections": len(dep.get("connections") or []), "tunnels": len(dep.get("tunnels") or [])}}
+
+    @staticmethod
+    def _report(edges: list[dict[str, Any]], names: dict[str, str]) -> list[dict[str, Any]]:
+        """One row per drawn host-to-host relationship: which deployment.xml element / attribute / reference proves it, and its validation status."""
+        rows: list[dict[str, Any]] = []
+        for e in edges:
+            for ev in e["evidence"] or [{"element": "ha", "text": "HA engine"}]:
+                el = ev.get("element")
+                ref = ("connection/source@id -> connection/target@id (component ids resolved to managedHost ids through component@hostId)" if el == "connection"
+                       else "sshTunnel@remoteHostIp (resolved to a managedHost ip) on the declaring managedHost" if el == "sshTunnel"
+                       else "managedHost@ha / HA pair of the HA engine")
+                attr = {"connection": f"type={ev.get('type')}", "sshTunnel": f"name={ev.get('name')}"}.get(el, "ha")
+                rows.append({"edge": e["id"], "source": e["source"], "target": e["target"], "source_host": names.get(e["source"]), "target_host": names.get(e["target"]),
+                             "relationship": e["relationship"], "xml_element": el, "xml_attribute": attr, "xml_reference": ref, "evidence": ev.get("text"),
+                             "status": e["validation"]["status"]})
+        return rows
 
     @staticmethod
     def _types(edges: list[dict[str, Any]]) -> list[dict[str, Any]]:

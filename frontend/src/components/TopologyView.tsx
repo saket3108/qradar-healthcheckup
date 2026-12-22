@@ -189,9 +189,12 @@ type Tf = { k: number; x: number; y: number };
 
 export function TopologyView({ id }: { id: string }) {
   const q = useDeploymentTopology(id, true);
+  // remount (and drop the selection) only when the graph itself changed: a background refetch that returns identical data keeps the same reference
+  const ver = useRef({ data: q.data, n: 0 });
+  if (ver.current.data !== q.data) ver.current = { data: q.data, n: ver.current.n + 1 };
   if (q.isLoading) return <div className="card-surface p-6 text-sm text-muted-foreground" data-testid="topology-loading">Building the deployment topology…</div>;
   if (q.isError || !q.data) return <div className="card-surface p-6 text-sm text-sev-critical" role="alert">The deployment topology could not be built.</div>;
-  return <TopologyWorkspace key={`${id}:${q.dataUpdatedAt}`} g={q.data} />;
+  return <TopologyWorkspace key={`${id}:${ver.current.n}`} g={q.data} />;
 }
 
 export function TopologyWorkspace({ g }: { g: TopologyGraph }) {

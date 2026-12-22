@@ -8,7 +8,7 @@ import { useDeployment } from "@/lib/queries";
 import { cn, fmtBytes, fmtNum } from "@/lib/utils";
 import type { DeploymentCheck, TopoNode, Topology } from "@/types";
 import { LEVEL_NAME } from "@/lib/hierarchy";
-import { ArchitectureView } from "@/components/architecture";
+import { ArchitectureView, HostConnections } from "@/components/architecture";
 import { HaCard } from "@/components/HaCard";
 import { TopologyView } from "@/components/TopologyView";
 import { ROLE_COLOR } from "@/lib/topologyGraph";
@@ -106,7 +106,7 @@ export default function Deployment() {
                     <div className="p-3"><ArchitectureView id={id} selected={sel} onSelectHost={(h) => setSel(h === sel ? null : h)} /></div>
                   </div>
                   <div className="space-y-4">
-                    {selected ? <Detail n={selected} onClose={() => setSel(null)} /> : <div className="card-surface p-4 text-sm text-muted-foreground">Select a host in the diagram to see its details.</div>}
+                    {selected ? <><Detail n={selected} onClose={() => setSel(null)} /><HostConnections id={id} hostId={selected.id} onSelectHost={setSel} /></> : <div className="card-surface p-4 text-sm text-muted-foreground">Select a host in the diagram to see its details.</div>}
                     {q.data?.ha_assessment && <HaCard ha={q.data.ha_assessment} evidence={ha.evidence ?? []} />}
                   </div>
                 </div>

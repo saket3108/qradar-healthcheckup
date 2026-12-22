@@ -14,6 +14,13 @@ export const MARKER: Record<IssueCategory, { label: string; glyph: string; color
   valid_independent: { label: "Valid independent component", glyph: "✓", color: THEME.green, shape: "circle" },
 };
 const truncate = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
+/** A long host name wraps onto two lines (after a . - _ when one is near the break) instead of being cut off; the full name is always in the tooltip. */
+export function nameLines(s: string, n: number): [string, string?] {
+  if (s.length <= n) return [s];
+  let cut = n;
+  for (let j = n; j > n - 10 && j > 4; j--) if (".-_".includes(s[j - 1]!)) { cut = j; break; }
+  return [s.slice(0, cut), truncate(s.slice(cut), n)];
+}
 
 function Marker({ cat, x, y }: { cat: IssueCategory; x: number; y: number }) {
   const m = MARKER[cat];
@@ -63,9 +70,15 @@ export function NodeShape({ n, dim, selected, partner, onSelect, onToggle }: { n
         role={onSelect ? "button" : undefined} tabIndex={onSelect ? 0 : undefined} aria-label={onSelect ? (n.kind === "group" ? `${n.label}: expand` : `Select ${n.label}`) : undefined}
         onKeyDown={onSelect ? (ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); onSelect(); } } : undefined} />
       <rect width={6} height={n.h} rx={3} fill={n.kind === "group" ? "#6f7890" : color} pointerEvents="none" />
-      <text x={18} y={24} fontSize={12.5} fontWeight={700} fill={THEME.text} fontFamily={FONT} pointerEvents="none">{truncate(label, 24)}</text>
-      <text x={18} y={41} fontSize={10.5} fill={THEME.muted} fontFamily={FONT} pointerEvents="none">{n.kind === "group" ? "Historical hosts are not drawn as active" : truncate(`${n.type} · ${n.sub}`, 34)}</text>
-      <text x={18} y={58} fontSize={10} fill={unres ? THEME.amber : THEME.muted} fontFamily={FONT} fontWeight={unres || hist ? 700 : 400} pointerEvents="none">{truncate(status, 28)}</text>
+      <title>{n.kind === "group" ? label : `${label}${n.sub ? ` · ${n.sub}` : ""}`}</title>
+      {(() => {
+        const [l1, l2] = nameLines(label, 27);
+        return l2 === undefined
+          ? <text x={18} y={24} fontSize={12.5} fontWeight={700} fill={THEME.text} fontFamily={FONT} pointerEvents="none">{l1}</text>
+          : <><text x={18} y={19} fontSize={11.5} fontWeight={700} fill={THEME.text} fontFamily={FONT} pointerEvents="none">{l1}</text><text x={18} y={32} fontSize={11.5} fontWeight={700} fill={THEME.text} fontFamily={FONT} pointerEvents="none">{l2}</text></>;
+      })()}
+      <text x={18} y={44} fontSize={10.5} fill={THEME.muted} fontFamily={FONT} pointerEvents="none">{n.kind === "group" ? "Historical hosts are not drawn as active" : truncate(`${n.type} · ${n.sub}`, 34)}</text>
+      <text x={18} y={60} fontSize={10} fill={unres ? THEME.amber : THEME.muted} fontFamily={FONT} fontWeight={unres || hist ? 700 : 400} pointerEvents="none">{truncate(status, 28)}</text>
       {n.ha && <g pointerEvents="none"><rect x={n.w - 38} y={46} width={28} height={16} rx={8} fill="none" stroke="#a56eff" strokeWidth={1.6} strokeDasharray="4 2" /><text x={n.w - 24} y={58} fontSize={10} fontWeight={700} textAnchor="middle" fill="#c4a4ff" fontFamily={FONT}>HA</text></g>}
       {n.worst && n.kind === "host" && <Marker cat={n.worst} x={n.w - 16} y={16} />}
       {n.kind === "host" && n.host && (n.host.downstream.length > 0 || n.hiddenBelow > 0) && onToggle && (

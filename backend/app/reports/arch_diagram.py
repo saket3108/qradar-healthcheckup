@@ -21,6 +21,8 @@ from pathlib import Path
 from typing import Any
 from xml.sax.saxutils import escape
 
+from app.reports.arch_route import GridRouter
+
 # --------------------------------------------------------------------------------------------------------------------- constants
 ROLE_COLORS = {"Console": "#8a3ffc", "EP": "#0f62fe", "EC": "#b28600", "FP": "#198038", "DN": "#007d79", "App Host": "#d12771",
                "Extension": "#525252", "Unknown": "#6f7782"}
@@ -49,17 +51,23 @@ TARGET_OPTS: dict[str, dict[str, Any]] = {"pdf_portrait": {"summary": False, "no
                                           "pdf_portrait_small": {"summary": False, "note": False, "min_width": 470}}
 MIN_PT = 6.5
 
-CARD_W, CARD_H = 168, 64
-GAP_X, GAP_Y = 10, 8
-GPAD, GHEAD = 8, 20
+CARD_W, CARD_H = 196, 78       # wide enough for two lines of a long host name; the full name is always in the tooltip / side panel
+CARD_HEAD = 32                 # coloured name band of a host card (two lines)
+GAP_X, GAP_Y = 26, 26          # channels between cards of an expanded group: host-level connectors run through them
+GPAD, GHEAD = 8, 22
+GUTTER = 28                    # free corridor left / right of the layers for connectors that skip a layer
 COLL_W, COLL_H = 250, 76
 GROUP_GAP = 40
 LPAD_T, LPAD_B = 6, 6
 LABEL_W = 124                  # left label column of every layer band
 MARGIN = 14
-STEP = 11                      # distance between connector lanes in a gap
 TILE_W, TILE_H = 112, 40
 INK, MUTED, LINE = "#161616", "#525252", "#8d96a3"
+# connector styles by evidenced relationship kind (only drawn when the relationship exists in the deployment data)
+EDGE_STYLES = {"event": ("Event routing", "#1192e8", ""), "flow": ("Flow routing", "#198038", ""), "dn": ("Data Node attachment", "#009d9a", ""),
+               "mgmt": ("Management (SSH tunnel)", "#0f62fe", ""), "assoc": ("Component association", "#8d96a3", "2 4"),
+               "ha": ("HA pairing", "#8a3ffc", "6 4"), "mixed": ("Several relationship types", "#525252", "")}
+_PRIMARY_KINDS = ("event", "flow", "dn")
 FONT_STACK = "DejaVu Sans, Verdana, Helvetica, Arial, sans-serif"
 
 
@@ -158,6 +166,11 @@ class _Model:
         self.topo = topo
         self.group_of: dict[str, str] = {}
         self.groups: dict[str, dict[str, Any]] = {}
+        self.ha_edges = []
+        for p in ha.get("pairs") or []:
+            a, b = p.get("primary"), p.get("secondary")
+            if a is not None and b is not None and str(a) != str(b) and str(a) in self.by_id and str(b) in self.by_id:
+                self.ha_edges.append({"source": str(a), "target": str(b), "kind": "ha", "relationships": ["High availability pair"], "status": p.get("status")})
         for n in sorted(self.nodes, key=lambda x: _natkey(str(x.get("hostname") or x["id"]))):
             r = _role(n)
             key = r if n.get("linked", True) else f"U:{r}"
@@ -189,6 +202,14 @@ class _Model:
         if un:
             self.layers.append({"label": UNLINKED_LABEL, "groups": un})
         self.layer_of = {g["key"]: i for i, ly in enumerate(self.layers) for g in ly["groups"]}
+        # order hosts of a group by the position of their parent so that connectors fan out without crossing (layout only - no relationship is added)
+        rank: dict[str, int] = {}
+        for ly in self.layers:
+            for g in ly["groups"]:
+                kids = {str(e["target"]): str(e["source"]) for e in self.host_edges}
+                g["nodes"].sort(key=lambda x, k=kids: (rank.get(k.get(str(x["id"]), ""), 1 << 30), _natkey(str(x.get("hostname") or x["id"]))))
+                for n in g["nodes"]:
+                    rank[str(n["id"])] = len(rank)
 
     def parent_text(self, nid: str) -> str:
         ps = self.parents.get(nid) or []
@@ -201,6 +222,12 @@ class _Model:
 class _Scene:
     def __init__(self) -> None:
         self.items: list[dict[str, Any]] = []
+        self.tag: str | None = None                  # items drawn while a tag is set belong to that host card / aggregated card (used for highlighting)
+
+    def _add(self, d: dict[str, Any]) -> None:
+        if self.tag:
+            d["g"] = self.tag
+        self.items.append(d)
 
     def rect(self, x, y, w, h, fill="none", stroke="none", sw=1, rx=0, ref=None, tip=None):
         d = {"t": "rect", "x": round(x, 1), "y": round(y, 1), "w": round(w, 1), "h": round(h, 1), "fill": fill, "stroke": stroke, "sw": sw, "rx": rx}
@@ -208,25 +235,33 @@ class _Scene:
             d["ref"] = ref
         if tip:
             d["tip"] = tip
-        self.items.append(d)
+        self._add(d)
 
     def text(self, x, y, s, size=10, fill=INK, bold=False, anchor="start"):
         if s:
-            self.items.append({"t": "text", "x": round(x, 1), "y": round(y, 1), "s": s, "size": size, "fill": fill, "bold": bold, "anchor": anchor})
+            self._add({"t": "text", "x": round(x, 1), "y": round(y, 1), "s": s, "size": size, "fill": fill, "bold": bold, "anchor": anchor})
 
     def circle(self, cx, cy, r, fill):
-        self.items.append({"t": "circle", "cx": round(cx, 1), "cy": round(cy, 1), "r": r, "fill": fill})
+        self._add({"t": "circle", "cx": round(cx, 1), "cy": round(cy, 1), "r": r, "fill": fill})
 
-    def path(self, pts, stroke=LINE, sw=1.5):
-        self.items.append({"t": "path", "pts": [[round(x, 1), round(y, 1)] for x, y in pts], "stroke": stroke, "sw": sw})
+    def path(self, pts, stroke=LINE, sw=1.5, edge=None, dash=""):
+        d = {"t": "path", "pts": [[round(x, 1), round(y, 1)] for x, y in pts], "stroke": stroke, "sw": sw}
+        if edge:
+            d["edge"] = edge
+        if dash:
+            d["dash"] = dash
+        self._add(d)
 
-    def arrow(self, tip, frm, fill=LINE, size=8):
+    def arrow(self, tip, frm, fill=LINE, size=8, edge=None):
         dx, dy = tip[0] - frm[0], tip[1] - frm[1]
         n = math.hypot(dx, dy) or 1.0
         ux, uy = dx / n, dy / n
         bx, by = tip[0] - ux * size, tip[1] - uy * size
         px, py = -uy * size * 0.5, ux * size * 0.5
-        self.items.append({"t": "poly", "pts": [[round(tip[0], 1), round(tip[1], 1)], [round(bx + px, 1), round(by + py, 1)], [round(bx - px, 1), round(by - py, 1)]], "fill": fill})
+        d = {"t": "poly", "pts": [[round(tip[0], 1), round(tip[1], 1)], [round(bx + px, 1), round(by + py, 1)], [round(bx - px, 1), round(by - py, 1)]], "fill": fill}
+        if edge:
+            d["edge"] = edge
+        self._add(d)
 
 
 def _group_title(g: dict[str, Any]) -> str:
@@ -254,14 +289,19 @@ def build_scene(topo: dict[str, Any], *, expand: set[str] | None = None, collaps
     expand, collapse = set(expand or ()), set(collapse or ())
     thresholds = [collapse_over] if not box else [collapse_over, 5, 4, 3, 2, 1, 0]
     scene: dict[str, Any] = {}
+    chosen, scale = thresholds[0], None
     for t in thresholds:
-        scene = _layout(m, t, expand, collapse, max_width, summary, interactive, min_width, note)
-        scene["auto_collapsed"] = t < collapse_over
+        chosen = t
         if not box:
             break
-        scene["print_scale"] = min(box[0] / scene["width"], box[1] / scene["height"])
-        if 10 * scene["print_scale"] >= MIN_PT:
+        scene = _layout(m, t, expand, collapse, max_width, summary, interactive, min_width, note, route=False)    # sizing pass: no routing yet
+        scale = min(box[0] / scene["width"], box[1] / scene["height"])
+        if 10 * scale >= MIN_PT:
             break
+    scene = _layout(m, chosen, expand, collapse, max_width, summary, interactive, min_width, note, route=True)
+    scene["auto_collapsed"] = chosen < collapse_over
+    if scale is not None:
+        scene["print_scale"] = scale
     return scene
 
 
@@ -283,7 +323,44 @@ def _wrap(s: str, size: float, maxw: float, lines: int) -> list[str]:
     return [fit(x, size, False, maxw) for x in out]
 
 
-def _layout(m: _Model, threshold: int, expand: set[str], collapse: set[str], max_width: int, summary: bool, interactive: bool, min_width: int = 720, note: bool = True) -> dict[str, Any]:
+def _edge_kind(rels: list[str]) -> str:
+    """Connector class of one evidenced host relationship, taken from the relationship labels the hierarchy builder attached to it."""
+    kinds: list[str] = []
+    for r in rels:
+        t = str(r).lower()
+        k = "event" if "event" in t else "flow" if "flow" in t else "dn" if ("data node" in t or "dncxn" in t) else "mgmt" if ("ssh" in t or "tunnel" in t) else "assoc"
+        if k not in kinds:
+            kinds.append(k)
+    prim = [k for k in kinds if k in _PRIMARY_KINDS]
+    if len(prim) == 1:
+        return prim[0]
+    if len(prim) > 1:
+        return "mixed"
+    return kinds[0] if kinds else "assoc"
+
+
+_SIDE_OUT = {0: "top", 1: "right", 2: "bot", 3: "left"}
+_SIDE_IN = {2: "top", 0: "bot", 1: "left", 3: "right"}
+ROUTE_BUDGET = 2_500_000
+
+
+def _dirs(ra: tuple[float, float, float, float], rb: tuple[float, float, float, float]) -> tuple[int, int]:
+    ax, ay, aw, ah = ra
+    bx, by, bw, bh = rb
+    if by >= ay + ah - 0.5:
+        return 2, 2
+    if by + bh <= ay + 0.5:
+        return 0, 0
+    return (1, 1) if bx + bw / 2 > ax + aw / 2 else (3, 3)
+
+
+def _layout(m: _Model, threshold: int, expand: set[str], collapse: set[str], max_width: int, summary: bool, interactive: bool, min_width: int = 720,
+            note: bool = True, route: bool = True) -> dict[str, Any]:
+    """Lay the architecture out, then draw one connector per evidenced host-to-host relationship.
+
+    A relationship is drawn between the two host *cards* when their groups are expanded.  Only the members of a *collapsed* group are
+    represented by the group's aggregated card, and only then are their relationships merged into one connector carrying a count.  The
+    host-level relationships themselves are always returned (``edges[*].hosts``)."""
     layers = m.layers
     nl = len(layers)
 
@@ -297,43 +374,7 @@ def _layout(m: _Model, threshold: int, expand: set[str], collapse: set[str], max
             return False
         return n > threshold
 
-    # ------------------------------------------------------------------ 1. classify the evidenced group relationships
-    routes: list[dict[str, Any]] = []
-    for e in m.group_edges:
-        a, b = e["source"], e["target"]
-        if a == b or a not in m.layer_of or b not in m.layer_of:
-            continue
-        la, lb = m.layer_of[a], m.layer_of[b]
-        d = lb - la
-        routes.append({**e, "id": len(routes), "la": la, "lb": lb, "span": abs(d), "kind": "down" if d == 1 else "up" if d == -1 else "same" if d == 0 else "far"})
-
-    def row_index(gk: str) -> tuple[int, int]:
-        row = layers[m.layer_of[gk]]["groups"]
-        return next(i for i, g in enumerate(row) if g["key"] == gk), len(row)
-
-    # far (layer-skipping) connectors run in side gutters: overlapping spans go to opposite sides, nested spans are stacked
-    side_edges: dict[str, list[dict[str, Any]]] = {"R": [], "L": []}
-    for r in sorted((r for r in routes if r["kind"] == "far"), key=lambda r: (-r["span"], r["id"])):
-        lo, hi = min(r["la"], r["lb"]), max(r["la"], r["lb"])
-        best: tuple[int, str] | None = None
-        for side in ("R", "L"):
-            conf = sum(1 for o in side_edges[side] if min(o["la"], o["lb"]) < lo < max(o["la"], o["lb"]) < hi or lo < min(o["la"], o["lb"]) < hi < max(o["la"], o["lb"]))
-            pen = 0
-            for gk in (r["source"], r["target"]):
-                i, n_ = row_index(gk)
-                pen += 0 if (i == n_ - 1 if side == "R" else i == 0) else 1
-            score = conf * 10 + pen
-            if best is None or score < best[0]:
-                best = (score, side)
-        r["side"] = best[1]                                                             # type: ignore[index]
-        depth = sum(1 for o in side_edges[r["side"]] if not (max(o["la"], o["lb"]) <= lo or min(o["la"], o["lb"]) >= hi))
-        r["depth"] = depth
-        side_edges[r["side"]].append(r)
-    dmax = {s: (max((o["depth"] for o in v), default=-1) + 1) for s, v in side_edges.items()}
-    gr = 18 * dmax["R"] + 14 if dmax["R"] else 0
-    gl = 18 * dmax["L"] + 14 if dmax["L"] else 0
-
-    # ------------------------------------------------------------------ 2. group sizes (wrap wide groups, collapse where asked)
+    # ------------------------------------------------------------------ 1. group sizes (wrap wide groups, collapse where asked)
     tiles: list[tuple[str, int, str]] = []
     if summary:
         c = summary_counts(m.topo)
@@ -346,12 +387,12 @@ def _layout(m: _Model, threshold: int, expand: set[str], collapse: set[str], max
             tiles.append(("Unclassified", c["Unknown"], ROLE_COLORS["Unknown"]))
         tiles.append(("HA Pairs", c["HA"], "#24a148"))
     tiles_w = len(tiles) * TILE_W + max(len(tiles) - 1, 0) * 8
-    avail = max_width - 2 * MARGIN - gl - gr - LABEL_W - 16
+    avail = max_width - 2 * MARGIN - 2 * GUTTER - LABEL_W - 16
 
     gdim: dict[str, dict[str, Any]] = {}
     layer_w: list[float] = []
     for ly in layers:
-        infos = [{"g": g, "n": len(g["nodes"]), "collapsed": is_collapsed(g), "cols": 1 if len(g["nodes"]) <= 1 else min(len(g["nodes"]), 6 if len(g["nodes"]) <= 12 else 8)}
+        infos = [{"g": g, "n": len(g["nodes"]), "collapsed": is_collapsed(g), "cols": 1 if len(g["nodes"]) <= 1 else min(len(g["nodes"]), 5 if len(g["nodes"]) <= 10 else 7)}
                  for g in ly["groups"]]
 
         def width_of(i: dict[str, Any]) -> float:
@@ -378,8 +419,8 @@ def _layout(m: _Model, threshold: int, expand: set[str], collapse: set[str], max
         layer_w.append(total())
     area_w = max([*layer_w, 0]) if layers else 0
     content_w = max(LABEL_W + 16 + area_w, tiles_w, min_width)
-    W = 2 * MARGIN + gl + gr + content_w
-    ox = MARGIN + gl
+    W = 2 * MARGIN + 2 * GUTTER + content_w
+    ox = MARGIN + GUTTER
     for li, ly in enumerate(layers):                                           # groups centred in the area right of the label column
         x = ox + LABEL_W + 8 + (content_w - LABEL_W - 16 - layer_w[li]) / 2
         for g in ly["groups"]:
@@ -387,48 +428,59 @@ def _layout(m: _Model, threshold: int, expand: set[str], collapse: set[str], max
             d["x"], d["cx"] = x, x + d["w"] / 2
             x += d["w"] + GROUP_GAP
 
-    # ------------------------------------------------------------------ 3. connector lanes inside the gaps between layers
-    lanes: dict[int, list[tuple[tuple, Any]]] = {}
+    # ------------------------------------------------------------------ 2. units: a host card, or the aggregated card of a collapsed group
+    unit_of: dict[str, str] = {}
+    unit_layer: dict[str, int] = {}
+    for li, ly in enumerate(layers):
+        for g in ly["groups"]:
+            coll = gdim[g["key"]]["collapsed"]
+            for nd in g["nodes"]:
+                u = f"g:{g['key']}" if coll else f"h:{nd['id']}"
+                unit_of[str(nd["id"])] = u
+                unit_layer[u] = li
 
-    def add_lane(gap: int, key: Any, order: tuple) -> None:
-        lst = lanes.setdefault(gap, [])
-        if all(k != key for _, k in lst):
-            lst.append((order, key))
+    conns: dict[tuple[str, str], dict[str, Any]] = {}
+    inner: dict[str, int] = {}
+    for e in m.host_edges:
+        s_, t_ = str(e["source"]), str(e["target"])
+        ua, ub = unit_of.get(s_), unit_of.get(t_)
+        if ua is None or ub is None:
+            continue
+        if ua == ub:
+            inner[ua[2:]] = inner.get(ua[2:], 0) + 1
+            continue
+        rels = [r for r in (e.get("relationships") or [e.get("relationship")]) if r]
+        c_ = conns.setdefault((ua, ub), {"source": ua, "target": ub, "hosts": [], "relationships": [], "kinds": []})
+        ev = [str(x) for x in (e.get("evidence") or [])]
+        c_["hosts"].append({"parent": s_, "child": t_, "id": e.get("id"), "relationships": rels, "evidence": ev[:4], "evidence_total": len(ev),
+                            "confidence": e.get("confidence")})
+        for r in rels:
+            if r not in c_["relationships"]:
+                c_["relationships"].append(r)
+        c_["kinds"].append(_edge_kind(rels))
+    routes: list[dict[str, Any]] = []
+    for c_ in conns.values():
+        kinds = set(c_["kinds"])
+        routes.append({**c_, "id": f"c{len(routes)}", "count": len(c_["hosts"]), "kind": next(iter(kinds)) if len(kinds) == 1 else "mixed", "ha": False,
+                       "aggregated": c_["source"].startswith("g:") or c_["target"].startswith("g:")})
+    for e in m.ha_edges:
+        ua, ub = unit_of.get(e["source"]), unit_of.get(e["target"])
+        if ua and ub and ua != ub:
+            routes.append({"source": ua, "target": ub, "hosts": [{"parent": e["source"], "child": e["target"], "relationships": e["relationships"], "status": e.get("status")}],
+                           "relationships": e["relationships"], "id": f"c{len(routes)}", "count": 1, "kind": "ha", "ha": True, "aggregated": ua.startswith("g:") or ub.startswith("g:")})
 
-    trunk_targets: dict[Any, list[str]] = {}
+    # ------------------------------------------------------------------ 3. gaps between layers are sized by the connectors that cross them
+    owners: dict[int, set[str]] = {}
     for r in routes:
-        k = r["kind"]
-        if k in ("down", "up"):
-            side = "bot" if k == "down" else "top"
-            r["out"], r["in"] = side, ("top" if k == "down" else "bot")
-            r["gap"] = r["la"] if k == "down" else r["la"] - 1
-            r["tk"] = ("t", r["source"], side)
-            trunk_targets.setdefault(r["tk"], []).append(r["target"])
-            add_lane(r["gap"], r["tk"], (1,))
-        elif k == "far":
-            i_s, n_s = row_index(r["source"])
-            i_t, n_t = row_index(r["target"])
-            outer_s = (i_s == n_s - 1) if r["side"] == "R" else False        # left side: never through the label column
-            outer_t = (i_t == n_t - 1) if r["side"] == "R" else False
-            down = r["lb"] > r["la"]
-            r["start_side"], r["end_side"] = (None if outer_s else ("bot" if down else "top")), (None if outer_t else ("top" if down else "bot"))
-            if r["start_side"]:
-                add_lane(r["la"] if down else r["la"] - 1, ("fx", r["id"]), (0 if down else 2, -r["span"] if down else r["span"]))
-            if r["end_side"]:
-                add_lane(r["lb"] - 1 if down else r["lb"], ("fe", r["id"]), (2 if down else 0, r["span"] if down else -r["span"]))
-    lane_rank: dict[tuple[int, Any], int] = {}
-    gap_h: dict[int, float] = {}
-    for g_ in range(max(nl - 1, 0)):
-        lst = sorted(lanes.get(g_, []), key=lambda t: t[0])
-        for rk, (_, key) in enumerate(lst):
-            lane_rank[(g_, key)] = rk
-        gap_h[g_] = max(30.0, 22.0 + STEP * len(lst))
+        la, lb = unit_layer[r["source"]], unit_layer[r["target"]]
+        for g_ in range(min(la, lb), max(la, lb)):
+            owners.setdefault(g_, set()).add(r["source"])
+    gap_h = {g_: float(min(220, max(34, 18 + 8 * (len(owners.get(g_, ())) + 1)))) for g_ in range(max(nl - 1, 0))}
 
-    # ------------------------------------------------------------------ 4. vertical placement
     y = float(MARGIN)
     tiles_y = y
     if summary:
-        y += TILE_H + 12
+        y += TILE_H + 14
     layer_y: list[float] = []
     layer_h: list[float] = []
     for li, ly in enumerate(layers):
@@ -437,47 +489,116 @@ def _layout(m: _Model, threshold: int, expand: set[str], collapse: set[str], max
         layer_y.append(y)
         layer_h.append(hh)
         y += hh + (gap_h[li] if li < nl - 1 else 0)
+    layers_bottom = y
     for li, ly in enumerate(layers):
         for g in ly["groups"]:
             gdim[g["key"]]["y"] = layer_y[li] + LPAD_T
 
-    def lane_y(g_: int, key: Any) -> float:
-        return layer_y[g_] + layer_h[g_] + 10 + STEP * lane_rank[(g_, key)]
+    # ------------------------------------------------------------------ 4. unit rectangles
+    rect_of: dict[str, tuple[float, float, float, float]] = {}
+    title_box: dict[str, tuple[float, float]] = {}                 # group key -> (title text width, hint width)
+    for ly in layers:
+        for g in ly["groups"]:
+            d = gdim[g["key"]]
+            n = len(g["nodes"])
+            if d["collapsed"]:
+                rect_of[f"g:{g['key']}"] = (d["x"], d["y"], d["w"], d["h"])
+                continue
+            top = d["y"] + (GHEAD if n > 1 else 0)
+            x0 = d["x"] + (GPAD if n > 1 else 0)
+            if n > 1:
+                title = _group_title(g)
+                hint = "▾ collapse" if interactive else ""
+                tw = text_w(title, 11, True)
+                hw = text_w(hint, 9, False) if hint else 0
+                if tw + hw + 44 > d["w"] - 2 * GPAD:
+                    hint, hw = "", 0
+                tw = min(tw, d["w"] - 2 * GPAD - hw - 6)
+                title_box[g["key"]] = (tw, hw)
+                d["hint"] = hint
+            for idx, nd in enumerate(g["nodes"]):
+                rr, cc = divmod(idx, d["cols"])
+                rect_of[f"h:{nd['id']}"] = (x0 + cc * (CARD_W + GAP_X), top + rr * (CARD_H + GAP_Y), CARD_W, CARD_H)
 
-    # ------------------------------------------------------------------ 5. attachment points on group edges
-    items: dict[tuple[str, str], list[tuple[float, Any]]] = {}
+    # ------------------------------------------------------------------ 5. route every connector
+    grid = GridRouter(W, layers_bottom + 6)
+    if route and routes:
+        for rc in rect_of.values():
+            grid.block(rc[0], rc[1], rc[0] + rc[2], rc[1] + rc[3])
+        for ly in layers:
+            for g in ly["groups"]:
+                if g["key"] in title_box:
+                    d, (tw, hw) = gdim[g["key"]], title_box[g["key"]]
+                    grid.block(d["x"] + GPAD, d["y"] + 2, d["x"] + GPAD + tw, d["y"] + 18, 1)
+                    if hw:
+                        grid.block(d["x"] + d["w"] - GPAD - hw, d["y"] + 2, d["x"] + d["w"] - GPAD, d["y"] + 18, 1)
+        for ly in layers:                                    # a connector may cross a group border but should not run along it
+            for g in ly["groups"]:
+                d = gdim[g["key"]]
+                if len(g["nodes"]) > 1:
+                    x0_, y0_, x1_, y1_ = d["x"], d["y"], d["x"] + d["w"], d["y"] + d["h"]
+                    for bx0, by0, bx1, by1 in ((x0_ - 4, y0_ - 4, x1_ + 4, y0_ + 4), (x0_ - 4, y1_ - 4, x1_ + 4, y1_ + 4),
+                                               (x0_ - 4, y0_ - 4, x0_ + 4, y1_ + 4), (x1_ - 4, y0_ - 4, x1_ + 4, y1_ + 4)):
+                        grid.penalize(bx0, by0, bx1, by1, 3)
+        for li in range(nl):
+            grid.block(ox, layer_y[li], ox + LABEL_W, layer_y[li] + layer_h[li], 0)
+            grid.penalize(ox + LABEL_W, layer_y[li], ox + content_w, layer_y[li] + layer_h[li], 1)
+        if summary:
+            grid.block(ox, tiles_y - 2, ox + content_w, tiles_y + TILE_H + 4, 0)
 
-    def attach(gk: str, side: str, hint: float, key: Any) -> None:
-        lst = items.setdefault((gk, side), [])
-        if all(k != key for _, k in lst):
-            lst.append((hint, key))
+    def center(u: str) -> tuple[float, float]:
+        x_, y_, w_, h_ = rect_of[u]
+        return x_ + w_ / 2, y_ + h_ / 2
 
-    for r in routes:
-        a, b = gdim[r["source"]], gdim[r["target"]]
-        if r["kind"] in ("down", "up"):
-            tg = trunk_targets[r["tk"]]
-            attach(r["source"], r["out"], sum(gdim[t]["cx"] for t in set(tg)) / len(set(tg)), r["tk"])
-            attach(r["target"], r["in"], a["cx"], ("in", r["id"]))
-        elif r["kind"] == "far":
-            sgn = 1e6 if r["side"] == "R" else -1e6
-            if r["start_side"]:
-                attach(r["source"], r["start_side"], sgn, ("fx", r["id"]))
-            if r["end_side"]:
-                attach(r["target"], r["end_side"], sgn, ("fe", r["id"]))
-    att_x: dict[tuple[str, str, Any], float] = {}
-    for (gk, side), lst in items.items():
-        d = gdim[gk]
-        lst.sort(key=lambda t: t[0])
-        k_ = len(lst)
-        far_items = [it for it in lst if it[1][0] in ("fx", "fe")]
-        norm = [it for it in lst if it[1][0] not in ("fx", "fe")]
-        step = min(22.0, (d["w"] - 40) / max(len(norm) - 1, 1)) if len(norm) > 1 else 0.0
-        for i, (_, key) in enumerate(norm):
-            att_x[(gk, side, key)] = d["cx"] + (i - (len(norm) - 1) / 2) * step
-        for _, key in far_items:
-            rr = next(r for r in routes if r["id"] == key[1])
-            att_x[(gk, side, key)] = d["x"] + d["w"] - 12 if rr["side"] == "R" else d["x"] + 12
-        _ = k_
+    ports: dict[tuple[str, str], list[tuple[float, int, str]]] = {}
+    for i, r in enumerate(routes):
+        r["od"], r["idr"] = _dirs(rect_of[r["source"]], rect_of[r["target"]])
+        so, si = _SIDE_OUT[r["od"]], _SIDE_IN[r["idr"]]
+        ca, cb = center(r["source"]), center(r["target"])
+        ports.setdefault((r["source"], so), []).append(((cb[0] if so in ("top", "bot") else cb[1]), i, "s"))
+        ports.setdefault((r["target"], si), []).append(((ca[0] if si in ("top", "bot") else ca[1]), i, "t"))
+    port_xy: dict[tuple[int, str], tuple[float, float]] = {}
+    group_of_unit = {f"h:{nd['id']}": g["key"] for ly in layers for g in ly["groups"] for nd in g["nodes"]}
+    first_row_y = {k: gdim[k]["y"] + GHEAD for k in title_box}
+    for (u, side), lst in ports.items():
+        x_, y_, w_, h_ = rect_of[u]
+        lst.sort(key=lambda t: (t[0], t[1]))
+        if side in ("top", "bot"):
+            lo, hi = x_ + 12, x_ + w_ - 12
+            gk = group_of_unit.get(u)
+            if side == "top" and gk in title_box and abs(y_ - first_row_y[gk]) < 1:          # keep the group title / hint clear of the entry points
+                d, (tw, hw) = gdim[gk], title_box[gk]
+                lo2, hi2 = max(lo, d["x"] + GPAD + tw + 8), min(hi, d["x"] + d["w"] - GPAD - hw - 8 if hw else hi)
+                if hi2 - lo2 >= 30:
+                    lo, hi = lo2, hi2
+        else:
+            lo, hi = y_ + 14, y_ + h_ - 14
+        k = len(lst)
+        for j, (_, i, role) in enumerate(lst):
+            p = lo + (hi - lo) * (j + 1) / (k + 1)
+            p = min(max(grid.snap(p), lo - 4), hi + 4) if route else p
+            port_xy[(i, role)] = (p, y_ if side == "top" else y_ + h_) if side in ("top", "bot") else (x_ if side == "left" else x_ + w_, p)
+
+    def fallback(a: tuple[float, float], b: tuple[float, float], od: int) -> list[tuple[float, float]]:
+        if od in (0, 2):
+            mid = (a[1] + b[1]) / 2
+            return [a, (a[0], mid), (b[0], mid), b]
+        mid = (a[0] + b[0]) / 2
+        return [a, (mid, a[1]), (mid, b[1]), b]
+
+    if route:
+        order = sorted(range(len(routes)), key=lambda i: (abs(unit_layer[routes[i]["source"]] - unit_layer[routes[i]["target"]]),
+                                                          abs(center(routes[i]["source"])[0] - center(routes[i]["target"])[0]) + abs(center(routes[i]["source"])[1] - center(routes[i]["target"])[1])))
+        for i in order:
+            r = routes[i]
+            a, b = port_xy[(i, "s")], port_xy[(i, "t")]
+            pts = grid.route(a, r["od"], b, r["idr"], f"ha{i}" if r["ha"] else r["source"]) if grid.spent < ROUTE_BUDGET else None
+            if pts is None:
+                pts = fallback(a, b, r["od"])
+                r["approx"] = True
+            else:
+                grid.mark(pts, f"ha{i}" if r["ha"] else r["source"])
+            r["points"] = [[round(px, 1), round(py, 1)] for px, py in pts]
 
     # ------------------------------------------------------------------ 6. draw
     sc = _Scene()
@@ -496,68 +617,6 @@ def _layout(m: _Model, threshold: int, expand: set[str], collapse: set[str], max
         for k_, ln in enumerate(_wrap(desc, 9, LABEL_W - 14, 4)):
             sc.text(ox + 10, layer_y[li] + 32 + 11.5 * k_, ln, 9, "#6f7782")
 
-    pills: list[tuple[float, float, str]] = []
-
-    def finish(r: dict[str, Any], pts: list[tuple[float, float]], pill_at: tuple[float, float] | None = None) -> None:
-        clean = [pts[0]]
-        for p in pts[1:]:
-            if abs(p[0] - clean[-1][0]) > 0.01 or abs(p[1] - clean[-1][1]) > 0.01:
-                clean.append(p)
-        sc.path(clean, LINE, 1.6)
-        sc.arrow(clean[-1], clean[-2], LINE)
-        r["points"] = [[round(px, 1), round(py, 1)] for px, py in clean]
-        if r["count"] > 1:
-            if pill_at:
-                pills.append((pill_at[0], pill_at[1], str(r["count"])))
-            else:
-                (x1_, y1_), (x2_, y2_) = clean[-2], clean[-1]
-                if abs(x1_ - x2_) < 0.01 and abs(y2_ - y1_) >= 26:
-                    pills.append((x2_, (y1_ + y2_) / 2 - (4 if y2_ > y1_ else -4), str(r["count"])))
-
-    for r in routes:
-        a, b = gdim[r["source"]], gdim[r["target"]]
-        k = r["kind"]
-        if k in ("down", "up"):
-            xs = att_x[(r["source"], r["out"], r["tk"])]
-            xe = att_x[(r["target"], r["in"], ("in", r["id"]))]
-            ys = a["y"] + a["h"] if r["out"] == "bot" else a["y"]
-            ye = b["y"] if r["in"] == "top" else b["y"] + b["h"]
-            yl = lane_y(r["gap"], r["tk"])
-            finish(r, [(xs, ys), (xs, yl), (xe, yl), (xe, ye)])
-        elif k == "same":
-            ia, _n = row_index(r["source"])
-            ib, _n = row_index(r["target"])
-            if abs(ia - ib) == 1:
-                ym = a["y"] + 32
-                right = b["x"] > a["x"]
-                x1 = a["x"] + a["w"] if right else a["x"]
-                x2 = b["x"] if right else b["x"] + b["w"]
-                finish(r, [(x1, ym), (x2, ym)], ((x1 + x2) / 2, ym - 11))
-            else:
-                yt = layer_y[r["la"]] + 3
-                finish(r, [(a["cx"], a["y"]), (a["cx"], yt), (b["cx"], yt), (b["cx"], b["y"])])
-        else:
-            down = r["lb"] > r["la"]
-            gx = (ox + content_w + 14 + 18 * (dmax["R"] - 1 - r["depth"])) if r["side"] == "R" else (ox - 14 - 18 * (dmax["L"] - 1 - r["depth"]))
-            pts: list[tuple[float, float]] = []
-            if r["start_side"]:
-                xs = att_x[(r["source"], r["start_side"], ("fx", r["id"]))]
-                ys = a["y"] + a["h"] if r["start_side"] == "bot" else a["y"]
-                y1 = lane_y(r["la"] if down else r["la"] - 1, ("fx", r["id"]))
-                pts += [(xs, ys), (xs, y1), (gx, y1)]
-            else:
-                ys = a["y"] + 32
-                pts += [(a["x"] + a["w"] if r["side"] == "R" else a["x"], ys), (gx, ys)]
-            if r["end_side"]:
-                xe = att_x[(r["target"], r["end_side"], ("fe", r["id"]))]
-                ye = b["y"] if r["end_side"] == "top" else b["y"] + b["h"]
-                y2 = lane_y(r["lb"] - 1 if down else r["lb"], ("fe", r["id"]))
-                pts += [(gx, y2), (xe, y2), (xe, ye)]
-            else:
-                y2 = b["y"] + 32
-                pts += [(gx, y2), (b["x"] + b["w"] if r["side"] == "R" else b["x"], y2)]
-            finish(r, pts, (gx, (pts[len(pts) - 2][1] + pts[-1][1]) / 2) if r["count"] > 1 and not r["end_side"] else None)
-
     ha_ids = m.ha_ids
     cards_meta: list[dict[str, Any]] = []
     groups_meta: list[dict[str, Any]] = []
@@ -568,33 +627,53 @@ def _layout(m: _Model, threshold: int, expand: set[str], collapse: set[str], max
             n = len(nodes)
             title = _group_title(g)
             groups_meta.append({"key": g["key"], "role": role, "title": title, "count": n, "collapsed": d["collapsed"], "unlinked": g["unlinked"],
-                                "x": round(d["x"], 1), "y": round(d["y"], 1), "w": round(d["w"], 1), "h": round(d["h"], 1), "toggle": n > 1})
+                                "x": round(d["x"], 1), "y": round(d["y"], 1), "w": round(d["w"], 1), "h": round(d["h"], 1), "toggle": n > 1,
+                                "members": [str(x["id"]) for x in nodes] if d["collapsed"] else []})
             if d["collapsed"]:
+                sc.tag = f"g:{g['key']}"
                 _collapsed_card(sc, m, g, d, col, title, interactive)
+                sc.tag = None
                 continue
             if n > 1:
                 sc.rect(d["x"], d["y"], d["w"], d["h"], fill=_mix(col, 0.08), stroke=col, sw=1, rx=5, ref={"group": g["key"]} if interactive else None,
                         tip=f"{title} - click to collapse" if interactive else None)
-                hint = "▾ collapse" if interactive else ""
+                hint = d.get("hint", "")
                 hw = text_w(hint, 9, False) if hint else 0
                 sc.text(d["x"] + GPAD, d["y"] + 14, fit(title, 11, True, d["w"] - 2 * GPAD - hw - 6), 11, col, True)
                 if hint:
                     sc.text(d["x"] + d["w"] - GPAD, d["y"] + 14, hint, 9, MUTED, False, "end")
-            top = d["y"] + (GHEAD if n > 1 else 0)
-            x0 = d["x"] + (GPAD if n > 1 else 0)
-            for idx, node in enumerate(nodes):
-                rr, cc = divmod(idx, d["cols"])
-                cx_, cy_ = x0 + cc * (CARD_W + GAP_X), top + rr * (CARD_H + GAP_Y)
-                _host_card(sc, m, node, cx_, cy_, col, ha_ids, interactive)
-                cards_meta.append({"id": str(node["id"]), "hostname": node.get("hostname"), "x": round(cx_, 1), "y": round(cy_, 1), "w": CARD_W, "h": CARD_H, "group": g["key"]})
+            for nd in nodes:
+                cx_, cy_, _w, _h = rect_of[f"h:{nd['id']}"]
+                sc.tag = str(nd["id"])
+                _host_card(sc, m, nd, cx_, cy_, col, ha_ids, interactive)
+                sc.tag = None
+                cards_meta.append({"id": str(nd["id"]), "hostname": nd.get("hostname"), "x": round(cx_, 1), "y": round(cy_, 1), "w": CARD_W, "h": CARD_H, "group": g["key"]})
 
+    pills: list[tuple[float, float, str]] = []
+    drawn_kinds: list[str] = []
+    for r in routes:
+        pts = [tuple(p) for p in r.get("points", [])]
+        style = EDGE_STYLES[r["kind"]]
+        if r["kind"] not in drawn_kinds:
+            drawn_kinds.append(r["kind"])
+        if len(pts) < 2:
+            continue
+        sc.path(pts, style[1], 2.2 if r["kind"] == "ha" else 1.8, edge=r["id"], dash=style[2])
+        if r["ha"]:
+            sc.circle(pts[0][0], pts[0][1], 3, style[1])
+            sc.circle(pts[-1][0], pts[-1][1], 3, style[1])
+        else:
+            sc.arrow(pts[-1], pts[-2], style[1], 7, edge=r["id"])
+        if r["count"] > 1:
+            seg = max(range(len(pts) - 1), key=lambda k: abs(pts[k][0] - pts[k + 1][0]) + abs(pts[k][1] - pts[k + 1][1]))
+            pills.append(((pts[seg][0] + pts[seg + 1][0]) / 2, (pts[seg][1] + pts[seg + 1][1]) / 2, str(r["count"])))
     for px, py, s in pills:
         w_ = max(18.0, text_w(s, 9, True) + 10)
         sc.rect(px - w_ / 2, py - 8, w_, 16, fill="#ffffff", stroke=LINE, sw=1, rx=8)
         sc.text(px, py + 3.5, s, 9, INK, True, "middle")
 
     # ---- legend
-    ly_ = y + 12
+    ly_ = max(y, layers_bottom) + 12
     lx = ox
     for r in [r for r in ROLE_ORDER if any(g["role"] == r for g in m.groups.values())]:
         lab = ROLE_TITLE[r]
@@ -610,19 +689,58 @@ def _layout(m: _Model, threshold: int, expand: set[str], collapse: set[str], max
     sc.rect(lx + 4, ly_ - 9, 16, 11, fill="#24a148", rx=3)
     sc.text(lx + 12, ly_ - 0.5, "HA", 7.5, "#ffffff", True, "middle")
     sc.text(lx + 25, ly_, "High Availability pair member", 9, MUTED)
-    ly_ += 13
+    ly_ += 14
+    if drawn_kinds:
+        lx = ox
+        for k_ in [k for k in EDGE_STYLES if k in drawn_kinds]:
+            lab, colr, dash = EDGE_STYLES[k_]
+            if dash:
+                for off in (0, 9, 18):
+                    sc.rect(lx + off, ly_ - 4, 5, 2.4, fill=colr)
+            else:
+                sc.rect(lx, ly_ - 4, 23, 2.4, fill=colr)
+            sc.text(lx + 29, ly_, lab, 9, MUTED)
+            lx += 29 + text_w(lab, 9, False) + 16
+        ly_ += 13
     if note:
-        notes = "Arrows run from parent to child as declared in the deployment configuration; a number on an arrow aggregates host-level relationships. No relationship is inferred."
+        notes = ("Each line is one host-to-host relationship declared in deployment.xml (arrow: child sends to parent); a number on a line merges the "
+                 "relationships of a collapsed group. No relationship is inferred.")
         sc.text(ox, ly_, fit(notes, 8.5, False, content_w), 8.5, "#6f7782")
     else:
         ly_ -= 8
     H = ly_ + MARGIN
 
+    out_routes = []
+    for r in routes:
+        out_routes.append({"id": r["id"], "source": r["source"][2:], "target": r["target"][2:], "source_kind": "group" if r["source"].startswith("g:") else "host",
+                           "target_kind": "group" if r["target"].startswith("g:") else "host", "count": r["count"], "relationships": r["relationships"],
+                           "kind": r["kind"], "label": EDGE_STYLES[r["kind"]][0], "aggregated": r["aggregated"], "hosts": r["hosts"], "points": r.get("points", []),
+                           **({"approx": True} if r.get("approx") else {})})
+    ordinary = [e for e in out_routes if e["kind"] != "ha"]
+    ha_links = [{**e, "hosts": [{"a": h["parent"], "b": h["child"], "status": h.get("status")} for h in e["hosts"]]} for e in out_routes if e["kind"] == "ha"]
     return {"width": round(W, 1), "height": round(H, 1), "threshold": threshold, "items": sc.items, "groups": groups_meta, "cards": cards_meta,
-            "edges": [{"source": r["source"], "target": r["target"], "count": r["count"], "relationships": r["relationships"], "hosts": r["hosts"],
-                       "points": r.get("points", [])} for r in routes],
-            "self_links": [{"group": e["source"], "count": e["count"]} for e in m.group_edges if e["source"] == e["target"]],
+            "edges": ordinary, "ha_links": ha_links,
+            "self_links": [{"group": k, "count": v} for k, v in inner.items()],
+            "relationships": {"hosts": len(m.nodes), "host_level": len(m.host_edges), "connectors": len(ordinary),
+                              "inside_collapsed_groups": sum(inner.values()), "ha_pairs": len(m.ha_edges),
+                              "merged_into_counts": sum(e["count"] for e in ordinary if e["aggregated"])},
             "summary": {"counts": summary_counts(m.topo), "lines": architecture_summary(m.topo)}, "font": FONT_STACK}
+
+
+def _name_lines(name: str, size: float, maxw: float) -> list[str]:
+    """Host name over at most two lines, broken after . - _ when possible; the second line is shortened with an ellipsis only as a last resort."""
+    if text_w(name, size, True) <= maxw:
+        return [name]
+    cut = 0
+    for i in range(1, len(name) + 1):
+        if text_w(name[:i], size, True) > maxw:
+            break
+        cut = i
+    for j in range(cut, max(cut - 14, 1), -1):
+        if name[j - 1] in ".-_":
+            cut = j
+            break
+    return [name[:cut], fit(name[cut:], size, True, maxw)]
 
 
 def _host_card(sc: _Scene, m: _Model, n: dict[str, Any], x: float, y: float, col: str, ha_ids: set[str], interactive: bool) -> None:
@@ -631,28 +749,32 @@ def _host_card(sc: _Scene, m: _Model, n: dict[str, Any], x: float, y: float, col
     nid = str(n["id"])
     sc.rect(x, y, CARD_W, CARD_H, fill="#ffffff", stroke=border, sw=2 if st in ("critical", "warning") else 1, rx=4, ref={"host": nid} if interactive else None,
             tip=(_node_tip(n) + (" | " + m.parent_text(nid) if m.parent_text(nid) else "")) if interactive else None)
-    sc.rect(x, y, CARD_W, 20, fill=col, rx=4)
-    sc.rect(x, y + 12, CARD_W, 8, fill=col)                                       # square off the lower band corners
-    sc.text(x + 8, y + 14.5, fit(n.get("hostname") or nid, 11.5, True, CARD_W - 16), 11.5, "#ffffff", True)
-    sc.text(x + 8, y + 34, fit(n.get("ip") or "IP not available", 10, False, CARD_W - 16), 10, INK)
+    sc.rect(x, y, CARD_W, CARD_HEAD, fill=col, rx=4)
+    sc.rect(x, y + CARD_HEAD - 8, CARD_W, 8, fill=col)                            # square off the lower band corners
+    name = str(n.get("hostname") or nid)
+    lines = _name_lines(name, 11, CARD_W - 16)
+    if len(lines) == 1:
+        sc.text(x + 8, y + 20, lines[0], 11, "#ffffff", True)
+    else:
+        sc.text(x + 8, y + 13.5, lines[0], 11, "#ffffff", True)
+        sc.text(x + 8, y + 27, lines[1], 11, "#ffffff", True)
+    y0 = y + CARD_HEAD
+    sc.text(x + 8, y0 + 13, fit(n.get("ip") or "IP not available", 10, False, CARD_W - 16), 10, INK)
     ver = f"v{n['version']}" if n.get("version") else "version n/a"
-    sc.text(x + 8, y + 45, fit(f"{ROLE_TITLE[_role(n)]}  ·  {ver}", 10, False, CARD_W - 16), 10, MUTED)
-    sc.circle(x + 12, y + 54.5, 3.5, STATUS_COLORS[st])
-    right = []
-    if nid in ha_ids:
-        right.append("HA")
+    sc.text(x + 8, y0 + 24.5, fit(f"{ROLE_TITLE[_role(n)]}  ·  {ver}", 10, False, CARD_W - 16), 10, MUTED)
+    sc.circle(x + 12, y0 + 35.5, 3.5, STATUS_COLORS[st])
     eps, fpm = n.get("eps"), n.get("fpm")
     extra = f"EPS {eps:,.0f}" if isinstance(eps, (int, float)) and eps > 0 else f"FPM {fpm:,.0f}" if isinstance(fpm, (int, float)) and fpm > 0 else ""
     rw = 0.0
-    if "HA" in right:
-        sc.rect(x + CARD_W - 8 - 22, y + 48, 22, 12, fill="#24a148", rx=3)
-        sc.text(x + CARD_W - 8 - 11, y + 57.2, "HA", 8, "#ffffff", True, "middle")
+    if nid in ha_ids:
+        sc.rect(x + CARD_W - 8 - 22, y0 + 29, 22, 12, fill="#24a148", rx=3)
+        sc.text(x + CARD_W - 8 - 11, y0 + 38.2, "HA", 8, "#ffffff", True, "middle")
         rw = 28
     if extra:
-        sc.text(x + CARD_W - 8 - rw, y + 57.5, extra, 9, MUTED, False, "end")
+        sc.text(x + CARD_W - 8 - rw, y0 + 38.5, extra, 9, MUTED, False, "end")
         rw += text_w(extra, 9, False) + 6
     label = {"healthy": "Healthy", "warning": "Warning", "critical": "Critical"}.get(st, "Not assessed")
-    sc.text(x + 20, y + 57.5, fit(label, 10, False, CARD_W - 28 - rw), 10, INK)
+    sc.text(x + 20, y0 + 38.5, fit(label, 10, False, CARD_W - 28 - rw), 10, INK)
 
 
 def _collapsed_card(sc: _Scene, m: _Model, g: dict[str, Any], d: dict[str, Any], col: str, title: str, interactive: bool) -> None:
@@ -717,12 +839,31 @@ def to_svg(scene: dict[str, Any]) -> str:
             o.append(f'<circle cx="{it["cx"]}" cy="{it["cy"]}" r="{it["r"]}" fill="{it["fill"]}"/>')
         elif t == "path":
             pts = " ".join(f"{x},{y}" for x, y in it["pts"])
-            o.append(f'<polyline points="{pts}" fill="none" stroke="{it["stroke"]}" stroke-width="{it["sw"]}" stroke-linejoin="round"/>')
+            dash = f' stroke-dasharray="{it["dash"]}"' if it.get("dash") else ""
+            edge = f' data-edge="{it["edge"]}"' if it.get("edge") else ""
+            o.append(f'<polyline{edge} points="{pts}" fill="none" stroke="{it["stroke"]}" stroke-width="{it["sw"]}"{dash} stroke-linejoin="round"/>')
         elif t == "poly":
             pts = " ".join(f"{x},{y}" for x, y in it["pts"])
             o.append(f'<polygon points="{pts}" fill="{it["fill"]}"/>')
     o.append("</svg>")
     return "\n".join(o)
+
+
+def _dashed(d: Any, pts: list[tuple[float, float]], color: str, width: int, pattern: list[float]) -> None:
+    on, i, left = True, 0, pattern[0]
+    for (x1, y1), (x2, y2) in zip(pts, pts[1:]):
+        length = math.hypot(x2 - x1, y2 - y1)
+        pos = 0.0
+        while pos < length:
+            step = min(left, length - pos)
+            if on:
+                d.line([(x1 + (x2 - x1) * pos / length, y1 + (y2 - y1) * pos / length),
+                        (x1 + (x2 - x1) * (pos + step) / length, y1 + (y2 - y1) * (pos + step) / length)], fill=color, width=width)
+            pos += step
+            left -= step
+            if left <= 0:
+                on, i = not on, i + 1
+                left = pattern[i % len(pattern)]
 
 
 def to_png(scene: dict[str, Any], scale: float = 2.0) -> bytes:
@@ -753,7 +894,10 @@ def to_png(scene: dict[str, Any], scale: float = 2.0) -> bytes:
             d.ellipse([it["cx"] * k - r, it["cy"] * k - r, it["cx"] * k + r, it["cy"] * k + r], fill=it["fill"])
         elif t == "path":
             pts = [(x * k, y * k) for x, y in it["pts"]]
-            d.line(pts, fill=it["stroke"], width=max(1, round(it["sw"] * k)), joint="curve")
+            if it.get("dash"):
+                _dashed(d, pts, it["stroke"], max(1, round(it["sw"] * k)), [float(v) * k for v in it["dash"].split()])
+            else:
+                d.line(pts, fill=it["stroke"], width=max(1, round(it["sw"] * k)), joint="curve")
         elif t == "poly":
             d.polygon([(x * k, y * k) for x, y in it["pts"]], fill=it["fill"])
     img = img.resize((int(scene["width"] * scale), int(scene["height"] * scale)), Image.LANCZOS)
