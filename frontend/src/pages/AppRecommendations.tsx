@@ -8,21 +8,27 @@ import { cn } from "@/lib/utils";
 import type { AppReco, AppRecoItem } from "@/types";
 
 function Detail({ i }: { i: AppRecoItem }) {
+  const verified = i.verification_status === "VERIFIED" && !!i.official_name;
+  // the official-name field is filled only from the verified catalog record, never from the internal capability label
+  const rows: [string, string][] = [
+    ["Official Name", verified ? i.official_name! : "Not Verified"], ["Publisher", verified ? i.publisher ?? "Not Verified" : "Not Verified"], ["Classification", verified ? i.type : "Capability suggestion (not an installable application)"],
+    ["Catalog Verification", verified ? "Verified" : "Not Verified"], ["Source", verified ? i.catalog_source ?? "IBM Application Exchange" : "No Application Exchange listing"],
+    ["Installation Status", i.current_status], ["Detected Version", i.installed_version ?? (i.status === "Installation Status Unknown" ? "Unable to verify" : "Not installed")],
+    ["Available Version", verified ? i.available_version ?? "Not available" : "Not Verified"], ["Supported QRadar", verified ? i.supported_qradar ?? "Not documented" : "Not Verified"],
+    ["Priority", i.priority === "-" ? "Not applicable" : i.priority]];
   return (
     <div className="grid gap-4 lg:grid-cols-2" data-testid="reco-detail">
       <div className="space-y-3">
         <dl className="grid grid-cols-2 gap-x-4 gap-y-2 rounded-lg border bg-muted/30 p-3 text-sm sm:grid-cols-3">
-          {([["Official Name", i.official_name ?? i.name], ["Publisher", i.publisher ?? "IBM"], ["Classification", i.type],
-            ["Installation Status", i.current_status], ["Detected Version", i.installed_version ?? (i.status === "Installation Status Unknown" ? "Unable to verify" : "Not installed")],
-            ["Priority", i.priority === "-" ? "Not applicable" : i.priority]] as [string, string][]).map(([k, v]) => <div key={k} className="min-w-0"><dt className="label-caps">{k}</dt><dd className="break-words font-medium">{v}</dd></div>)}
+          {rows.map(([k, v]) => <div key={k} className="min-w-0"><dt className="label-caps">{k}</dt><dd className="break-words font-medium">{v}</dd></div>)}
         </dl>
         <KV label="Purpose">{i.technical_benefit}</KV>
         <KV label="Why Recommended / Relevant Finding">{i.why}</KV>
         <KV label="Compatibility Status">{i.compatibility.text}</KV>
-        {i.app_exchange_url && (
+        {verified && i.app_exchange_url && (
           <div className="pt-1">
             <a href={i.app_exchange_url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary hover:underline">
-              View on IBM Application Exchange <ExternalLink className="size-3.5" />
+              View Official Listing on IBM Application Exchange <ExternalLink className="size-3.5" />
             </a>
           </div>
         )}
@@ -34,6 +40,12 @@ function Detail({ i }: { i: AppRecoItem }) {
         <KV label="Business Value">{i.business_benefit}</KV>
         <KV label="Evidence & Context"><ul className="list-disc space-y-0.5 pl-4 text-sm">{i.evidence.map((e, k) => <li key={k}>{e}</li>)}</ul></KV>
         <KV label="Authoritative Catalog Source">{i.ibm_reference}</KV>
+        {i.technical_details && i.technical_details.length > 0 && (
+          <details className="rounded-lg border bg-muted/20 px-3 py-2 text-sm" data-testid="reco-technical">
+            <summary className="cursor-pointer text-xs font-semibold text-muted-foreground">Technical validation details</summary>
+            <ul className="mt-2 list-disc space-y-0.5 pl-4 text-xs text-muted-foreground">{i.technical_details.map((t, k) => <li key={k}>{t}</li>)}</ul>
+          </details>
+        )}
       </div>
     </div>
   );
@@ -84,7 +96,7 @@ export function AppRecommendations({ reco }: { reco: AppReco }) {
                         <div className="flex flex-col gap-0.5">
                           <span className="font-medium text-foreground">{i.name}</span>
                           <div className="flex flex-wrap items-center gap-1">
-                            <span className="text-[11px] text-muted-foreground">{i.publisher ?? "IBM"}</span>
+                            <span className="text-[11px] text-muted-foreground">{i.verification_status === "VERIFIED" ? i.publisher : "Not verified: capability suggestion"}</span>
                             {i.qualifiers.map((x) => <Badge key={x} tone="neutral" className="ml-1 text-[10px]">{x}</Badge>)}
                           </div>
                         </div>

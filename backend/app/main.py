@@ -51,6 +51,11 @@ async def lifespan(app: FastAPI):
         dispatch.enqueue(aid)
     for aid in outdated_licensing_jobs():  # recompute licensing analysis stored by an older release
         dispatch.enqueue(aid, "licensing")
+    from app.analysis import app_reco_refresh
+    from app.db.base import session_scope
+
+    with session_scope() as db:            # regenerate application recommendations stored against an older verified catalog
+        app_reco_refresh.refresh_all(db)
     yield
     dispatch.shutdown_pool()
 

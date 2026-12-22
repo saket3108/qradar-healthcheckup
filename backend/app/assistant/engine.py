@@ -374,7 +374,8 @@ def _applications(q: str, ctx: AssessmentContext) -> dict[str, Any]:
             lines.append("\n**IBM Application Exchange Recommendations:**")
             for ri in rec_items[:6]:
                 action = (ri.get("recommendation") or [""])[0]
-                lines.append(f"- **{ri['name']}** ({ri['type']}) - Priority: {ri['priority']} - {action}")
+                link = f" [View on IBM Application Exchange]({ri['app_exchange_url']})" if ri.get("app_exchange_url") and ri.get("verification_status") == "VERIFIED" else ""
+                lines.append(f"- **{ri['name']}** ({ri['type']}) - Priority: {ri['priority']} - {action}{link}")
     return {"answer": "\n".join(lines), "references": []}
 
 
@@ -475,4 +476,11 @@ def _llm_rewrite(question: str, grounded: str, ctx: AssessmentContext, history: 
     r = httpx.post(s.llm_base_url.rstrip("/") + "/chat/completions", headers={"Authorization": f"Bearer {s.llm_api_key}"},
                    json={"model": s.llm_model, "messages": msgs, "temperature": 0.2}, timeout=45)
     r.raise_for_status()
-    return r.json()["choices"][0]["message"]["content"]
+    return _keep_official_names(r.json()["choices"][0]["message"]["content"], grounded, ctx)
+
+
+def _keep_official_names(rewritten: str, grounded: str, ctx: AssessmentContext) -> str:
+    """The LLM may explain, never rename: every verified product name present in the grounded draft must survive the rewrite verbatim, otherwise the
+    grounded (catalog-derived) text is used instead."""
+    names = {i["name"] for i in (ctx.get("a_app_reco") or {}).get("items", []) if i.get("verification_status") == "VERIFIED" and i["name"] in grounded}
+    return rewritten if all(n in rewritten for n in names) else grounded

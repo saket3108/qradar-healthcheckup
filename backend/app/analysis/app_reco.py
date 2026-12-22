@@ -4,8 +4,12 @@ Runs locally on data already extracted from the bundle (App Framework inventory,
 licence figures); nothing is sent to an external service.  It recommends only items that are missing, relevant, compatible and verified, and it
 never recommends installing something that is already installed: an installed-but-unhealthy app is an operational finding instead.
 
-Matching is by App ID first, then by normalised canonical name or a known alias (exact, never substring), so "IBM QRadar Hub" == "QRadar Hub" while
-"Threat Intelligence" is never mistaken for "Threat Monitoring".  "Unknown" (inventory unavailable) is never reported as "Not Installed".
+Matching of *installed* items is by App ID first, then by normalised canonical name or a known alias (exact, never substring), so "IBM QRadar Hub" == "QRadar Hub" while
+"Threat Intelligence" is never mistaken for the Security Threat Monitoring content extension.  "Unknown" (inventory unavailable) is never reported as "Not Installed".
+
+Identity of a *recommended* item (official name, type, publisher, URL, minimum QRadar release) is never written here or in the rule catalog: it comes from the
+verified IBM Application Exchange record named by ``catalog_id`` (:mod:`app.analysis.verified_catalog`).  A rule without a verified record is reported as an
+unverified capability suggestion: no official name, no Application Exchange link, never offered as installable.
 """
 from __future__ import annotations
 
@@ -13,6 +17,7 @@ import re
 from typing import Any
 
 from app.analysis import app_catalog as cat
+from app.analysis import verified_catalog as vcat
 from app.parsers.content_ext import normalise
 
 USER_ACT = re.compile(r"windows security|active directory|ldap|okta|azure|linux os|aix|ibm i\b|vpn|radius|cisco acs|identity|authentication|sso", re.I)
@@ -113,19 +118,65 @@ def _priority(score: float) -> str:
     return "High" if score >= cat.HIGH_AT else "Medium" if score >= cat.MEDIUM_AT else "Low"
 
 
-def _compat(item: dict, ver: tuple[int, ...], dep_ok: bool | None) -> tuple[str, str, float]:
-    """(state, text, factor).  state: verified | review | unsupported.  A version that is not documented is never assumed to be compatible."""
-    mv, basis = item.get("min_version"), item.get("compat_basis")
-    shown = f"QRadar {_fmt(ver)}" if ver else "the installed QRadar release (not detected)"
-    if basis == "version" and mv:
-        if not ver:
-            return "review", f"Requirement: {item['min_text']}. The QRadar version could not be read from the bundle.", 1.0
-        if ver < mv:
-            return "unsupported", f"Requirement: {item['min_text']}. {shown} is below the documented minimum {_fmt(mv)}.", 0.0
-        return "verified", f"Requirement: {item['min_text']}. {shown} meets the documented minimum.", 5.0
-    if basis == "dependency" and dep_ok and item.get("deps"):
-        return "verified", f"{item['min_text']}. Required dependencies are installed.", 4.0
-    return "review", f"{item['min_text']}. Compatibility with {shown} could not be confirmed from the documentation reviewed.", 1.5
+ENGINE = 2          # bump when the stored result layout changes; stored results with another value are regenerated
+FORBIDDEN_PHRASES = ("no action. re-assess", "re-assess if the evidence", "reassess if the evidence", "availability requires validation", "consider this as a later enhancement")
+MSG_D = "Compatibility with the detected QRadar version has not been confirmed. Check the official IBM Application Exchange listing before installing."
+MSG_E = "No specific recommendation is supported by the available assessment evidence."
+
+
+def forbidden_in(text: str) -> list[str]:
+    t = " ".join(str(text or "").lower().split())
+    return [p for p in FORBIDDEN_PHRASES if p in t]
+
+
+def _patch(fix_pack: Any) -> int | None:
+    """Update-package / fix-pack level of the detected release; ``None`` when it cannot be read (never assumed)."""
+    if fix_pack in (None, "", "GA"):
+        return 0 if fix_pack == "GA" else None
+    m = re.search(r"(?:UP|FP|PATCH|IF)\s*(\d+)", str(fix_pack), re.I)
+    return int(m.group(1)) if m else None
+
+
+def _identity(it: dict, ver: tuple[int, ...], fix_pack: Any = None) -> dict[str, Any] | None:
+    """The verified listing that applies to this QRadar release: of the listings whose documented minimum (release and patch level) is met, the one with the
+    highest minimum; when none is met (or the release is unknown) the listing with the lowest minimum, so the compatibility text states the gap honestly."""
+    recs = [r for r in (vcat.get(c) for c in it.get("catalog_ids", [])) if r]
+    if not recs:
+        return None
+
+    def key(r: dict) -> tuple:
+        return (_vt(r.get("min_qradar")) or (0,), int(r.get("min_qradar_patch") or 0))
+
+    dp = _patch(fix_pack)
+    meets = [r for r in recs if ver and r.get("min_qradar") and ((ver + (0, 0, 0))[:3] > (_vt(r["min_qradar"]) + (0, 0, 0))[:3]
+                                                              or ((ver + (0, 0, 0))[:3] == (_vt(r["min_qradar"]) + (0, 0, 0))[:3] and (key(r)[1] == 0 or (dp is not None and dp >= key(r)[1]))))]
+    return max(meets, key=key) if meets else min(recs, key=key)
+
+
+def _compat(rec: dict | None, ver: tuple[int, ...], fix_pack: Any, dep_ok: bool | None = None) -> tuple[str, str, float]:
+    """(state, text, factor).  state: verified | review | unsupported.  Only the minimum QRadar release stated in the Application Exchange listing is used;
+    a release that the listing does not document is never assumed to be compatible."""
+    shown = f"QRadar {_fmt(ver)}" + (f" {fix_pack}" if fix_pack not in (None, "", "GA") else "") if ver else "the installed QRadar release (not detected)"
+    mv = _vt(rec.get("min_qradar")) if rec else ()
+    if not rec or not mv:
+        return "review", MSG_D, 1.5
+    mp = int(rec.get("min_qradar_patch") or 0)
+    need = f"QRadar {_fmt(mv)}" + (f" with update package / fix pack {mp}" if mp else "") + " or later"
+    src = f'The Application Exchange listing "{rec["display_name"]}" (version {rec["listing_version"]}) documents {need}.'
+    if not ver:
+        return "review", f"{src} The QRadar version could not be read from the bundle. {MSG_D}", 1.0
+    v3, m3 = (ver + (0, 0, 0))[:3], (mv + (0, 0, 0))[:3]
+    if rec.get("release_restricted") and v3[:2] != m3[:2]:
+        return "review", f"{src} The listing is restricted to that release line, so compatibility with {shown} is not confirmed. {MSG_D}", 1.5
+    if v3 < m3:
+        return "unsupported", f"{src} {shown} is below the documented minimum.", 0.0
+    if v3 == m3 and mp:
+        dp = _patch(fix_pack)
+        if dp is None:
+            return "review", f"{src} The update package / fix pack level of {shown} could not be read. {MSG_D}", 1.5
+        if dp < mp:
+            return "unsupported", f"{src} {shown} is below the documented patch level.", 0.0
+    return "verified", f"{src} {shown} meets the documented minimum.", 5.0
 
 
 def analyse_app_reco(apps_data: dict | None, pk: dict | None, logsources: list[dict], flow_sources: list[dict], licensing: dict | None,
@@ -139,8 +190,14 @@ def analyse_app_reco(apps_data: dict | None, pk: dict | None, logsources: list[d
     fw = (licensing or {}).get("app_framework") or {}
     free_mb = fw.get("available_memory_mb")
     items: list[dict[str, Any]] = []
+    fix_pack = (env or {}).get("fix_pack")
     for it in (catalog or cat.CATALOG):
-        comps = [_resolve(c, apps, pk, framework_known, it["type"] != "Application") for c in _components(it)]
+        rec = _identity(it, ver, fix_pack)
+        itype = rec["type"] if rec else "Unverified capability suggestion"
+        iname = rec["display_name"] if rec else it.get("capability", it["id"].replace("_", " ").title())
+        noun = "content extension" if itype == "Content Extension" else "application" if itype == "Application" else "capability"
+        it = {**it, "name": iname, "type": itype, "aliases": it.get("aliases", [])}
+        comps = [_resolve(c, apps, pk, framework_known, itype != "Application") for c in _components(it)]
         if it.get("needs_content_inventory") and not pk.get("available"):
             for c in comps:
                 if c["state"] == "missing":
@@ -156,17 +213,23 @@ def analyse_app_reco(apps_data: dict | None, pk: dict | None, logsources: list[d
         dep_ok = all(d["state"] == "installed" for d in deps) if deps else None
         need_mb = cat.MEM_MB.get(it["id"])
         mem_ok = (free_mb >= need_mb) if (need_mb and free_mb is not None) else None
-        cstate, ctext, cfac = _compat(it, ver, dep_ok)
+        cstate, ctext, cfac = _compat(rec, ver, fix_pack, dep_ok)
         evidence = [] if (rel_key == "always" or [c for c in comps if c["state"] in ("installed", "attention")]) else list(rel.get("evidence", []))
         detected = [{"label": c["label"], "state": c["state"], "version": c["version"], "source": c["source"]} for c in comps]
         missing = [c for c in comps if c["state"] == "missing"]
         installed = [c for c in comps if c["state"] == "installed"]
         attention = [c for c in comps if c["state"] == "attention"]
         hist = " ".join(t for t in (_history_text(c) for c in missing) if t)
-        r: dict[str, Any] = {"id": it["id"], "name": it["name"], "official_name": it.get("official_name", it["name"]), "publisher": it.get("publisher", "IBM"),
-                             "app_exchange_url": it.get("url", "https://apps.xforce.ibmcloud.com/"), "type": it["type"], "phase": it["phase"], "phase_name": cat.PHASES[it["phase"]], "qualifiers": list(it.get("qualifiers", [])),
+        r: dict[str, Any] = {"id": it["id"], "name": iname, "official_name": iname if rec else None, "catalog_id": rec["catalog_id"] if rec else None,
+                             "verification_status": "VERIFIED" if rec else "UNVERIFIED", "catalog_revision": vcat.revision(), "listing_title": rec["official_name"] if rec else None,
+                             "listing_version": rec["listing_version"] if rec else None, "available_version": rec["listing_version"] if rec else None, "publisher": rec["publisher"] if rec else None,
+                             "supported_qradar": (f"QRadar {rec['min_qradar']}" + (f" update package / fix pack {rec['min_qradar_patch']}" if rec.get("min_qradar_patch") else "") + " or later") if rec and rec.get("min_qradar") else None,
+                             "catalog_source": "IBM Application Exchange", "last_verified": vcat.refreshed_on() if rec else None, "technical_details": [],
+                             "app_exchange_url": rec["catalog_url"] if rec else None, "type": itype, "purpose": it["benefit_technical"], "phase": it["phase"], "phase_name": cat.PHASES[it["phase"]], "qualifiers": list(it.get("qualifiers", [])),
                              "detected": detected, "compatibility": {"state": cstate, "text": ctext}, "dependencies": deps, "relevance": rel["level"],
-                             "business_benefit": it["benefit_business"], "technical_benefit": it["benefit_technical"], "prerequisites": list(it["prereq"]), "ibm_reference": it["ref"],
+                             "business_benefit": it["benefit_business"], "technical_benefit": it["benefit_technical"], "prerequisites": list(it["prereq"]),
+                             "ibm_reference": (f"IBM Application Exchange listing \"{rec['official_name']}\" (catalog ID {rec['catalog_id']}, version {rec['listing_version']})" if rec
+                                               else "No verified IBM Application Exchange listing; this is a capability suggestion, not an installable item"),
                              "installed_version": next((c["version"] for c in comps if c["version"]), None), "severity": None, "troubleshooting": [], "history": [h for c in comps for h in c["history"]]}
         # ---- status ---------------------------------------------------------------------------------------------
         if attention:
@@ -199,19 +262,21 @@ def analyse_app_reco(apps_data: dict | None, pk: dict | None, logsources: list[d
             r.update(status="Already Installed", category="installed", score=0.0, priority="-", severity=None)
             r["observation"] = "; ".join(f"{c['label']} {c['version'] or ''} detected via {c['source']}".replace("  ", " ") for c in installed) + "."
             r["current_status"] = "Already Installed"
-            r["why"] = "This application is already installed in the environment."
-            r["recommendation"] = ["This application is already installed. No additional installation is required. Review its version and operational status during routine maintenance."]
+            r["why"] = f"This {noun} is already installed in the environment."
+            ver_txt_i = next((c["version"] for c in installed if c["version"]), None)
+            r["recommendation"] = [f"This {noun} is already installed. No additional installation is required.",
+                                   f"Detected version {ver_txt_i}; this assessment does not establish whether it is the latest available release." if ver_txt_i else "The installed version could not be read from the bundle, so this assessment does not state whether it is current."]
             r["compatibility"] = {"state": "n/a", "text": "Already installed."}
             r["factors"] = {}
-            if it["id"] == "threat_monitoring":
-                r["recommendation"].append("Review and tune the Threat Monitoring detection rules after each content extension update.")
         elif [c for c in comps if c["state"] == "unknown"]:
-            what = "Content extension installation status: Unable to Verify" if it["type"] != "Application" else "Application installation status could not be determined"
             r.update(status="Installation Status Unknown", category="unknown", score=0.0, priority="-", severity=None)
-            r["observation"] = f"{what}. The Extensions Management inventory (content_package) is not present in the bundle, so the item is not reported as missing."
+            r["observation"] = f"The installation status of this {noun} could not be confirmed from the uploaded diagnostics."
             r["current_status"] = "Unable to Verify"
-            r["why"] = "Recommending an installation without an inventory risks duplicating or conflicting with content that is already present."
-            r["recommendation"] = ["Collect a bundle that includes the content_package, content_localization and content_status tables, or review Admin > Extensions Management manually, then re-run the assessment."]
+            r["why"] = "Recommending an installation without knowing what is already installed risks duplicating or conflicting with existing content."
+            r["recommendation"] = ["Review the installed extensions in QRadar (Admin > Extensions Management) before deciding whether installation is required."]
+            r["technical_details"] = ["The Extensions Management inventory (content_package, content_localization and content_status tables) is not present in the uploaded bundle, so the item is not reported as missing.",
+                                      "To automate this check, collect a get_logs bundle that includes those tables and re-run the assessment."] if it.get("needs_content_inventory") or itype != "Application" else \
+                                     ["The App Framework application inventory is not present in the uploaded bundle, so the item is not reported as missing."]
             r["factors"] = {}
         else:
             # missing (some or all components) -> evaluate relevance, compatibility and readiness
@@ -225,7 +290,12 @@ def analyse_app_reco(apps_data: dict | None, pk: dict | None, logsources: list[d
             r["observation"] = f"{names} not detected{partial}. {hist}".strip()
             r["current_status"] = "Not installed" + (" (previously installed and removed)" if hist else "")
             r["severity"] = None
-            if cstate == "unsupported" or lvl == "none" and rel_key in ("flow", "need", "proxy"):
+            if rec is None:
+                r.update(status="Optional", category="unverified", priority="Low", severity=None, current_status="Not assessed: no verified Application Exchange listing")
+                r["why"] = "No IBM Application Exchange listing has been verified for this capability, so it is not offered as an installable application."
+                r["recommendation"] = [MSG_E, "This is an unverified capability suggestion, not an installable item; it carries no official name or Application Exchange link."]
+                r["compatibility"] = {"state": "review", "text": "Not applicable: there is no verified listing to check."}
+            elif cstate == "unsupported" or lvl == "none" and rel_key in ("flow", "need", "proxy"):
                 r.update(status="Not Applicable", category="not_applicable", priority="-", severity=None)
                 if rel_key == "flow":
                     r["current_status"] = "Not Applicable Based on Available Evidence"
@@ -236,7 +306,8 @@ def analyse_app_reco(apps_data: dict | None, pk: dict | None, logsources: list[d
                     r["why"] = "Custom properties are only worth adding for a specific detection or search need; none was identified."
                 else:
                     r["why"] = "The documented minimum QRadar version is not met."
-                r["recommendation"] = ["No action is required based on the available assessment data. Review this capability if new monitoring requirements are introduced."] if cstate != "unsupported" else ["Not Recommended for This Environment until the QRadar release meets the documented minimum."]
+                r["recommendation"] = [f"This {noun} is not required based on the findings available in this assessment.", r["why"]] if cstate != "unsupported" else \
+                    [f"Not Recommended for This Environment: {ctext}"]
             else:
                 if cstate == "review" or mem_ok is False or dep_ok is False:
                     status = "Compatibility Review Required"
@@ -263,9 +334,8 @@ def analyse_app_reco(apps_data: dict | None, pk: dict | None, logsources: list[d
                 evidence.append(f"Dependency {d['name']}: {d['state']}")
             if r["status"] in ("Recommended", "Optional", "Compatibility Review Required"):
                 r["prerequisites"] = list(it["prereq"])
-        if it["id"] == "analyst_workflow" and r["status"] == "Compatibility Review Required":
-            r["recommendation"] = ["Not Recommended for This Environment until availability and support are confirmed: verify that an Analyst Workflow build exists and is supported for " + f"QRadar {ver_txt} on the IBM Security App Exchange.",
-                                   "Analyst Workflow was previously installed and removed here; confirm with the SOC whether that was intentional before reinstalling."]
+        if it["id"] == "analyst_workflow" and r["status"] == "Compatibility Review Required" and hist:
+            r["recommendation"].append("Analyst Workflow was previously installed and removed here; confirm with the SOC whether that was intentional before reinstalling.")
         if r["status"] in ("Recommended", "Optional", "Compatibility Review Required", "Not Applicable") and rel_key == "flow" and rel["level"] != "none":
             r["recommendation"] = ["Evaluate Relevant Network Analytics Capabilities: " + r["recommendation"][0]] + r["recommendation"][1:] if r.get("recommendation") else r.get("recommendation")
         if it["id"] == "dns_analyzer" and r["status"] in ("Optional", "Recommended", "Compatibility Review Required"):
@@ -277,7 +347,7 @@ def analyse_app_reco(apps_data: dict | None, pk: dict | None, logsources: list[d
     items.sort(key=lambda x: (RANK[x["status"]], -x.get("score", 0), x["phase"], x["name"]))
     counts = {k: sum(1 for i in items if i["status"] == k) for k in cat.STATUSES}
     cats = {k: [i["id"] for i in items if i["category"] == k] for k in ("fix_existing", "recommended_apps", "recommended_content")}
-    return {"available": True, "qradar_version": ver_txt, "summary": {"already_installed": counts["Already Installed"], "needs_attention": counts["Installed - Needs Attention"], "recommended": counts["Recommended"],
+    return {"available": True, "engine": ENGINE, "catalog_revision": vcat.revision(), "qradar_version": ver_txt, "summary": {"already_installed": counts["Already Installed"], "needs_attention": counts["Installed - Needs Attention"], "recommended": counts["Recommended"],
             "optional": counts["Optional"], "compatibility_review": counts["Compatibility Review Required"], "not_applicable": counts["Not Applicable"], "unknown": counts["Installation Status Unknown"], "total": len(items)},
             "items": items, "categories": cats, "plan": _plan(items), "telemetry": {k: {kk: vv for kk, vv in v.items() if kk != "count"} for k, v in tel.items()},
             "content_inventory": _inventory(pk), "weights": cat.WEIGHTS,
@@ -286,27 +356,24 @@ def analyse_app_reco(apps_data: dict | None, pk: dict | None, logsources: list[d
 
 
 def _reco_text(it: dict, status: str, comps: list[dict], tel: dict, mem_ok: bool | None, dep_ok: bool | None, need_mb: int | None, free_mb: Any) -> list[str]:
+    """Customer-facing action lines.  Wording follows the case matrix: C (optional), D (compatibility not verified) or a concrete install action."""
     names = ", ".join(c["label"] for c in comps if c["state"] == "missing")
+    noun = "content extension" if it["type"] == "Content Extension" else "application"
     out: list[str] = []
-    if it["id"] == "threat_monitoring":
-        out.append("Review the extension's compatibility and existing detection coverage before installing it.")
-        out.append("The extension provides additional detection content relevant to security monitoring requirements; tune rules after installation to minimise false positives.")
-        if status == "Compatibility Review Required":
-            out.append("Check supported QRadar versions on IBM Application Exchange before installing.")
-    elif status == "Compatibility Review Required":
-        out.append(f"Compatibility Not Yet Confirmed: The available information is insufficient to confirm whether {names} supports the customer's QRadar version. Check supported QRadar versions on IBM Application Exchange before installing.")
+    if status == "Compatibility Review Required":
+        out.append(it["action"] if it.get("action") else f"Review the supported QRadar versions and the existing coverage for {names} before installing it.")
+        out.append(MSG_D)
         if mem_ok is False:
             out.append(f"Free application-pool memory ({free_mb:,.0f} MB) is below the {need_mb:,} MB required; allocate additional application memory or deploy an App Host first.")
         if dep_ok is False:
             out.append("Install the required dependencies first before configuring this extension.")
     elif status == "Recommended":
-        out.append(f"Install {names} through Admin > Extensions Management or the IBM QRadar Hub app, after verifying prerequisites on IBM Application Exchange.")
+        out.append(f"Install {names} through Admin > Extensions Management or the IBM QRadar Hub app, after verifying prerequisites on the IBM Application Exchange listing.")
     else:
-        out.append(f"This extension is optional. The current assessment does not identify a specific requirement for {names}.")
+        out.append(f"This {noun} is optional.")
+        out.append(it["action"] if it.get("action") else "Consider it if the organization requires the additional monitoring capabilities it provides.")
     if it["id"] == "sigma_yara":
         out.append("Validate community Sigma or YARA rule sets in a staging environment before deploying to production.")
-    if it["id"] in ("genai_content", "custom_properties"):
-        out.append("Check the supported QRadar versions on IBM Application Exchange before installing the extension.")
     return out
 
 

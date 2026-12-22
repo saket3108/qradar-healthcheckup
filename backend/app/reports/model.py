@@ -68,6 +68,11 @@ SEV_ORDER = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
 
 def get_data(db: Session, assessment_id: str, key: str) -> Any:
     row = db.scalar(select(AssessmentData).where(AssessmentData.assessment_id == assessment_id, AssessmentData.key == key))
+    if row is not None and key == "a_app_reco":
+        # single read path for the GUI, the reports and the assistant: a result generated against an older verified catalog is regenerated here
+        from app.analysis import app_reco_refresh
+        if app_reco_refresh.is_stale(row.data) and app_reco_refresh.refresh(db, assessment_id):
+            db.refresh(row)
     return row.data if row else None
 
 

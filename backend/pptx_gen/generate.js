@@ -298,10 +298,10 @@ if (sec("applications") && model.app_reco && model.app_reco.has_data) {
   }
   R.detail.slice(0, 6).forEach((d) => {
     const t = slide(`${d.name} - ${d.status}`);
-    const rows = [["Observation", d.observation], ["Why it matters", d.why], ["Recommendation", d.recommendation], ["Priority", d.priority]];
+    const rows = [["Observation", d.observation], ["Why it matters", d.why], ["Recommendation", d.recommendation], ["Priority", d.priority], ["Catalog link", d.link || "No verified catalog link"]];
     rows.forEach(([k, v], i) => {
-      t.addText(k, { x: 0.5, y: 1.2 + i * 1.3, w: 2.3, h: 1.1, fontSize: 12, bold: true, color: NAVY, valign: "top" });
-      t.addText(String(v), { x: 2.9, y: 1.2 + i * 1.3, w: 10, h: 1.1, fontSize: 12, color: "1F2328", valign: "top", fit: "shrink" });
+      t.addText(k, { x: 0.5, y: 1.1 + i * 1.1, w: 2.3, h: 0.95, fontSize: 12, bold: true, color: NAVY, valign: "top" });
+      t.addText(String(v), { x: 2.9, y: 1.1 + i * 1.1, w: 10, h: 0.95, fontSize: 12, color: "1F2328", valign: "top", fit: "shrink" });
     });
   });
 }

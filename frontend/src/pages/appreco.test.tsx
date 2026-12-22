@@ -45,7 +45,47 @@ describe("AI Application & Content Recommendations", () => {
     const d = within(await screen.findByTestId("reco-detail"));
     for (const t of ["Purpose", "Why Recommended / Relevant Finding", "Recommended Action", "Evidence & Context", "Authoritative Catalog Source", "Business Value"]) expect(d.getByText(t)).toBeInTheDocument();
     expect(d.getByText(/application logs/)).toBeInTheDocument();
-    expect(d.getByText("View on IBM Application Exchange")).toBeInTheDocument();
+    expect(d.getByText("View Official Listing on IBM Application Exchange")).toBeInTheDocument();
+  });
+
+  it("shows the verified official name, publisher, classification and catalog link for Threat Monitoring", async () => {
+    open();
+    const NAME = "IBM QRadar Security Threat Monitoring Content Extension";
+    const row = (await screen.findAllByTestId("reco-row")).find((r) => r.textContent!.includes(NAME))!;
+    expect(row.textContent!.replaceAll(NAME, "")).not.toMatch(/Threat Monitoring/);
+    expect(row.textContent).toContain("IBM QRadar SIEM");
+    fireEvent.click(within(row).getByRole("button", { name: new RegExp(`Expand ${NAME}`) }));
+    const d = await screen.findByTestId("reco-detail");
+    const field = (k: string) => within(d).getByText(k).parentElement!.textContent!;
+    expect(field("Official Name")).toBe(`Official Name${NAME}`);
+    expect(field("Publisher")).toBe("PublisherIBM QRadar SIEM");
+    expect(field("Classification")).toBe("ClassificationContent Extension");
+    expect(field("Catalog Verification")).toBe("Catalog VerificationVerified");
+    expect(field("Source")).toBe("SourceIBM Application Exchange");
+    expect(within(d).getByRole("link", { name: /View Official Listing/ })).toHaveAttribute("href", "https://apps.xforce.ibmcloud.com/hub/extension/IBMQRadar:IBMContentPackageInternalThreat");
+  });
+
+  it("never copies the capability label into Official Name for an unverified item", async () => {
+    const r2 = JSON.parse(JSON.stringify(reco));
+    Object.assign(r2.items.find((i: { id: string }) => i.id === "nta"), { name: "Network Traffic Analysis", official_name: null, publisher: null, app_exchange_url: null, verification_status: "UNVERIFIED", type: "Unverified capability suggestion" });
+    open(r2);
+    fireEvent.click(await screen.findByRole("button", { name: /Expand Network Traffic Analysis/ }));
+    const d = within(await screen.findByTestId("reco-detail"));
+    expect(d.getByText("Official Name").parentElement!.textContent).toBe("Official NameNot Verified");
+    expect(d.getByText("Catalog Verification").parentElement!.textContent).toBe("Catalog VerificationNot Verified");
+    expect(d.queryByRole("link", { name: /Official Listing/ })).toBeNull();
+  });
+
+  it("keeps parser table names in a collapsed technical section, not in the customer recommendation", async () => {
+    const r2 = JSON.parse(JSON.stringify(reco));
+    Object.assign(r2.items.find((i: { id: string }) => i.id === "baseline"), { status: "Installation Status Unknown", recommendation: ["Review the installed extensions in QRadar (Admin > Extensions Management) before deciding whether installation is required."], technical_details: ["content_package, content_localization and content_status tables are not present in the bundle."] });
+    open(r2);
+    fireEvent.click(await screen.findByRole("button", { name: /Expand IBM QRadar Baseline Maintenance/ }));
+    const d = await screen.findByTestId("reco-detail");
+    const tech = within(d).getByTestId("reco-technical");
+    expect(tech.tagName).toBe("DETAILS");
+    expect(tech).not.toHaveAttribute("open");
+    expect(within(d).getByText("Recommended Action").parentElement!.textContent).not.toMatch(/content_package/);
   });
 
   it("searches and filters", async () => {
@@ -56,7 +96,7 @@ describe("AI Application & Content Recommendations", () => {
     expect(rowNames()[0]).toContain("DNS Analyzer");
     fireEvent.change(screen.getByLabelText("Search recommendations"), { target: { value: "" } });
     fireEvent.click(screen.getByRole("button", { name: /^Already Installed/ }));
-    await waitFor(() => expect(rowNames().every((n) => /Hub|Pulse|Baseline|UEBA|User Behavior|Assistant/.test(n))).toBe(true));
+    await waitFor(() => expect(rowNames().every((n) => /Hub|Pulse|Baseline|UEBA|User Behavior|User Entity|Assistant/.test(n))).toBe(true));
     fireEvent.click(screen.getByRole("button", { name: /^Content/ }));
     await waitFor(() => expect(rowNames().some((n) => /Threat Monitoring/.test(n))).toBe(true));
     expect(rowNames().some((n) => /Use Case Manager/.test(n))).toBe(false);

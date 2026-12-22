@@ -30,23 +30,29 @@ def _short(s: str, n: int) -> str:
     return s if len(s) <= n else s[: n - 1].rstrip() + "\u2026"
 
 
+def label(i: dict[str, Any]) -> str:
+    """Official name plus classification, e.g. ``IBM QRadar Security Threat Monitoring Content Extension (Content Extension)``; unverified items say so."""
+    t = i.get("type") or ""
+    return f"{i['name']} ({t})" if t and t.lower() not in i["name"].lower() else i["name"]
+
+
 def table_rows(r: dict[str, Any], limit: int | None = None) -> list[list[str]]:
     """Concise table: only items with something to do, plus a count of the items already installed."""
     out = []
     for i in r["items"]:
         if i["status"] not in ACTIVE:
             continue
-        out.append([i["name"], i["status"], _short((i["recommendation"] or [""])[0], 230), i["priority"], _short(i["business_benefit"], 100)])
+        out.append([label(i), i["status"], _short((i["recommendation"] or [""])[0], 230), i["priority"], _short(i["business_benefit"], 100)])
     return out[:limit] if limit else out
 
 
 def installed_line(r: dict[str, Any]) -> str:
-    names = [i["name"] for i in r["items"] if i["status"] == "Already Installed"]
+    names = [label(i) for i in r["items"] if i["status"] == "Already Installed"]
     return ("Already installed (no action needed): " + ", ".join(names) + ".") if names else ""
 
 
 def not_applicable_line(r: dict[str, Any]) -> str:
-    names = [i["name"] for i in r["items"] if i["status"] == "Not Applicable"]
+    names = [label(i) for i in r["items"] if i["status"] == "Not Applicable"]
     return ("Not applicable based on available evidence: " + ", ".join(names) + ".") if names else ""
 
 
@@ -65,10 +71,12 @@ def detail_items(r: dict[str, Any]) -> list[dict[str, Any]]:
 
 def finding_lines(i: dict[str, Any]) -> list[tuple[str, str]]:
     """Observation / Current Status / Why It Matters / Prerequisites / Recommendation / Priority / Evidence / IBM Reference."""
-    return [("Observation", i["observation"]), ("Current Status", i["current_status"]), ("Why It Matters", i["why"]),
+    link = i.get("app_exchange_url") if i.get("verification_status") == "VERIFIED" else None
+    return [("Official Name", i["name"] if i.get("verification_status") == "VERIFIED" else f"{i['name']} (unverified capability suggestion, no official catalog listing)"),
+            ("Publisher", i["publisher"] if i.get("verification_status") == "VERIFIED" else "Not Verified"), ("Type", i["type"]), ("Observation", i["observation"]), ("Current Status", i["current_status"]), ("Why It Matters", i["why"]),
             ("Prerequisites", "; ".join(i.get("prerequisites") or []) or "None identified"), ("Recommendation", " ".join(i["recommendation"][:2])),
             ("Priority", i["priority"] if i["priority"] != "-" else "Not applicable"), ("Evidence", "; ".join(_short(e, 200) for e in i["evidence"][:4])),
-            ("IBM Reference", i["ibm_reference"])]
+            ("IBM Reference", i["ibm_reference"]), ("Catalog Link", link or "No verified catalog link")]
 
 
 def privacy_line(r: dict[str, Any]) -> str:
@@ -95,7 +103,7 @@ def business_value(r: dict[str, Any]) -> list[str]:
     out = []
     for i in r["items"]:
         if i["status"] in ("Recommended", "Installed - Needs Attention"):
-            out.append(f"{i['name']}: {i['business_benefit']}")
+            out.append(f"{label(i)}: {i['business_benefit']}")
     return out
 
 
@@ -111,9 +119,9 @@ def implementation_notes(r: dict[str, Any]) -> list[str]:
 
 def pptx_payload(r: dict[str, Any]) -> dict[str, Any]:
     s = r["summary"]
-    groups = {k: [i["name"] for i in r["items"] if i["status"] == st] for k, st in (("installed", "Already Installed"), ("attention", "Installed - Needs Attention"), ("recommended", "Recommended"), ("optional", "Optional"))}
-    groups["review"] = [i["name"] for i in r["items"] if i["status"] == "Compatibility Review Required"]
-    detail = [{"name": i["name"], "status": i["status"], "priority": i["priority"], "observation": _short(i["observation"], 230), "recommendation": _short(" ".join(i["recommendation"][:2]), 330),
+    groups = {k: [label(i) for i in r["items"] if i["status"] == st] for k, st in (("installed", "Already Installed"), ("attention", "Installed - Needs Attention"), ("recommended", "Recommended"), ("optional", "Optional"))}
+    groups["review"] = [label(i) for i in r["items"] if i["status"] == "Compatibility Review Required"]
+    detail = [{"name": label(i), "link": i.get("app_exchange_url") if i.get("verification_status") == "VERIFIED" else None, "status": i["status"], "priority": i["priority"], "observation": _short(i["observation"], 230), "recommendation": _short(" ".join(i["recommendation"][:2]), 330),
                "why": _short(i["why"], 200)} for i in detail_items(r)]
     return {"has_data": True, "summary": s, "groups": groups, "rows": table_rows(r), "detail": detail, "inventory": inventory_line(r), "plan": plan_rows(r),
             "title": PPTX_TITLE, "installed_line": installed_line(r), "na_line": not_applicable_line(r)}

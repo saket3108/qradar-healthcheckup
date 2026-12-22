@@ -63,8 +63,8 @@ def test_errored_app_is_needs_attention_with_troubleshooting_never_install():
 def test_missing_compatible_app_recommended_only_when_relevant_and_verified():
     r = run(pkgs=BASE)
     ucm = get(r, "use_case_manager")
-    assert ucm["name"] == "IBM QRadar Use Case Manager"
-    assert ucm["publisher"] == "IBM"
+    assert ucm["name"] == "QRadar Use Case Manager"            # the verified Application Exchange title, not a paraphrase
+    assert ucm["publisher"] == "IBM QRadar SIEM" and ucm["verification_status"] == "VERIFIED"
     assert ucm["status"] == "Recommended" and ucm["compatibility"]["state"] == "verified" and ucm["priority"] in ("High", "Medium")
     assert ucm["priority"] != "Critical"
 
@@ -86,9 +86,10 @@ def test_mandatory_threat_monitoring_regression():
     tm = get(r, "threat_monitoring")
     assert tm["name"] == "IBM QRadar Security Threat Monitoring Content Extension"
     assert tm["type"] == "Content Extension"
-    assert tm["publisher"] == "IBM"
+    assert tm["publisher"] == "IBM QRadar SIEM" and tm["verification_status"] == "VERIFIED"
+    assert tm["catalog_id"] == "IBMQRadar:IBMContentPackageInternalThreat"
     assert tm["app_exchange_url"] == "https://apps.xforce.ibmcloud.com/hub/extension/IBMQRadar:IBMContentPackageInternalThreat"
-    assert "Review the extension's compatibility" in tm["recommendation"][0]
+    assert "Review the extension's supported QRadar versions" in tm["recommendation"][0]
 
 
 def test_missing_content_inventory_is_unknown_never_not_installed():
@@ -158,7 +159,8 @@ def test_sigma_yara_is_community_content_requiring_validation():
 
 def test_analyst_workflow_unverifiable_is_compatibility_review_not_recommended():
     a = get(run(pkgs=BASE), "analyst_workflow")
-    assert a["status"] == "Compatibility Review Required" and "Not Recommended for This Environment" in a["recommendation"][0]
+    assert a["status"] == "Compatibility Review Required" and "has not been confirmed" in " ".join(a["recommendation"])
+    assert "Analyst Workflow" in a["name"] and a["compatibility"]["state"] == "review"
 
 
 def test_forbidden_vague_phrases_not_present():
@@ -244,3 +246,107 @@ def test_reports_do_not_dump_installed_items_into_action_table():
 def test_reports_without_reco_still_build():
     m = _m({})
     assert "Application Analysis" in _pdf_text(m)
+
+
+# ---- verified Application Exchange identity (regression for the recurring "Threat Monitoring" official-name defect) ----------------------------------
+
+TM_NAME = "IBM QRadar Security Threat Monitoring Content Extension"
+TM_URL = "https://apps.xforce.ibmcloud.com/hub/extension/IBMQRadar:IBMContentPackageInternalThreat"
+
+
+def test_catalog_identity_comes_only_from_the_verified_catalog():
+    from app.analysis import app_catalog, verified_catalog as vcat
+    for it in app_catalog.CATALOG:                                    # the rule catalog carries no names / publishers / URLs of its own
+        assert not {"name", "official_name", "publisher", "url", "type"} & set(it)
+        assert all(vcat.get(c) for c in it["catalog_ids"]), it["id"]
+    tm = vcat.get("IBMQRadar:IBMContentPackageInternalThreat")
+    assert (tm["official_name"], tm["publisher"], tm["type"], tm["catalog_url"]) == (TM_NAME, "IBM QRadar SIEM", "Content Extension", TM_URL)
+
+
+def test_threat_monitoring_official_name_publisher_classification_and_url():
+    tm = get(run(pkgs=BASE), "threat_monitoring")
+    assert tm["name"] == tm["official_name"] == TM_NAME and tm["name"] != "Threat Monitoring"
+    assert tm["publisher"] == "IBM QRadar SIEM" and tm["type"] == "Content Extension"
+    assert tm["app_exchange_url"] == TM_URL and tm["verification_status"] == "VERIFIED" and tm["catalog_source"] == "IBM Application Exchange"
+
+
+def test_every_item_is_verified_with_catalog_url_and_no_generic_official_name():
+    r = run(pkgs=BASE)
+    for i in r["items"]:
+        assert i["verification_status"] == "VERIFIED" and i["official_name"] == i["name"] and i["publisher"] and i["catalog_id"]
+        assert i["app_exchange_url"].startswith("https://apps.xforce.ibmcloud.com/hub/extension/")
+        assert i["name"] not in ("Threat Monitoring", "Network Traffic Analysis (Flow-based Capability)")
+
+
+def test_unknown_capability_is_not_verified_and_gets_no_invented_name_or_link():
+    from app.analysis import app_catalog
+    cap = {"id": "mystery", "catalog_ids": ["does-not-exist"], "capability": "Mystery Capability", "phase": 2, "relevance": "always", "when_relevant": "Recommended",
+           "aliases": [], "app_ids": [], "impact": 2, "effort": 2, "value": 2, "benefit_business": "b", "benefit_technical": "t", "prereq": []}
+    r = app_reco.analyse_app_reco({"items": []}, parse_content_packages(BASE, None, STATUS), list(LOGS), [], LIC, ENV, catalog=[cap])
+    i = r["items"][0]
+    assert i["verification_status"] == "UNVERIFIED" and i["official_name"] is None and i["publisher"] is None and i["app_exchange_url"] is None
+    assert i["type"] == "Unverified capability suggestion" and i["status"] != "Recommended"
+    assert app_catalog.CATALOG                                          # the real catalog is untouched
+
+
+def test_unknown_install_status_is_customer_friendly_with_technical_details_separate():
+    tm = get(run(), "threat_monitoring")
+    text = " ".join(tm["recommendation"]) + " " + tm["observation"]
+    assert tm["status"] == "Installation Status Unknown"
+    assert "could not be confirmed from the uploaded diagnostics" in tm["observation"]
+    assert "Admin > Extensions Management" in tm["recommendation"][0]
+    assert "content_package" not in text and "content_localization" not in text
+    assert any("content_package" in t for t in tm["technical_details"])
+
+
+def test_stored_result_with_generic_name_is_detected_stale_and_regenerated():
+    from app.analysis import app_reco_refresh as rf
+    stale = {"available": True, "items": [{"id": "threat_monitoring", "name": "Threat Monitoring", "official_name": None, "recommendation": ["x"]}]}
+    assert rf.is_stale(stale)
+    fresh = run(pkgs=BASE)
+    assert not rf.is_stale(fresh)
+    assert rf.is_stale({**fresh, "engine": 0}) and rf.is_stale({**fresh, "catalog_revision": "old"})
+
+
+def test_existing_assessment_is_corrected_without_new_upload(tmp_path, monkeypatch):
+    """An assessment stored with the generic label is regenerated from its own stored inputs; its installed-application inventory is untouched."""
+    from sqlalchemy import create_engine, select
+    from sqlalchemy.orm import Session
+    from app.analysis import app_reco_refresh as rf
+    from app.db.base import Base
+    from app.db.models import Assessment, AssessmentData
+    eng = create_engine(f"sqlite:///{tmp_path}/t.db")
+    Base.metadata.create_all(eng)
+    inv = {"items": [app("IBM QRadar Hub", 1053)]}
+    with Session(eng) as db:
+        db.add(Assessment(id="a" * 32, name="n", customer_name="c", consultant_name="k", source_filename="f", source_path="p", source_size=1, status="completed", progress=1.0, attempts=1))
+        db.add_all([AssessmentData(assessment_id="a" * 32, key="a_app_reco", data={"available": True, "items": [{"id": "threat_monitoring", "name": "Threat Monitoring", "type": "Content extension", "recommendation": []}]}),
+                    AssessmentData(assessment_id="a" * 32, key="a_applications", data=inv), AssessmentData(assessment_id="a" * 32, key="a_environment", data=ENV),
+                    AssessmentData(assessment_id="a" * 32, key="a_licensing", data=LIC), AssessmentData(assessment_id="a" * 32, key="logsources_raw", data=list(LOGS))])
+        db.commit()
+        monkeypatch.setattr(rf, "regenerate", lambda db_, aid: app_reco.analyse_app_reco(inv, parse_content_packages(BASE, None, STATUS), list(LOGS), [], LIC, ENV))   # tables.json lives on disk in production
+        assert rf.refresh(db, "a" * 32)
+        row = db.scalar(select(AssessmentData).where(AssessmentData.key == "a_app_reco"))
+        tm = next(i for i in row.data["items"] if i["id"] == "threat_monitoring")
+        assert tm["name"] == tm["official_name"] == TM_NAME and tm["app_exchange_url"] == TM_URL
+        assert db.scalar(select(AssessmentData).where(AssessmentData.key == "a_applications")).data == inv           # inventory preserved
+        assert db.scalar(select(AssessmentData).where(AssessmentData.key == "a_app_reco_audit")) is not None        # original kept for audit
+        assert not rf.refresh(db, "a" * 32)                                                                          # idempotent
+
+
+def test_gui_and_reports_use_the_same_official_name():
+    r = run(pkgs=BASE)
+    m = _m(r)
+    t = {"pdf": _pdf_text(m), "docx": _docx_text(m), "pptx": html.unescape(_pptx_text(m))}
+    for fmt, text in t.items():
+        flat = " ".join(text.split())
+        assert TM_NAME in flat, fmt
+        assert "Threat Monitoring Content" in flat and not __import__("re").search(r"(?<!Security )Threat Monitoring(?! Content)", flat), fmt
+    assert TM_URL in " ".join(t["docx"].split()) or TM_URL in " ".join(t["pdf"].split())
+    assert "IBM QRadar SIEM" in t["docx"] and "IBM QRadar SIEM" in t["pdf"]          # verified publisher is printed with the finding
+
+
+def test_new_assessment_pipeline_output_carries_catalog_identity():
+    r = run(pkgs=BASE)
+    assert r["engine"] == app_reco.ENGINE and r["catalog_revision"]
+    assert get(r, "threat_monitoring")["last_verified"]
