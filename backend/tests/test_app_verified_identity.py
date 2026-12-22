@@ -139,13 +139,29 @@ def test_compatibility_claims_come_only_from_the_listing():
 
 # ---- stored assessments / API / reports ------------------------------------------------------------------------------------------------------------------
 
+@pytest.fixture(scope="module")
+def own_assessment(client, admin_headers, sample_bundle):
+    """Module-owned assessment: other modules delete the shared session-scoped one, so these tests must not depend on test order."""
+    from app.pipeline import dispatch
+    with open(sample_bundle, "rb") as fh:
+        up = client.post("/api/uploads/direct", files={"file": ("troubled.tar.gz", fh, "application/gzip")}, headers=admin_headers)
+    assert up.status_code == 201, up.text
+    r = client.post("/api/assessments", json={"upload_id": up.json()["upload_id"], "customer_name": "ACME Corp", "consultant_name": "Jane Doe"}, headers=admin_headers)
+    assert r.status_code == 201, r.text
+    aid = r.json()["id"]
+    dispatch.wait_idle(180)
+    assert client.get(f"/api/assessments/{aid}", headers=admin_headers).json()["status"] in ("completed", "partial")
+    yield aid
+    client.delete(f"/api/assessments/{aid}", headers=admin_headers)
+
+
 @pytest.fixture()
-def stale_assessment(client, admin_headers, completed_assessment):
+def stale_assessment(client, admin_headers, own_assessment):
     """The real completed assessment, with its stored recommendations overwritten by what the previous release produced."""
     from sqlalchemy import select
     from app.db.base import session_scope
     from app.db.models import AssessmentData
-    aid = completed_assessment
+    aid = own_assessment
     old = {"available": True, "qradar_version": "7.6.0", "summary": {}, "plan": [], "method": "", "privacy": "", "content_inventory": {},
            "items": [{"id": "threat_monitoring", "name": "Threat Monitoring", "type": "Content extension", "status": "Recommended", "priority": "Medium", "category": "recommended_content",
                       "recommendation": [OLD_SENTENCE], "why": "x", "observation": "x", "evidence": [], "compatibility": {"state": "review", "text": "x"}, "qualifiers": [],
@@ -173,17 +189,17 @@ def test_existing_assessment_is_repaired_through_the_api_without_a_new_upload(cl
     assert reco["catalog_revision"] == vcat.revision() and reco["engine"] == app_reco.ENGINE
 
 
-def test_api_response_is_consistent_with_the_stored_result_and_inventory_is_untouched(client, admin_headers, completed_assessment):
-    before = client.get(f"/api/assessments/{completed_assessment}/applications", headers=admin_headers).json()
-    again = client.get(f"/api/assessments/{completed_assessment}/applications", headers=admin_headers).json()
+def test_api_response_is_consistent_with_the_stored_result_and_inventory_is_untouched(client, admin_headers, own_assessment):
+    before = client.get(f"/api/assessments/{own_assessment}/applications", headers=admin_headers).json()
+    again = client.get(f"/api/assessments/{own_assessment}/applications", headers=admin_headers).json()
     assert before["reco"] == again["reco"] and before["items"] == again["items"]
     names = {i["name"] for i in before["reco"]["items"]}
     assert names <= {e["display_name"] for e in vcat.entries().values()}
     assert before["items"] and all(i["name"] for i in before["items"])          # installed inventory still present
 
 
-def test_new_assessment_carries_verified_identity(client, admin_headers, completed_assessment):
-    reco = client.get(f"/api/assessments/{completed_assessment}/applications", headers=admin_headers).json()["reco"]
+def test_new_assessment_carries_verified_identity(client, admin_headers, own_assessment):
+    reco = client.get(f"/api/assessments/{own_assessment}/applications", headers=admin_headers).json()["reco"]
     for i in reco["items"]:
         assert i["verification_status"] == "VERIFIED" and i["catalog_id"] and i["app_exchange_url"].endswith(i["catalog_id"])
     assert not app_reco.forbidden_in(json.dumps(reco))
