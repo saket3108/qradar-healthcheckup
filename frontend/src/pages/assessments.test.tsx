@@ -28,7 +28,7 @@ describe("assessments landing page", () => {
   it("shows the welcome upload card with the idle Orbital S, the two existing fields and the history - and no analysis tabs", async () => {
     mockApi(); renderApp("/");
     expect(await screen.findByRole("heading", { name: "Start a New QRadar Assessment" })).toBeInTheDocument();
-    expect(screen.getByText(/Upload QRadar diagnostic packages to analyze deployment health, performance, licensing, and configuration\./)).toBeInTheDocument();
+    expect(screen.getByText("Transform QRadar diagnostic data into clear insights, actionable recommendations, and customer-ready reports.")).toBeInTheDocument();
     expect(screen.getByLabelText("Customer name")).toBeInTheDocument();
     expect(screen.getByLabelText("Consultant name")).toHaveValue("Test administrator");
     expect(screen.getByRole("button", { name: "Browse files" })).toBeInTheDocument();

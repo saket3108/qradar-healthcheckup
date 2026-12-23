@@ -7,6 +7,7 @@ import { Input, Label, Select, Skeleton } from "@/components/ui/primitives";
 import { StatusBadge } from "@/components/ui/badges";
 import { EmptyState, ErrorState, PageHeader } from "@/components/common";
 import { Meter } from "@/components/charts/gauges";
+import { FeatureHighlights } from "@/components/brand/FeatureHighlights";
 import { OrbitalS } from "@/components/brand/OrbitalS";
 import { UploadProgressPanel } from "@/components/upload/UploadProgressPanel";
 import { summarize, type UploadItemState } from "@/components/upload/summary";
@@ -97,14 +98,18 @@ function UploadPanel({ onCreated }: { onCreated: (id: string) => void }) {
         <div className="lg:border-r lg:pr-8">
           {active ? <UploadProgressPanel summary={summary} /> : (
             <div className="flex flex-col items-center text-center lg:items-start lg:text-left" data-testid="upload-welcome">
-              <OrbitalS size={144} className="my-2" />
-              <h2 className="mt-4 text-2xl font-semibold tracking-tight">Start a New <span className="text-gradient">QRadar Assessment</span></h2>
-              <p className="mt-2 max-w-sm text-sm text-muted-foreground">Upload QRadar diagnostic packages to analyze deployment health, performance, licensing, and configuration.</p>
+              <div className="relative my-1">
+                <div aria-hidden className="pointer-events-none absolute -inset-12" style={{ background: "radial-gradient(closest-side, hsl(190 95% 58% / .10), hsl(268 85% 68% / .08) 55%, transparent 100%)" }} />
+                <OrbitalS size={166} className="relative" />
+              </div>
+              <h2 className="mt-3 text-2xl font-semibold leading-tight tracking-tight">Start a New <span className="block bg-gradient-to-r from-[hsl(221_83%_45%)] via-[hsl(190_90%_36%)] to-[hsl(268_70%_52%)] bg-clip-text text-transparent dark:from-[hsl(216_100%_66%)] dark:via-[hsl(190_95%_58%)] dark:to-[hsl(268_85%_74%)]">QRadar Assessment</span></h2>
+              <p className="mt-2 max-w-sm text-sm text-muted-foreground">Transform QRadar diagnostic data into clear insights, actionable recommendations, and customer-ready reports.</p>
+              <FeatureHighlights className="mt-3" />
             </div>
           )}
         </div>
 
-        <div className="min-w-0">
+        <div className="flex min-w-0 flex-col">
           <div className="grid gap-4 md:grid-cols-2">
             <div className="space-y-1.5"><Label htmlFor="cust">Customer name</Label><Input id="cust" placeholder="e.g. Contoso Bank" value={defaults.customer} onChange={(e) => setDefaults({ ...defaults, customer: e.target.value })} /></div>
             <div className="space-y-1.5"><Label htmlFor="cons">Consultant name</Label><Input id="cons" placeholder="Your name" value={defaults.consultant} onChange={(e) => setDefaults({ ...defaults, consultant: e.target.value })} /></div>
@@ -113,7 +118,7 @@ function UploadPanel({ onCreated }: { onCreated: (id: string) => void }) {
             role="group" aria-label="get_logs upload area"
             onDragOver={(e) => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)}
             onDrop={(e) => { e.preventDefault(); setDrag(false); if (e.dataTransfer.files.length) add(e.dataTransfer.files); }}
-            className={cn("mt-4 grid place-items-center rounded-xl border-2 border-dashed bg-background/20 px-6 py-7 text-center transition-colors", drag ? "border-primary bg-primary/10" : "hover:border-primary/50")}
+            className={cn("mt-4 grid place-items-center lg:flex-1 rounded-xl border-2 border-dashed bg-background/20 px-6 py-7 text-center transition-[background-color,border-color,box-shadow] duration-200 motion-reduce:transition-none", drag ? "border-primary bg-primary/10 shadow-[0_0_0_3px_hsl(var(--primary)/.18),0_0_32px_-8px_hsl(var(--primary)/.6)]" : "hover:border-primary/50")}
           >
             <div>
               <motion.div animate={{ y: drag && !reduce ? -4 : 0 }} className="mx-auto mb-2 grid size-11 place-items-center rounded-full bg-primary/15 text-primary"><CloudUpload className="size-5" /></motion.div>
@@ -168,7 +173,7 @@ function AssessmentRow({ a, canUpload, canDelete, onOpen }: { a: Assessment; can
   const active = a.status === "queued" || a.status === "processing";
   const title = a.customer_name || a.name;
   return (
-    <motion.li layout initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} data-testid="assessment-row" className="card-surface group flex flex-wrap items-center gap-3 px-3 py-2 transition-colors hover:border-primary/40 sm:flex-nowrap">
+    <motion.li layout initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} data-testid="assessment-row" className="card-surface group flex flex-wrap items-center gap-3 px-3 py-2 transition-colors hover:border-primary/40 hover:bg-primary/[0.06] sm:flex-nowrap">
       <button onClick={onOpen} className={cn("grid min-w-0 flex-1 items-center gap-x-4 gap-y-1 rounded-md text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60", COLS)} aria-label={`Open ${title}`}>
         <div className="row-span-2 grid size-12 place-items-center rounded-xl border bg-background/50 tabular-nums lg:row-span-1" style={{ color: a.overall_score != null ? scoreColor(a.overall_score) : undefined }} title="Health score">
           {a.overall_score != null ? <span className="text-lg font-semibold"><span className="sr-only">Health score </span>{Math.round(a.overall_score)}</span> : active ? <Loader2 className="size-5 animate-spin text-primary motion-reduce:animate-none" /> : <span className="text-xs font-medium text-muted-foreground"><span className="sr-only">Health score </span>N/A</span>}

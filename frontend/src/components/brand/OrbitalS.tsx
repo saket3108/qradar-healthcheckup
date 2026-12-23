@@ -28,7 +28,7 @@ export function OrbitalS({ size = 144, state = "idle", progress = 0, className }
       {/* glow: the wrapper grows briefly on completion, the inner layer breathes */}
       <div data-testid="orbital-glow" className={cn("pointer-events-none absolute -inset-[14%] transition-all duration-500 ease-out", complete ? "scale-125 opacity-100" : "scale-100 opacity-80")}>
         <div className="size-full animate-breathe rounded-full motion-reduce:animate-none"
-          style={{ background: `radial-gradient(circle, hsl(216 100% 62% / .34) 0%, hsl(268 85% 68% / .20) 42%, hsl(310 75% 62% / .06) 62%, transparent 72%)` }} />
+          style={{ background: `radial-gradient(circle, hsl(216 100% 62% / .30) 0%, hsl(190 95% 58% / .14) 30%, hsl(268 85% 68% / .20) 50%, hsl(310 75% 62% / .06) 64%, transparent 74%)` }} />
       </div>
 
       {/* progress track and arc: fixed, starts at 12 o'clock */}
