@@ -12,7 +12,7 @@ describe("authentication and routing", () => {
   it("redirects anonymous users to the login page", async () => {
     signOut(); mockApi();
     renderApp("/");
-    expect(await screen.findByRole("heading", { name: "Sign in" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Welcome Back" })).toBeInTheDocument();
   });
 
   it("validates the login form before calling the API", async () => {
@@ -64,7 +64,7 @@ describe("authentication and routing", () => {
     await userEvent.click(screen.getByRole("button", { name: /switch to .* mode/i }));
     expect(html.classList.contains("dark")).toBe(!wasDark);
     await userEvent.click(screen.getByRole("button", { name: /sign out|log ?out/i }));
-    expect(await screen.findByRole("heading", { name: "Sign in" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Welcome Back" })).toBeInTheDocument();
   });
 });
 
