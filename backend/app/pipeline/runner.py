@@ -189,6 +189,14 @@ def _fail(assessment_id: str, stage: str, error: str, fatal: bool) -> None:
             a.status, a.error, a.current_stage = "failed", f"[{stage}] {error}"[:2000], stage
 
 
+def finding_row(assessment_id: str, f: dict[str, Any]) -> Finding:
+    return Finding(
+        assessment_id=assessment_id, code=f["code"], category=f["category"], source=f["source"], source_ref=(str(f["source_ref"]) if f.get("source_ref") is not None else None),
+        severity=f["severity"], priority=f["priority"], title=f["title"][:500], observation=f["observation"], description=f["description"],
+        root_cause=f.get("root_cause") or "", impact=f["impact"], business_impact=f["business_impact"], risk=f["risk"],
+        recommendation=f["recommendation"], best_practice=f["best_practice"], evidence=f.get("evidence"), hosts=f.get("hosts"))
+
+
 def finalize(assessment_id: str, partial: bool = False) -> None:
     findings = _load(assessment_id, "_findings") or []
     scores = _load(assessment_id, "scores") or {}
@@ -197,11 +205,7 @@ def finalize(assessment_id: str, partial: bool = False) -> None:
     with session_scope() as db:
         db.execute(delete(Finding).where(Finding.assessment_id == assessment_id))
         for f in findings:
-            db.add(Finding(
-                assessment_id=assessment_id, code=f["code"], category=f["category"], source=f["source"], source_ref=(str(f["source_ref"]) if f.get("source_ref") is not None else None),
-                severity=f["severity"], priority=f["priority"], title=f["title"][:500], observation=f["observation"], description=f["description"],
-                root_cause=f.get("root_cause") or "", impact=f["impact"], business_impact=f["business_impact"], risk=f["risk"],
-                recommendation=f["recommendation"], best_practice=f["best_practice"], evidence=f.get("evidence"), hosts=f.get("hosts")))
+            db.add(finding_row(assessment_id, f))
         a = db.get(Assessment, assessment_id)
         a.status = "partial" if partial else "completed"
         a.progress, a.current_stage = 100.0, None

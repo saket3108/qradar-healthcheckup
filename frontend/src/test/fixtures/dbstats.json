@@ -40,12 +40,15 @@
   "over_30": 1,
   "moderate": 5,
   "dead_ratio_flagged": 5,
-  "autovacuum_stale": 21,
-  "never_autovacuumed": 20,
+  "never_autovacuumed": 3,
   "reindex": 0,
   "vacuum": 5,
   "ignored_small_tables": 183,
-  "as_of": "2026-11-30T22:26:49"
+  "as_of": "2026-11-30T22:26:49",
+  "no_recent_autovacuum": 18,
+  "vacuum_review": 2,
+  "autovacuum_unknown": 0,
+  "autovacuum_model": 2
  },
  "tables": [
   {
@@ -607,12 +610,17 @@
    "last_autoanalyze": "2026-10-26 23:23",
    "autovacuum_age_days": 35.0,
    "never_autovacuumed": false,
-   "autovacuum_stale": true,
    "dead_ratio_flag": true,
    "schema": "asset",
    "system": false,
    "reindex": false,
-   "vacuum": true
+   "vacuum": true,
+   "vacuum_trigger": 72,
+   "av_status": "review",
+   "av_label": "Vacuum review",
+   "av_reason": "163 dead tuples exceed the estimated autovacuum trigger of 72 and no autovacuum was recorded in the 7 days before collection. Last autovacuum: 2026-10-26 23:18.",
+   "no_recent_autovacuum": true,
+   "vacuum_review": true
   },
   {
    "table": "ipaddress",
@@ -631,12 +639,17 @@
    "last_autoanalyze": "2026-10-26 23:10",
    "autovacuum_age_days": 35.0,
    "never_autovacuumed": false,
-   "autovacuum_stale": true,
    "dead_ratio_flag": true,
    "schema": "asset",
    "system": false,
    "reindex": false,
-   "vacuum": true
+   "vacuum": true,
+   "vacuum_trigger": 77,
+   "av_status": "below_trigger",
+   "av_label": "No recent autovacuum - below estimated trigger",
+   "av_reason": "40 dead tuples do not exceed the estimated autovacuum trigger of 77, so autovacuum is not expected to have run. Last autovacuum: 2026-10-26 23:10.",
+   "no_recent_autovacuum": true,
+   "vacuum_review": false
   },
   {
    "table": "pg_attrdef",
@@ -655,12 +668,17 @@
    "last_autoanalyze": null,
    "autovacuum_age_days": 39.6,
    "never_autovacuumed": false,
-   "autovacuum_stale": true,
    "dead_ratio_flag": true,
    "schema": "pg_catalog",
    "system": true,
    "reindex": false,
-   "vacuum": true
+   "vacuum": true,
+   "vacuum_trigger": 280,
+   "av_status": "review",
+   "av_label": "Vacuum review",
+   "av_reason": "288 dead tuples exceed the estimated autovacuum trigger of 280 and no autovacuum was recorded in the 7 days before collection. Last autovacuum: 2026-10-22 08:21.",
+   "no_recent_autovacuum": true,
+   "vacuum_review": true
   },
   {
    "table": "replication_sync",
@@ -679,12 +697,17 @@
    "last_autoanalyze": "2026-11-30 18:30",
    "autovacuum_age_days": 39.0,
    "never_autovacuumed": false,
-   "autovacuum_stale": true,
    "dead_ratio_flag": true,
    "schema": "public",
    "system": false,
    "reindex": false,
-   "vacuum": true
+   "vacuum": true,
+   "vacuum_trigger": 280,
+   "av_status": "below_trigger",
+   "av_label": "No recent autovacuum - below estimated trigger",
+   "av_reason": "273 dead tuples do not exceed the estimated autovacuum trigger of 280, so autovacuum is not expected to have run. Last autovacuum: 2026-10-22 21:45.",
+   "no_recent_autovacuum": true,
+   "vacuum_review": false
   },
   {
    "table": "category_type_summary",
@@ -703,12 +726,17 @@
    "last_autoanalyze": "2026-11-30 22:25",
    "autovacuum_age_days": 0.0,
    "never_autovacuumed": false,
-   "autovacuum_stale": false,
    "dead_ratio_flag": true,
    "schema": "public",
    "system": false,
    "reindex": false,
-   "vacuum": true
+   "vacuum": true,
+   "vacuum_trigger": 377,
+   "av_status": "recent",
+   "av_label": "Recent autovacuum",
+   "av_reason": "Autovacuum ran 0.0 days before collection.",
+   "no_recent_autovacuum": false,
+   "vacuum_review": false
   },
   {
    "table": "pg_constraint",
@@ -727,12 +755,17 @@
    "last_autoanalyze": "2026-08-18 21:08",
    "autovacuum_age_days": 39.6,
    "never_autovacuumed": false,
-   "autovacuum_stale": true,
    "dead_ratio_flag": false,
    "schema": "pg_catalog",
    "system": true,
    "reindex": false,
-   "vacuum": false
+   "vacuum": false,
+   "vacuum_trigger": 433,
+   "av_status": "below_trigger",
+   "av_label": "No recent autovacuum - below estimated trigger",
+   "av_reason": "326 dead tuples do not exceed the estimated autovacuum trigger of 433, so autovacuum is not expected to have run. Last autovacuum: 2026-10-22 07:46.",
+   "no_recent_autovacuum": true,
+   "vacuum_review": false
   },
   {
    "table": "offense_annotation",
@@ -751,12 +784,17 @@
    "last_autoanalyze": "2026-11-30 22:21",
    "autovacuum_age_days": 0.0,
    "never_autovacuumed": false,
-   "autovacuum_stale": false,
    "dead_ratio_flag": false,
    "schema": "public",
    "system": false,
    "reindex": false,
-   "vacuum": false
+   "vacuum": false,
+   "vacuum_trigger": 609,
+   "av_status": "recent",
+   "av_label": "Recent autovacuum",
+   "av_reason": "Autovacuum ran 0.0 days before collection.",
+   "no_recent_autovacuum": false,
+   "vacuum_review": false
   },
   {
    "table": "pg_attribute",
@@ -775,12 +813,17 @@
    "last_autoanalyze": "2026-11-30 22:01",
    "autovacuum_age_days": 0.1,
    "never_autovacuumed": false,
-   "autovacuum_stale": false,
    "dead_ratio_flag": false,
    "schema": "pg_catalog",
    "system": true,
    "reindex": false,
-   "vacuum": false
+   "vacuum": false,
+   "vacuum_trigger": 6615,
+   "av_status": "recent",
+   "av_label": "Recent autovacuum",
+   "av_reason": "Autovacuum ran 0.1 days before collection.",
+   "no_recent_autovacuum": false,
+   "vacuum_review": false
   },
   {
    "table": "pg_index",
@@ -799,12 +842,17 @@
    "last_autoanalyze": "2026-11-11 01:42",
    "autovacuum_age_days": 18.2,
    "never_autovacuumed": false,
-   "autovacuum_stale": true,
    "dead_ratio_flag": false,
    "schema": "pg_catalog",
    "system": true,
    "reindex": false,
-   "vacuum": false
+   "vacuum": false,
+   "vacuum_trigger": 507,
+   "av_status": "below_trigger",
+   "av_label": "No recent autovacuum - below estimated trigger",
+   "av_reason": "205 dead tuples do not exceed the estimated autovacuum trigger of 507, so autovacuum is not expected to have run. Last autovacuum: 2026-11-12 17:30.",
+   "no_recent_autovacuum": true,
+   "vacuum_review": false
   },
   {
    "table": "offense_ep",
@@ -823,12 +871,17 @@
    "last_autoanalyze": "2026-11-30 16:53",
    "autovacuum_age_days": 3.8,
    "never_autovacuumed": false,
-   "autovacuum_stale": false,
    "dead_ratio_flag": false,
    "schema": "public",
    "system": false,
    "reindex": false,
-   "vacuum": false
+   "vacuum": false,
+   "vacuum_trigger": 20752,
+   "av_status": "recent",
+   "av_label": "Recent autovacuum",
+   "av_reason": "Autovacuum ran 3.8 days before collection.",
+   "no_recent_autovacuum": false,
+   "vacuum_review": false
   },
   {
    "table": "sensorprotocolparameterrule",
@@ -847,12 +900,17 @@
    "last_autoanalyze": "2026-11-30 21:41",
    "autovacuum_age_days": 0.0,
    "never_autovacuumed": false,
-   "autovacuum_stale": false,
    "dead_ratio_flag": false,
    "schema": "public",
    "system": false,
    "reindex": false,
-   "vacuum": false
+   "vacuum": false,
+   "vacuum_trigger": 292,
+   "av_status": "recent",
+   "av_label": "Recent autovacuum",
+   "av_reason": "Autovacuum ran 0.0 days before collection.",
+   "no_recent_autovacuum": false,
+   "vacuum_review": false
   },
   {
    "table": "contextandrouting",
@@ -871,12 +929,17 @@
    "last_autoanalyze": "2026-11-30 21:44",
    "autovacuum_age_days": 32.0,
    "never_autovacuumed": false,
-   "autovacuum_stale": true,
    "dead_ratio_flag": false,
    "schema": "public",
    "system": false,
    "reindex": false,
-   "vacuum": false
+   "vacuum": false,
+   "vacuum_trigger": 3998,
+   "av_status": "below_trigger",
+   "av_label": "No recent autovacuum - below estimated trigger",
+   "av_reason": "829 dead tuples do not exceed the estimated autovacuum trigger of 3,998, so autovacuum is not expected to have run. Last autovacuum: 2026-10-29 21:49.",
+   "no_recent_autovacuum": true,
+   "vacuum_review": false
   },
   {
    "table": "pg_class",
@@ -895,12 +958,17 @@
    "last_autoanalyze": "2026-11-30 21:35",
    "autovacuum_age_days": 0.0,
    "never_autovacuumed": false,
-   "autovacuum_stale": false,
    "dead_ratio_flag": false,
    "schema": "pg_catalog",
    "system": true,
    "reindex": false,
-   "vacuum": false
+   "vacuum": false,
+   "vacuum_trigger": 1099,
+   "av_status": "recent",
+   "av_label": "Recent autovacuum",
+   "av_reason": "Autovacuum ran 0.0 days before collection.",
+   "no_recent_autovacuum": false,
+   "vacuum_review": false
   },
   {
    "table": "pg_statistic",
@@ -919,12 +987,17 @@
    "last_autoanalyze": null,
    "autovacuum_age_days": 0.0,
    "never_autovacuumed": false,
-   "autovacuum_stale": false,
    "dead_ratio_flag": false,
    "schema": "pg_catalog",
    "system": true,
    "reindex": false,
-   "vacuum": false
+   "vacuum": false,
+   "vacuum_trigger": 613,
+   "av_status": "recent",
+   "av_label": "Recent autovacuum",
+   "av_reason": "Autovacuum ran 0.0 days before collection.",
+   "no_recent_autovacuum": false,
+   "vacuum_review": false
   },
   {
    "table": "pg_trigger",
@@ -943,12 +1016,17 @@
    "last_autoanalyze": "2026-11-28 21:42",
    "autovacuum_age_days": 16.2,
    "never_autovacuumed": false,
-   "autovacuum_stale": true,
    "dead_ratio_flag": false,
    "schema": "pg_catalog",
    "system": true,
    "reindex": false,
-   "vacuum": false
+   "vacuum": false,
+   "vacuum_trigger": 527,
+   "av_status": "below_trigger",
+   "av_label": "No recent autovacuum - below estimated trigger",
+   "av_reason": "60 dead tuples do not exceed the estimated autovacuum trigger of 527, so autovacuum is not expected to have run. Last autovacuum: 2026-11-14 16:51.",
+   "no_recent_autovacuum": true,
+   "vacuum_review": false
   },
   {
    "table": "replicate_history",
@@ -967,12 +1045,17 @@
    "last_autoanalyze": "2026-11-30 18:34",
    "autovacuum_age_days": 0.2,
    "never_autovacuumed": false,
-   "autovacuum_stale": false,
    "dead_ratio_flag": false,
    "schema": "public",
    "system": false,
    "reindex": false,
-   "vacuum": false
+   "vacuum": false,
+   "vacuum_trigger": 15921,
+   "av_status": "recent",
+   "av_label": "Recent autovacuum",
+   "av_reason": "Autovacuum ran 0.2 days before collection.",
+   "no_recent_autovacuum": false,
+   "vacuum_review": false
   },
   {
    "table": "pg_shdepend",
@@ -991,12 +1074,17 @@
    "last_autoanalyze": "2026-11-30 21:28",
    "autovacuum_age_days": 0.0,
    "never_autovacuumed": false,
-   "autovacuum_stale": false,
    "dead_ratio_flag": false,
    "schema": "pg_catalog",
    "system": true,
    "reindex": false,
-   "vacuum": false
+   "vacuum": false,
+   "vacuum_trigger": 714,
+   "av_status": "recent",
+   "av_label": "Recent autovacuum",
+   "av_reason": "Autovacuum ran 0.0 days before collection.",
+   "no_recent_autovacuum": false,
+   "vacuum_review": false
   },
   {
    "table": "reference_data_element",
@@ -1015,12 +1103,17 @@
    "last_autoanalyze": "2026-11-18 18:46",
    "autovacuum_age_days": 12.2,
    "never_autovacuumed": false,
-   "autovacuum_stale": true,
    "dead_ratio_flag": false,
    "schema": "public",
    "system": false,
    "reindex": false,
-   "vacuum": false
+   "vacuum": false,
+   "vacuum_trigger": 1349,
+   "av_status": "below_trigger",
+   "av_label": "No recent autovacuum - below estimated trigger",
+   "av_reason": "114 dead tuples do not exceed the estimated autovacuum trigger of 1,349, so autovacuum is not expected to have run. Last autovacuum: 2026-11-18 18:46.",
+   "no_recent_autovacuum": true,
+   "vacuum_review": false
   },
   {
    "table": "pg_type",
@@ -1039,12 +1132,17 @@
    "last_autoanalyze": "2026-11-30 22:05",
    "autovacuum_age_days": 0.0,
    "never_autovacuumed": false,
-   "autovacuum_stale": false,
    "dead_ratio_flag": false,
    "schema": "pg_catalog",
    "system": true,
    "reindex": false,
-   "vacuum": false
+   "vacuum": false,
+   "vacuum_trigger": 742,
+   "av_status": "recent",
+   "av_label": "Recent autovacuum",
+   "av_reason": "Autovacuum ran 0.0 days before collection.",
+   "no_recent_autovacuum": false,
+   "vacuum_review": false
   },
   {
    "table": "reference_data_key",
@@ -1063,12 +1161,17 @@
    "last_autoanalyze": "2026-09-17 23:20",
    "autovacuum_age_days": 15.7,
    "never_autovacuumed": false,
-   "autovacuum_stale": true,
    "dead_ratio_flag": false,
    "schema": "public",
    "system": false,
    "reindex": false,
-   "vacuum": false
+   "vacuum": false,
+   "vacuum_trigger": 1212,
+   "av_status": "below_trigger",
+   "av_label": "No recent autovacuum - below estimated trigger",
+   "av_reason": "58 dead tuples do not exceed the estimated autovacuum trigger of 1,212, so autovacuum is not expected to have run. Last autovacuum: 2026-11-15 06:11.",
+   "no_recent_autovacuum": true,
+   "vacuum_review": false
   },
   {
    "table": "report_queue_status",
@@ -1087,12 +1190,17 @@
    "last_autoanalyze": "2026-09-30 19:30",
    "autovacuum_age_days": 40.5,
    "never_autovacuumed": false,
-   "autovacuum_stale": true,
    "dead_ratio_flag": false,
    "schema": "public",
    "system": false,
    "reindex": false,
-   "vacuum": false
+   "vacuum": false,
+   "vacuum_trigger": 386,
+   "av_status": "below_trigger",
+   "av_label": "No recent autovacuum - below estimated trigger",
+   "av_reason": "9 dead tuples do not exceed the estimated autovacuum trigger of 386, so autovacuum is not expected to have run. Last autovacuum: 2026-10-21 11:28.",
+   "no_recent_autovacuum": true,
+   "vacuum_review": false
   },
   {
    "table": "pg_proc",
@@ -1111,12 +1219,17 @@
    "last_autoanalyze": "2026-10-15 22:00",
    "autovacuum_age_days": 22.0,
    "never_autovacuumed": false,
-   "autovacuum_stale": true,
    "dead_ratio_flag": false,
    "schema": "pg_catalog",
    "system": true,
    "reindex": false,
-   "vacuum": false
+   "vacuum": false,
+   "vacuum_trigger": 845,
+   "av_status": "below_trigger",
+   "av_label": "No recent autovacuum - below estimated trigger",
+   "av_reason": "19 dead tuples do not exceed the estimated autovacuum trigger of 845, so autovacuum is not expected to have run. Last autovacuum: 2026-11-08 21:52.",
+   "no_recent_autovacuum": true,
+   "vacuum_review": false
   },
   {
    "table": "pg_depend",
@@ -1135,12 +1248,17 @@
    "last_autoanalyze": "2026-11-30 22:01",
    "autovacuum_age_days": 0.0,
    "never_autovacuumed": false,
-   "autovacuum_stale": false,
    "dead_ratio_flag": false,
    "schema": "pg_catalog",
    "system": true,
    "reindex": false,
-   "vacuum": false
+   "vacuum": false,
+   "vacuum_trigger": 5438,
+   "av_status": "recent",
+   "av_label": "Recent autovacuum",
+   "av_reason": "Autovacuum ran 0.0 days before collection.",
+   "no_recent_autovacuum": false,
+   "vacuum_review": false
   },
   {
    "table": "qidmap",
@@ -1159,12 +1277,17 @@
    "last_autoanalyze": null,
    "autovacuum_age_days": 31.0,
    "never_autovacuumed": false,
-   "autovacuum_stale": true,
    "dead_ratio_flag": false,
    "schema": "public",
    "system": false,
    "reindex": false,
-   "vacuum": false
+   "vacuum": false,
+   "vacuum_trigger": 149059,
+   "av_status": "below_trigger",
+   "av_label": "No recent autovacuum - below estimated trigger",
+   "av_reason": "295 dead tuples do not exceed the estimated autovacuum trigger of 149,059, so autovacuum is not expected to have run. Last autovacuum: 2026-10-30 21:50.",
+   "no_recent_autovacuum": true,
+   "vacuum_review": false
   },
   {
    "table": "sensordeviceprotocols",
@@ -1183,12 +1306,17 @@
    "last_autoanalyze": "2026-08-19 22:21",
    "autovacuum_age_days": 26.0,
    "never_autovacuumed": false,
-   "autovacuum_stale": true,
    "dead_ratio_flag": false,
    "schema": "public",
    "system": false,
    "reindex": false,
-   "vacuum": false
+   "vacuum": false,
+   "vacuum_trigger": 1392,
+   "av_status": "below_trigger",
+   "av_label": "No recent autovacuum - below estimated trigger",
+   "av_reason": "3 dead tuples do not exceed the estimated autovacuum trigger of 1,392, so autovacuum is not expected to have run. Last autovacuum: 2026-11-04 21:51.",
+   "no_recent_autovacuum": true,
+   "vacuum_review": false
   },
   {
    "table": "dsmevent_serial",
@@ -1207,12 +1335,17 @@
    "last_autoanalyze": null,
    "autovacuum_age_days": 31.0,
    "never_autovacuumed": false,
-   "autovacuum_stale": true,
    "dead_ratio_flag": false,
    "schema": "public",
    "system": false,
    "reindex": false,
-   "vacuum": false
+   "vacuum": false,
+   "vacuum_trigger": 143875,
+   "av_status": "below_trigger",
+   "av_label": "No recent autovacuum - below estimated trigger",
+   "av_reason": "145 dead tuples do not exceed the estimated autovacuum trigger of 143,875, so autovacuum is not expected to have run. Last autovacuum: 2026-10-30 21:50.",
+   "no_recent_autovacuum": true,
+   "vacuum_review": false
   },
   {
    "table": "qidmap_serial",
@@ -1231,12 +1364,17 @@
    "last_autoanalyze": null,
    "autovacuum_age_days": 11.5,
    "never_autovacuumed": false,
-   "autovacuum_stale": true,
    "dead_ratio_flag": false,
    "schema": "public",
    "system": false,
    "reindex": false,
-   "vacuum": false
+   "vacuum": false,
+   "vacuum_trigger": 147524,
+   "av_status": "below_trigger",
+   "av_label": "No recent autovacuum - below estimated trigger",
+   "av_reason": "61 dead tuples do not exceed the estimated autovacuum trigger of 147,524, so autovacuum is not expected to have run. Last autovacuum: 2026-11-19 10:30.",
+   "no_recent_autovacuum": true,
+   "vacuum_review": false
   },
   {
    "table": "dsmevent",
@@ -1255,12 +1393,17 @@
    "last_autoanalyze": null,
    "autovacuum_age_days": 11.5,
    "never_autovacuumed": false,
-   "autovacuum_stale": true,
    "dead_ratio_flag": false,
    "schema": "public",
    "system": false,
    "reindex": false,
-   "vacuum": false
+   "vacuum": false,
+   "vacuum_trigger": 141891,
+   "av_status": "below_trigger",
+   "av_label": "No recent autovacuum - below estimated trigger",
+   "av_reason": "50 dead tuples do not exceed the estimated autovacuum trigger of 141,891, so autovacuum is not expected to have run. Last autovacuum: 2026-11-19 10:47.",
+   "no_recent_autovacuum": true,
+   "vacuum_review": false
   },
   {
    "table": "vuln_instance_meta",
@@ -1279,12 +1422,17 @@
    "last_autoanalyze": null,
    "autovacuum_age_days": 4.2,
    "never_autovacuumed": false,
-   "autovacuum_stale": false,
    "dead_ratio_flag": false,
    "schema": "public",
    "system": false,
    "reindex": false,
-   "vacuum": false
+   "vacuum": false,
+   "vacuum_trigger": 87319,
+   "av_status": "recent",
+   "av_label": "Recent autovacuum",
+   "av_reason": "Autovacuum ran 4.2 days before collection.",
+   "no_recent_autovacuum": false,
+   "vacuum_review": false
   },
   {
    "table": "content_field_info",
@@ -1303,12 +1451,17 @@
    "last_autoanalyze": "2026-11-18 18:50",
    "autovacuum_age_days": 24.0,
    "never_autovacuumed": false,
-   "autovacuum_stale": true,
    "dead_ratio_flag": false,
    "schema": "public",
    "system": false,
    "reindex": false,
-   "vacuum": false
+   "vacuum": false,
+   "vacuum_trigger": 12550,
+   "av_status": "below_trigger",
+   "av_label": "No recent autovacuum - below estimated trigger",
+   "av_reason": "7 dead tuples do not exceed the estimated autovacuum trigger of 12,550, so autovacuum is not expected to have run. Last autovacuum: 2026-11-06 21:49.",
+   "no_recent_autovacuum": true,
+   "vacuum_review": false
   },
   {
    "table": "extref",
@@ -1327,12 +1480,17 @@
    "last_autoanalyze": "2026-11-29 21:53",
    "autovacuum_age_days": 1.0,
    "never_autovacuumed": false,
-   "autovacuum_stale": false,
    "dead_ratio_flag": false,
    "schema": "public",
    "system": false,
    "reindex": false,
-   "vacuum": false
+   "vacuum": false,
+   "vacuum_trigger": 1074858,
+   "av_status": "recent",
+   "av_label": "Recent autovacuum",
+   "av_reason": "Autovacuum ran 1.0 days before collection.",
+   "no_recent_autovacuum": false,
+   "vacuum_review": false
   },
   {
    "table": "classificationitem",
@@ -1351,12 +1509,17 @@
    "last_autoanalyze": null,
    "autovacuum_age_days": null,
    "never_autovacuumed": true,
-   "autovacuum_stale": true,
    "dead_ratio_flag": false,
    "schema": "public",
    "system": false,
    "reindex": false,
-   "vacuum": false
+   "vacuum": false,
+   "vacuum_trigger": 716786,
+   "av_status": "no_dead_tuples",
+   "av_label": "No dead tuples",
+   "av_reason": "No dead tuples were recorded, so there is nothing for autovacuum to clean. Last autovacuum: none recorded.",
+   "no_recent_autovacuum": false,
+   "vacuum_review": false
   },
   {
    "table": "vulnproductxref",
@@ -1375,12 +1538,17 @@
    "last_autoanalyze": null,
    "autovacuum_age_days": null,
    "never_autovacuumed": true,
-   "autovacuum_stale": false,
    "dead_ratio_flag": false,
    "schema": "q_catalog",
    "system": false,
    "reindex": false,
-   "vacuum": false
+   "vacuum": false,
+   "vacuum_trigger": 702311,
+   "av_status": "no_dead_tuples",
+   "av_label": "No dead tuples",
+   "av_reason": "No dead tuples were recorded, so there is nothing for autovacuum to clean. Last autovacuum: none recorded.",
+   "no_recent_autovacuum": false,
+   "vacuum_review": false
   },
   {
    "table": "extrefvalue",
@@ -1399,12 +1567,17 @@
    "last_autoanalyze": "2026-11-29 21:43",
    "autovacuum_age_days": 1.0,
    "never_autovacuumed": false,
-   "autovacuum_stale": false,
    "dead_ratio_flag": false,
    "schema": "public",
    "system": false,
    "reindex": false,
-   "vacuum": false
+   "vacuum": false,
+   "vacuum_trigger": 582512,
+   "av_status": "recent",
+   "av_label": "Recent autovacuum",
+   "av_reason": "Autovacuum ran 1.0 days before collection.",
+   "no_recent_autovacuum": false,
+   "vacuum_review": false
   },
   {
    "table": "exttxt",
@@ -1423,12 +1596,17 @@
    "last_autoanalyze": null,
    "autovacuum_age_days": null,
    "never_autovacuumed": true,
-   "autovacuum_stale": true,
    "dead_ratio_flag": false,
    "schema": "public",
    "system": false,
    "reindex": false,
-   "vacuum": false
+   "vacuum": false,
+   "vacuum_trigger": 309441,
+   "av_status": "no_dead_tuples",
+   "av_label": "No dead tuples",
+   "av_reason": "No dead tuples were recorded, so there is nothing for autovacuum to clean. Last autovacuum: none recorded.",
+   "no_recent_autovacuum": false,
+   "vacuum_review": false
   },
   {
    "table": "public_vulncvssxref",
@@ -1447,12 +1625,17 @@
    "last_autoanalyze": "2026-11-29 21:54",
    "autovacuum_age_days": 1.0,
    "never_autovacuumed": false,
-   "autovacuum_stale": false,
    "dead_ratio_flag": false,
    "schema": "rep",
    "system": false,
    "reindex": false,
-   "vacuum": false
+   "vacuum": false,
+   "vacuum_trigger": 147707,
+   "av_status": "recent",
+   "av_label": "Recent autovacuum",
+   "av_reason": "Autovacuum ran 1.0 days before collection.",
+   "no_recent_autovacuum": false,
+   "vacuum_review": false
   },
   {
    "table": "vulncvssxref",
@@ -1471,12 +1654,17 @@
    "last_autoanalyze": "2026-11-29 21:54",
    "autovacuum_age_days": 1.0,
    "never_autovacuumed": false,
-   "autovacuum_stale": false,
    "dead_ratio_flag": false,
    "schema": "public",
    "system": false,
    "reindex": false,
-   "vacuum": false
+   "vacuum": false,
+   "vacuum_trigger": 146656,
+   "av_status": "recent",
+   "av_label": "Recent autovacuum",
+   "av_reason": "Autovacuum ran 1.0 days before collection.",
+   "no_recent_autovacuum": false,
+   "vacuum_review": false
   },
   {
    "table": "public_vulncvssxref_activity",
@@ -1495,12 +1683,17 @@
    "last_autoanalyze": "2026-11-29 21:55",
    "autovacuum_age_days": 1.0,
    "never_autovacuumed": false,
-   "autovacuum_stale": false,
    "dead_ratio_flag": false,
    "schema": "rep",
    "system": false,
    "reindex": false,
-   "vacuum": false
+   "vacuum": false,
+   "vacuum_trigger": 146618,
+   "av_status": "recent",
+   "av_label": "Recent autovacuum",
+   "av_reason": "Autovacuum ran 1.0 days before collection.",
+   "no_recent_autovacuum": false,
+   "vacuum_review": false
   },
   {
    "table": "qidtovuln",
@@ -1519,12 +1712,17 @@
    "last_autoanalyze": null,
    "autovacuum_age_days": 31.0,
    "never_autovacuumed": false,
-   "autovacuum_stale": false,
    "dead_ratio_flag": false,
    "schema": "public",
    "system": false,
    "reindex": false,
-   "vacuum": false
+   "vacuum": false,
+   "vacuum_trigger": 106550,
+   "av_status": "no_dead_tuples",
+   "av_label": "No dead tuples",
+   "av_reason": "No dead tuples were recorded, so there is nothing for autovacuum to clean. Last autovacuum: 2026-10-30 21:50.",
+   "no_recent_autovacuum": false,
+   "vacuum_review": false
   },
   {
    "table": "public_vuln_business_data_mv",
@@ -1543,12 +1741,17 @@
    "last_autoanalyze": "2026-11-29 22:00",
    "autovacuum_age_days": 1.0,
    "never_autovacuumed": false,
-   "autovacuum_stale": false,
    "dead_ratio_flag": false,
    "schema": "rep",
    "system": false,
    "reindex": false,
-   "vacuum": false
+   "vacuum": false,
+   "vacuum_trigger": 99854,
+   "av_status": "recent",
+   "av_label": "Recent autovacuum",
+   "av_reason": "Autovacuum ran 1.0 days before collection.",
+   "no_recent_autovacuum": false,
+   "vacuum_review": false
   },
   {
    "table": "asset_hostname",
@@ -1567,12 +1770,17 @@
    "last_autoanalyze": "2026-10-26 23:11",
    "autovacuum_age_days": 39.5,
    "never_autovacuumed": false,
-   "autovacuum_stale": true,
    "dead_ratio_flag": false,
    "schema": "rep",
    "system": false,
    "reindex": false,
-   "vacuum": false
+   "vacuum": false,
+   "vacuum_trigger": 50,
+   "av_status": "review",
+   "av_label": "Vacuum review",
+   "av_reason": "162 dead tuples exceed the estimated autovacuum trigger of 50 and no autovacuum was recorded in the 7 days before collection. Last autovacuum: 2026-10-22 09:42.",
+   "no_recent_autovacuum": true,
+   "vacuum_review": true
   },
   {
    "table": "asset_hostname_activity",
@@ -1591,12 +1799,17 @@
    "last_autoanalyze": "2026-10-26 23:11",
    "autovacuum_age_days": 39.5,
    "never_autovacuumed": false,
-   "autovacuum_stale": true,
    "dead_ratio_flag": false,
    "schema": "public",
    "system": false,
    "reindex": false,
-   "vacuum": false
+   "vacuum": false,
+   "vacuum_trigger": 50,
+   "av_status": "review",
+   "av_label": "Vacuum review",
+   "av_reason": "162 dead tuples exceed the estimated autovacuum trigger of 50 and no autovacuum was recorded in the 7 days before collection. Last autovacuum: 2026-10-22 09:42.",
+   "no_recent_autovacuum": true,
+   "vacuum_review": true
   },
   {
    "table": "public_offense_regex_property",
@@ -1615,12 +1828,17 @@
    "last_autoanalyze": "2026-11-30 21:57",
    "autovacuum_age_days": 15.7,
    "never_autovacuumed": false,
-   "autovacuum_stale": true,
    "dead_ratio_flag": false,
    "schema": "rep",
    "system": false,
    "reindex": false,
-   "vacuum": false
+   "vacuum": false,
+   "vacuum_trigger": 50,
+   "av_status": "review",
+   "av_label": "Vacuum review",
+   "av_reason": "152 dead tuples exceed the estimated autovacuum trigger of 50 and no autovacuum was recorded in the 7 days before collection. Last autovacuum: 2026-11-15 06:13.",
+   "no_recent_autovacuum": true,
+   "vacuum_review": true
   },
   {
    "table": "public_offense_regex_property_activity",
@@ -1639,12 +1857,17 @@
    "last_autoanalyze": "2026-11-30 21:57",
    "autovacuum_age_days": 15.7,
    "never_autovacuumed": false,
-   "autovacuum_stale": true,
    "dead_ratio_flag": false,
    "schema": "public",
    "system": false,
    "reindex": false,
-   "vacuum": false
+   "vacuum": false,
+   "vacuum_trigger": 50,
+   "av_status": "review",
+   "av_label": "Vacuum review",
+   "av_reason": "152 dead tuples exceed the estimated autovacuum trigger of 50 and no autovacuum was recorded in the 7 days before collection. Last autovacuum: 2026-11-15 06:13.",
+   "no_recent_autovacuum": true,
+   "vacuum_review": true
   },
   {
    "table": "asset_physicaluser",
@@ -1663,12 +1886,17 @@
    "last_autoanalyze": "2026-10-22 10:28",
    "autovacuum_age_days": 39.6,
    "never_autovacuumed": false,
-   "autovacuum_stale": true,
    "dead_ratio_flag": false,
    "schema": "rep",
    "system": false,
    "reindex": false,
-   "vacuum": false
+   "vacuum": false,
+   "vacuum_trigger": 50,
+   "av_status": "review",
+   "av_label": "Vacuum review",
+   "av_reason": "148 dead tuples exceed the estimated autovacuum trigger of 50 and no autovacuum was recorded in the 7 days before collection. Last autovacuum: 2026-10-22 08:58.",
+   "no_recent_autovacuum": true,
+   "vacuum_review": true
   },
   {
    "table": "asset_physicaluser_activity",
@@ -1687,12 +1915,17 @@
    "last_autoanalyze": "2026-10-22 10:28",
    "autovacuum_age_days": 39.6,
    "never_autovacuumed": false,
-   "autovacuum_stale": true,
    "dead_ratio_flag": false,
    "schema": "public",
    "system": false,
    "reindex": false,
-   "vacuum": false
+   "vacuum": false,
+   "vacuum_trigger": 50,
+   "av_status": "review",
+   "av_label": "Vacuum review",
+   "av_reason": "148 dead tuples exceed the estimated autovacuum trigger of 50 and no autovacuum was recorded in the 7 days before collection. Last autovacuum: 2026-10-22 08:58.",
+   "no_recent_autovacuum": true,
+   "vacuum_review": true
   },
   {
    "table": "public_jmsmailbox",
@@ -1711,12 +1944,17 @@
    "last_autoanalyze": "2026-11-30 21:47",
    "autovacuum_age_days": 0.1,
    "never_autovacuumed": false,
-   "autovacuum_stale": false,
    "dead_ratio_flag": false,
    "schema": "rep",
    "system": false,
    "reindex": false,
-   "vacuum": false
+   "vacuum": false,
+   "vacuum_trigger": 50,
+   "av_status": "recent",
+   "av_label": "Recent autovacuum",
+   "av_reason": "Autovacuum ran 0.1 days before collection.",
+   "no_recent_autovacuum": false,
+   "vacuum_review": false
   },
   {
    "table": "public_jmsmailbox_activity",
@@ -1735,12 +1973,17 @@
    "last_autoanalyze": "2026-11-30 21:47",
    "autovacuum_age_days": 0.1,
    "never_autovacuumed": false,
-   "autovacuum_stale": false,
    "dead_ratio_flag": false,
    "schema": "public",
    "system": false,
    "reindex": false,
-   "vacuum": false
+   "vacuum": false,
+   "vacuum_trigger": 50,
+   "av_status": "recent",
+   "av_label": "Recent autovacuum",
+   "av_reason": "Autovacuum ran 0.1 days before collection.",
+   "no_recent_autovacuum": false,
+   "vacuum_review": false
   },
   {
    "table": "public_user_sessions_activity",
@@ -1759,12 +2002,17 @@
    "last_autoanalyze": "2026-11-18 19:55",
    "autovacuum_age_days": 33.0,
    "never_autovacuumed": false,
-   "autovacuum_stale": true,
    "dead_ratio_flag": false,
    "schema": "public",
    "system": false,
    "reindex": false,
-   "vacuum": false
+   "vacuum": false,
+   "vacuum_trigger": 50,
+   "av_status": "review",
+   "av_label": "Vacuum review",
+   "av_reason": "139 dead tuples exceed the estimated autovacuum trigger of 50 and no autovacuum was recorded in the 7 days before collection. Last autovacuum: 2026-10-28 21:59.",
+   "no_recent_autovacuum": true,
+   "vacuum_review": true
   },
   {
    "table": "public_user_sessions_activity",
@@ -1783,12 +2031,17 @@
    "last_autoanalyze": "2026-11-18 20:13",
    "autovacuum_age_days": 33.0,
    "never_autovacuumed": false,
-   "autovacuum_stale": true,
    "dead_ratio_flag": false,
    "schema": "public",
    "system": false,
    "reindex": false,
-   "vacuum": false
+   "vacuum": false,
+   "vacuum_trigger": 50,
+   "av_status": "review",
+   "av_label": "Vacuum review",
+   "av_reason": "138 dead tuples exceed the estimated autovacuum trigger of 50 and no autovacuum was recorded in the 7 days before collection. Last autovacuum: 2026-10-28 21:59.",
+   "no_recent_autovacuum": true,
+   "vacuum_review": true
   }
  ],
  "top_tables": [
@@ -1901,12 +2154,17 @@
    "last_autoanalyze": "2026-10-26 23:23",
    "autovacuum_age_days": 35.0,
    "never_autovacuumed": false,
-   "autovacuum_stale": true,
    "dead_ratio_flag": true,
    "schema": "asset",
    "system": false,
    "reindex": false,
-   "vacuum": true
+   "vacuum": true,
+   "vacuum_trigger": 72,
+   "av_status": "review",
+   "av_label": "Vacuum review",
+   "av_reason": "163 dead tuples exceed the estimated autovacuum trigger of 72 and no autovacuum was recorded in the 7 days before collection. Last autovacuum: 2026-10-26 23:18.",
+   "no_recent_autovacuum": true,
+   "vacuum_review": true
   },
   {
    "table": "ipaddress",
@@ -1925,12 +2183,17 @@
    "last_autoanalyze": "2026-10-26 23:10",
    "autovacuum_age_days": 35.0,
    "never_autovacuumed": false,
-   "autovacuum_stale": true,
    "dead_ratio_flag": true,
    "schema": "asset",
    "system": false,
    "reindex": false,
-   "vacuum": true
+   "vacuum": true,
+   "vacuum_trigger": 77,
+   "av_status": "below_trigger",
+   "av_label": "No recent autovacuum - below estimated trigger",
+   "av_reason": "40 dead tuples do not exceed the estimated autovacuum trigger of 77, so autovacuum is not expected to have run. Last autovacuum: 2026-10-26 23:10.",
+   "no_recent_autovacuum": true,
+   "vacuum_review": false
   },
   {
    "table": "pg_attrdef",
@@ -1949,12 +2212,17 @@
    "last_autoanalyze": null,
    "autovacuum_age_days": 39.6,
    "never_autovacuumed": false,
-   "autovacuum_stale": true,
    "dead_ratio_flag": true,
    "schema": "pg_catalog",
    "system": true,
    "reindex": false,
-   "vacuum": true
+   "vacuum": true,
+   "vacuum_trigger": 280,
+   "av_status": "review",
+   "av_label": "Vacuum review",
+   "av_reason": "288 dead tuples exceed the estimated autovacuum trigger of 280 and no autovacuum was recorded in the 7 days before collection. Last autovacuum: 2026-10-22 08:21.",
+   "no_recent_autovacuum": true,
+   "vacuum_review": true
   },
   {
    "table": "replication_sync",
@@ -1973,12 +2241,17 @@
    "last_autoanalyze": "2026-11-30 18:30",
    "autovacuum_age_days": 39.0,
    "never_autovacuumed": false,
-   "autovacuum_stale": true,
    "dead_ratio_flag": true,
    "schema": "public",
    "system": false,
    "reindex": false,
-   "vacuum": true
+   "vacuum": true,
+   "vacuum_trigger": 280,
+   "av_status": "below_trigger",
+   "av_label": "No recent autovacuum - below estimated trigger",
+   "av_reason": "273 dead tuples do not exceed the estimated autovacuum trigger of 280, so autovacuum is not expected to have run. Last autovacuum: 2026-10-22 21:45.",
+   "no_recent_autovacuum": true,
+   "vacuum_review": false
   },
   {
    "table": "category_type_summary",
@@ -1997,12 +2270,17 @@
    "last_autoanalyze": "2026-11-30 22:25",
    "autovacuum_age_days": 0.0,
    "never_autovacuumed": false,
-   "autovacuum_stale": false,
    "dead_ratio_flag": true,
    "schema": "public",
    "system": false,
    "reindex": false,
-   "vacuum": true
+   "vacuum": true,
+   "vacuum_trigger": 377,
+   "av_status": "recent",
+   "av_label": "Recent autovacuum",
+   "av_reason": "Autovacuum ran 0.0 days before collection.",
+   "no_recent_autovacuum": false,
+   "vacuum_review": false
   },
   {
    "table": "pg_constraint",
@@ -2021,12 +2299,17 @@
    "last_autoanalyze": "2026-08-18 21:08",
    "autovacuum_age_days": 39.6,
    "never_autovacuumed": false,
-   "autovacuum_stale": true,
    "dead_ratio_flag": false,
    "schema": "pg_catalog",
    "system": true,
    "reindex": false,
-   "vacuum": false
+   "vacuum": false,
+   "vacuum_trigger": 433,
+   "av_status": "below_trigger",
+   "av_label": "No recent autovacuum - below estimated trigger",
+   "av_reason": "326 dead tuples do not exceed the estimated autovacuum trigger of 433, so autovacuum is not expected to have run. Last autovacuum: 2026-10-22 07:46.",
+   "no_recent_autovacuum": true,
+   "vacuum_review": false
   },
   {
    "table": "offense_annotation",
@@ -2045,12 +2328,17 @@
    "last_autoanalyze": "2026-11-30 22:21",
    "autovacuum_age_days": 0.0,
    "never_autovacuumed": false,
-   "autovacuum_stale": false,
    "dead_ratio_flag": false,
    "schema": "public",
    "system": false,
    "reindex": false,
-   "vacuum": false
+   "vacuum": false,
+   "vacuum_trigger": 609,
+   "av_status": "recent",
+   "av_label": "Recent autovacuum",
+   "av_reason": "Autovacuum ran 0.0 days before collection.",
+   "no_recent_autovacuum": false,
+   "vacuum_review": false
   },
   {
    "table": "pg_attribute",
@@ -2069,12 +2357,17 @@
    "last_autoanalyze": "2026-11-30 22:01",
    "autovacuum_age_days": 0.1,
    "never_autovacuumed": false,
-   "autovacuum_stale": false,
    "dead_ratio_flag": false,
    "schema": "pg_catalog",
    "system": true,
    "reindex": false,
-   "vacuum": false
+   "vacuum": false,
+   "vacuum_trigger": 6615,
+   "av_status": "recent",
+   "av_label": "Recent autovacuum",
+   "av_reason": "Autovacuum ran 0.1 days before collection.",
+   "no_recent_autovacuum": false,
+   "vacuum_review": false
   },
   {
    "table": "pg_index",
@@ -2093,12 +2386,17 @@
    "last_autoanalyze": "2026-11-11 01:42",
    "autovacuum_age_days": 18.2,
    "never_autovacuumed": false,
-   "autovacuum_stale": true,
    "dead_ratio_flag": false,
    "schema": "pg_catalog",
    "system": true,
    "reindex": false,
-   "vacuum": false
+   "vacuum": false,
+   "vacuum_trigger": 507,
+   "av_status": "below_trigger",
+   "av_label": "No recent autovacuum - below estimated trigger",
+   "av_reason": "205 dead tuples do not exceed the estimated autovacuum trigger of 507, so autovacuum is not expected to have run. Last autovacuum: 2026-11-12 17:30.",
+   "no_recent_autovacuum": true,
+   "vacuum_review": false
   },
   {
    "table": "offense_ep",
@@ -2117,12 +2415,17 @@
    "last_autoanalyze": "2026-11-30 16:53",
    "autovacuum_age_days": 3.8,
    "never_autovacuumed": false,
-   "autovacuum_stale": false,
    "dead_ratio_flag": false,
    "schema": "public",
    "system": false,
    "reindex": false,
-   "vacuum": false
+   "vacuum": false,
+   "vacuum_trigger": 20752,
+   "av_status": "recent",
+   "av_label": "Recent autovacuum",
+   "av_reason": "Autovacuum ran 3.8 days before collection.",
+   "no_recent_autovacuum": false,
+   "vacuum_review": false
   },
   {
    "table": "sensorprotocolparameterrule",
@@ -2141,12 +2444,17 @@
    "last_autoanalyze": "2026-11-30 21:41",
    "autovacuum_age_days": 0.0,
    "never_autovacuumed": false,
-   "autovacuum_stale": false,
    "dead_ratio_flag": false,
    "schema": "public",
    "system": false,
    "reindex": false,
-   "vacuum": false
+   "vacuum": false,
+   "vacuum_trigger": 292,
+   "av_status": "recent",
+   "av_label": "Recent autovacuum",
+   "av_reason": "Autovacuum ran 0.0 days before collection.",
+   "no_recent_autovacuum": false,
+   "vacuum_review": false
   },
   {
    "table": "contextandrouting",
@@ -2165,12 +2473,17 @@
    "last_autoanalyze": "2026-11-30 21:44",
    "autovacuum_age_days": 32.0,
    "never_autovacuumed": false,
-   "autovacuum_stale": true,
    "dead_ratio_flag": false,
    "schema": "public",
    "system": false,
    "reindex": false,
-   "vacuum": false
+   "vacuum": false,
+   "vacuum_trigger": 3998,
+   "av_status": "below_trigger",
+   "av_label": "No recent autovacuum - below estimated trigger",
+   "av_reason": "829 dead tuples do not exceed the estimated autovacuum trigger of 3,998, so autovacuum is not expected to have run. Last autovacuum: 2026-10-29 21:49.",
+   "no_recent_autovacuum": true,
+   "vacuum_review": false
   },
   {
    "table": "pg_class",
@@ -2189,12 +2502,17 @@
    "last_autoanalyze": "2026-11-30 21:35",
    "autovacuum_age_days": 0.0,
    "never_autovacuumed": false,
-   "autovacuum_stale": false,
    "dead_ratio_flag": false,
    "schema": "pg_catalog",
    "system": true,
    "reindex": false,
-   "vacuum": false
+   "vacuum": false,
+   "vacuum_trigger": 1099,
+   "av_status": "recent",
+   "av_label": "Recent autovacuum",
+   "av_reason": "Autovacuum ran 0.0 days before collection.",
+   "no_recent_autovacuum": false,
+   "vacuum_review": false
   },
   {
    "table": "pg_statistic",
@@ -2213,12 +2531,17 @@
    "last_autoanalyze": null,
    "autovacuum_age_days": 0.0,
    "never_autovacuumed": false,
-   "autovacuum_stale": false,
    "dead_ratio_flag": false,
    "schema": "pg_catalog",
    "system": true,
    "reindex": false,
-   "vacuum": false
+   "vacuum": false,
+   "vacuum_trigger": 613,
+   "av_status": "recent",
+   "av_label": "Recent autovacuum",
+   "av_reason": "Autovacuum ran 0.0 days before collection.",
+   "no_recent_autovacuum": false,
+   "vacuum_review": false
   },
   {
    "table": "pg_trigger",
@@ -2237,12 +2560,17 @@
    "last_autoanalyze": "2026-11-28 21:42",
    "autovacuum_age_days": 16.2,
    "never_autovacuumed": false,
-   "autovacuum_stale": true,
    "dead_ratio_flag": false,
    "schema": "pg_catalog",
    "system": true,
    "reindex": false,
-   "vacuum": false
+   "vacuum": false,
+   "vacuum_trigger": 527,
+   "av_status": "below_trigger",
+   "av_label": "No recent autovacuum - below estimated trigger",
+   "av_reason": "60 dead tuples do not exceed the estimated autovacuum trigger of 527, so autovacuum is not expected to have run. Last autovacuum: 2026-11-14 16:51.",
+   "no_recent_autovacuum": true,
+   "vacuum_review": false
   }
  ],
  "findings": [
@@ -2288,28 +2616,6 @@
    ]
   },
   {
-   "code": "PSQL_AUTOVACUUM_DELAYED",
-   "severity": "medium",
-   "title": "Delayed autovacuum (21)",
-   "observation": "21 table(s) with dead tuples have had no autovacuum for more than 7 days before collection.",
-   "recommendation": [
-    "Investigate autovacuum configuration.",
-    "Run VACUUM ANALYZE."
-   ],
-   "evidence": [
-    "classificationitem: last autovacuum never",
-    "exttxt: last autovacuum never",
-    "vuln: last autovacuum never",
-    "report_queue_status: last autovacuum 2026-10-21 11:28 (40 days)",
-    "pg_attrdef: last autovacuum 2026-10-22 08:21 (40 days)",
-    "pg_constraint: last autovacuum 2026-10-22 07:46 (40 days)",
-    "replication_sync: last autovacuum 2026-10-22 21:45 (39 days)",
-    "user: last autovacuum 2026-10-26 23:18 (35 days)",
-    "ipaddress: last autovacuum 2026-10-26 23:10 (35 days)",
-    "contextandrouting: last autovacuum 2026-10-29 21:49 (32 days)"
-   ]
-  },
-  {
    "code": "PSQL_LARGE_TABLE",
    "severity": "medium",
    "title": "Large table: rep.public_vulnftindex",
@@ -2318,6 +2624,39 @@
     "Table public_vulnftindex is one of the largest consumers of database storage. Review what populates this table and whether its retention matches the business requirement."
    ],
    "evidence": []
+  },
+  {
+   "code": "PSQL_AUTOVACUUM_REVIEW",
+   "severity": "low",
+   "title": "Tables requiring vacuum review (2)",
+   "observation": "2 table(s) have more dead tuples than the estimated autovacuum trigger and no autovacuum recorded in the 7 days before collection. The trigger is estimated with PostgreSQL default settings (autovacuum_vacuum_threshold 50 plus 20% of the estimated live rows); the collected data holds neither the server's autovacuum settings nor table-level overrides, so this is a review indicator and not a confirmed maintenance failure.",
+   "recommendation": [
+    "Review the listed tables: check whether autovacuum is running as expected (enabled, and not held back by long-running transactions) and compare their dead-tuple counts with the autovacuum thresholds that apply to them.",
+    "If dead tuples remain elevated, schedule a manual VACUUM ANALYZE of those tables in a maintenance window. Do not change PostgreSQL maintenance settings on a QRadar host without IBM Support guidance for your QRadar version."
+   ],
+   "evidence": [
+    "pg_attrdef: last autovacuum 2026-10-22 08:21 (40 days); 288 dead tuples vs estimated trigger 280",
+    "user: last autovacuum 2026-10-26 23:18 (35 days); 163 dead tuples vs estimated trigger 72"
+   ]
+  },
+  {
+   "code": "PSQL_AUTOVACUUM_NO_RECENT",
+   "severity": "info",
+   "title": "Tables without recent autovacuum (18)",
+   "observation": "18 table(s) with dead tuples have no recorded autovacuum in the 7 days before collection. 2 of them have dead tuples above the estimated autovacuum trigger (listed under Tables requiring vacuum review). An old autovacuum timestamp does not by itself indicate a problem: PostgreSQL vacuums a table only after enough dead tuples accumulate.",
+   "recommendation": [],
+   "evidence": [
+    "pg_attrdef: last autovacuum 2026-10-22 08:21 (40 days); 288 dead tuples vs estimated trigger 280",
+    "user: last autovacuum 2026-10-26 23:18 (35 days); 163 dead tuples vs estimated trigger 72",
+    "contextandrouting: last autovacuum 2026-10-29 21:49 (32 days); 829 dead tuples vs estimated trigger 3,998",
+    "pg_constraint: last autovacuum 2026-10-22 07:46 (40 days); 326 dead tuples vs estimated trigger 433",
+    "qidmap: last autovacuum 2026-10-30 21:50 (31 days); 295 dead tuples vs estimated trigger 149,059",
+    "replication_sync: last autovacuum 2026-10-22 21:45 (39 days); 273 dead tuples vs estimated trigger 280",
+    "pg_index: last autovacuum 2026-11-12 17:30 (18 days); 205 dead tuples vs estimated trigger 507",
+    "dsmevent_serial: last autovacuum 2026-10-30 21:50 (31 days); 145 dead tuples vs estimated trigger 143,875",
+    "reference_data_element: last autovacuum 2026-11-18 18:46 (12 days); 114 dead tuples vs estimated trigger 1,349",
+    "qidmap_serial: last autovacuum 2026-11-19 10:30 (12 days); 61 dead tuples vs estimated trigger 147,524"
+   ]
   },
   {
    "code": "PSQL_BLOAT_MODERATE",
@@ -2377,18 +2716,18 @@
   },
   {
    "priority": "Medium",
-   "text": "Investigate autovacuum configuration.",
-   "finding": "Delayed autovacuum (21)"
-  },
-  {
-   "priority": "Medium",
-   "text": "Run VACUUM ANALYZE.",
-   "finding": "Delayed autovacuum (21)"
-  },
-  {
-   "priority": "Medium",
    "text": "Table public_vulnftindex is one of the largest consumers of database storage. Review what populates this table and whether its retention matches the business requirement.",
    "finding": "Large table: rep.public_vulnftindex"
+  },
+  {
+   "priority": "Low",
+   "text": "Review the listed tables: check whether autovacuum is running as expected (enabled, and not held back by long-running transactions) and compare their dead-tuple counts with the autovacuum thresholds that apply to them.",
+   "finding": "Tables requiring vacuum review (2)"
+  },
+  {
+   "priority": "Low",
+   "text": "If dead tuples remain elevated, schedule a manual VACUUM ANALYZE of those tables in a maintenance window. Do not change PostgreSQL maintenance settings on a QRadar host without IBM Support guidance for your QRadar version.",
+   "finding": "Tables requiring vacuum review (2)"
   },
   {
    "priority": "Informational",
@@ -2438,12 +2777,17 @@
   "Analysis identified 1 large table (over 500 MB) consuming 11% of the total database size.",
   "The largest table is public_vulnftindex (912.7 MB, 10.8% of the database).",
   "246 of 596 tables exhibit measurable bloat. Of these, 2 tables exceed the recommended threshold of 20% bloat and should be reviewed (1 above 30%).",
-  "Autovacuum shows delayed maintenance on 21 tables with dead tuples."
+  "2 tables have dead tuples above the estimated autovacuum trigger and no recorded autovacuum in the last 7 days; they should be reviewed (of 18 tables without recent autovacuum)."
  ],
  "thresholds": {
   "min_rows": 1000,
   "min_mb": 1.0,
-  "stale_days": 7
+  "autovacuum_window_days": 7,
+  "autovacuum_trigger": {
+   "base": 50,
+   "scale_factor": 0.2,
+   "basis": "PostgreSQL defaults; server settings and table overrides are not in the collected data"
+  }
  },
  "missing": []
 }

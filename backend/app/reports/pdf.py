@@ -562,6 +562,10 @@ def build_pdf(model: dict[str, Any], report_type: str = "detailed") -> bytes:
                                        Paragraph("Tables with fewer than 1,000 rows and under 1 MB are excluded: a few dead rows there show a high percentage without any real cost.", st["Small"]),
                                        img(charts.hbar([r["table"] for r in tb], [r["bloat_pct"] for r in tb], [charts.BLOAT_COLORS.get(r["rating"], "#4589ff") for r in tb], "%", fmt="{:.1f}"), 150),
                                        tbl([dbstats_report.BLOAT_HEADER] + [r[:4] + [cls_cell(r[4]), r[5]] for r in dbstats_report.bloated_rows(ds)], [50 * mm, 22 * mm, 22 * mm, 17 * mm, 20 * mm, 39 * mm], st)]))
+            av = dbstats_report.autovacuum_rows(ds)
+            if av:
+                story.append(KeepTogether([Paragraph("Autovacuum review", st["H2"]), Paragraph(esc(dbstats_report.AUTOVAC_NOTE), st["Small"]),
+                                           tbl([dbstats_report.AUTOVAC_HEADER] + av, [38 * mm, 22 * mm, 22 * mm, 18 * mm, 30 * mm, 40 * mm], st)]))
             story.append(Paragraph("Findings", st["H2"]))
             story.append(tbl([["Severity", "Finding", "Observation"]] + [[Paragraph(f'<font color="#{dbstats_report.PRIORITY_HEX[r[0]]}"><b>{r[0]}</b></font>', st["Cell"]), r[1], r[2]]
                                                                        for r in dbstats_report.finding_rows(ds)], [24 * mm, 56 * mm, 90 * mm], st))

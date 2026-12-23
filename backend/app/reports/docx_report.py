@@ -621,6 +621,11 @@ def build_docx(model: dict[str, Any]) -> bytes:
             _p(doc, "Tables with fewer than 1,000 rows and under 1 MB are excluded: a few dead rows there show a high percentage without any real cost.", italic=True, size=9)
             _img(doc, charts.hbar([r["table"] for r in tb], [r["bloat_pct"] for r in tb], [charts.BLOAT_COLORS.get(r["rating"], "#4589ff") for r in tb], "%", fmt="{:.1f}"), 15)
             _table(doc, [dbstats_report.BLOAT_HEADER] + dbstats_report.bloated_rows(ds), [4.6, 2.2, 2.2, 1.8, 2, 3.6], sev_col=4, hex_map=dbstats_report.CLASS_HEX)
+            av = dbstats_report.autovacuum_rows(ds)
+            if av:
+                doc.add_heading("Autovacuum review", 2)
+                _p(doc, dbstats_report.AUTOVAC_NOTE, italic=True, size=9)
+                _table(doc, [dbstats_report.AUTOVAC_HEADER] + av, [3.6, 2.2, 2.2, 1.8, 2.8, 3.8])
             doc.add_heading("Findings", 2)
             _table(doc, [["Severity", "Finding", "Observation"]] + dbstats_report.finding_rows(ds), [2.4, 5, 9], sev_col=0,
                    hex_map={k.lower(): v for k, v in dbstats_report.PRIORITY_HEX.items()})

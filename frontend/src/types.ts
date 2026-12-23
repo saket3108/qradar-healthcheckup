@@ -523,18 +523,22 @@ export interface DbTable { table: string; schema: string; qualified: string; mb:
 export interface DbBloatRow {
   table: string; qualified: string; schema: string; live: number; dead: number; total: number; updates: number; bloat_pct: number; dead_ratio: number;
   class: "Healthy" | "Moderate" | "High" | "Critical"; rating: "Healthy" | "Moderate" | "High" | "Critical"; material: boolean; mb: number;
-  last_autovacuum: string | null; last_autoanalyze: string | null; autovacuum_age_days: number | null; never_autovacuumed: boolean; autovacuum_stale: boolean;
+  last_autovacuum: string | null; last_autoanalyze: string | null; autovacuum_age_days: number | null; never_autovacuumed: boolean;
+  vacuum_trigger: number; av_status: "recent" | "no_dead_tuples" | "below_trigger" | "review" | "unknown"; av_label: string; av_reason: string;
+  no_recent_autovacuum: boolean; vacuum_review: boolean; stats_missing: boolean;
   dead_ratio_flag: boolean; reindex: boolean; vacuum: boolean; system: boolean;
 }
-export interface DbFinding { code: string; severity: "critical" | "high" | "medium" | "info"; title: string; observation: string; recommendation: string[]; evidence: string[] }
+export interface DbFinding { code: string; severity: "critical" | "high" | "medium" | "low" | "info"; title: string; observation: string; recommendation: string[]; evidence: string[] }
 export interface DbStats {
   available: boolean; missing: string[];
   database: { name: string; mb: number | null; text: string | null; severity: string | null; basis: string; all_databases: { database: string; mb: number | null }[] } | null;
   summary: { db_mb: number | null; db_size_text: string | null; db_severity: string | null; total_tables: number; large_tables: number; large_share_pct: number; top10_share_pct: number;
-    bloated_tables: number; tables_analysed_for_bloat: number; over_20: number; over_30: number; moderate: number; dead_ratio_flagged: number; autovacuum_stale: number;
+    bloated_tables: number; tables_analysed_for_bloat: number; over_20: number; over_30: number; moderate: number; dead_ratio_flagged: number;
+    no_recent_autovacuum: number; vacuum_review: number; autovacuum_unknown: number; autovacuum_model: number;
     never_autovacuumed: number; reindex: number; vacuum: number; ignored_small_tables: number };
+  thresholds?: { autovacuum_window_days?: number };
   tables: DbTable[]; bloat: DbBloatRow[]; top_tables: DbTable[]; top_bloated: DbBloatRow[]; findings: DbFinding[];
-  recommendations: { priority: "Critical" | "High" | "Medium" | "Informational"; text: string; finding: string }[];
+  recommendations: { priority: "Critical" | "High" | "Medium" | "Low" | "Informational"; text: string; finding: string }[];
   actions: { kind: string; table: string; statement: string; reason: string }[]; executive_summary: string[];
 }
 

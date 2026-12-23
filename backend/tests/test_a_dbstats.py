@@ -187,13 +187,114 @@ def test_dead_tuple_ratio_over_15_percent_only():
     assert "Autovacuum may be insufficient" in f["recommendation"][0] and "thresholds" in f["recommendation"][0]
 
 
-def test_autovacuum_stale_after_seven_days_measured_from_newest_stamp():
-    fresh = "2026-12-01 00:00:00+00"
-    a = _a(as_of=None, bloat=[_b("ok", 1000, 10, av="2026-11-24 00:00:01+00"), _b("old", 1000, 10, av="2026-11-23 23:00:00+00"), _b("ref", 1000, 10, av=fresh)])
-    by = {r["table"]: r for r in a["bloat"]}
-    assert not by["ok"]["autovacuum_stale"] and by["old"]["autovacuum_stale"] and by["old"]["autovacuum_age_days"] >= 7
-    assert [r for r in a["findings"] if r["code"] == "PSQL_AUTOVACUUM_DELAYED"]
-    assert a["summary"]["as_of"].startswith("2026-12-01")
+def _av(bloat, **kw):
+    a = _a(bloat=bloat, **kw)
+    return a, {r["table"]: r for r in a["bloat"]}
+
+
+FRESH = "2026-12-01 00:00:00+00"
+
+
+def test_no_recent_autovacuum_is_measured_from_newest_stamp_and_is_not_a_failure_by_itself():
+    a, by = _av([_b("ok", 1000, 10, av="2026-11-24 00:00:01+00"), _b("old", 1000, 10, av="2026-11-23 23:00:00+00"), _b("ref", 1000, 10, av=FRESH)], as_of=None)
+    assert by["ok"]["av_status"] == "recent" and not by["ok"]["no_recent_autovacuum"]
+    assert by["old"]["no_recent_autovacuum"] and by["old"]["autovacuum_age_days"] > 7
+    assert by["old"]["av_status"] == "below_trigger" and not by["old"]["vacuum_review"]          # 10 dead tuples is far below 50 + 20% of 1,000 rows
+    assert a["summary"]["no_recent_autovacuum"] == 1 and a["summary"]["vacuum_review"] == 0 and a["summary"]["as_of"].startswith("2026-12-01")
+    assert not [f for f in a["findings"] if f["code"] == "PSQL_AUTOVACUUM_REVIEW"]
+    f = [f for f in a["findings"] if f["code"] == "PSQL_AUTOVACUUM_NO_RECENT"][0]
+    assert f["severity"] == "info" and "does not by itself indicate a problem" in f["observation"] and f["recommendation"] == []
+
+
+@pytest.mark.parametrize("live,dead,flagged", [(1000, 250, False), (1000, 251, True), (100, 71, True), (100, 70, False), (0, 51, True), (0, 50, False)])
+def test_vacuum_review_uses_the_postgresql_trigger_threshold_plus_scale_factor(live, dead, flagged):
+    _, by = _av([_b("t", live, dead, av="2026-11-01 00:00:00+00"), _b("ref", 1000, 0, av=FRESH)])
+    assert by["t"]["vacuum_trigger"] == int(50 + 0.2 * live)                  # dead tuples must EXCEED threshold + 20% of live rows
+    assert by["t"]["vacuum_review"] is flagged and by["t"]["av_status"] == ("review" if flagged else "below_trigger")
+
+
+def test_never_autovacuumed_table_is_judged_on_its_dead_tuples_not_its_missing_timestamp():
+    _, by = _av([_b("never_big", 1000, 5000, av=""), _b("never_small", 1000, 20, av="", upd=900), _b("never_idle", 1000, 0, av="", upd=0), _b("ref", 1000, 0, av=FRESH)])
+    assert by["never_big"]["av_status"] == "review" and by["never_big"]["never_autovacuumed"]
+    assert by["never_small"]["av_status"] == "below_trigger" and not by["never_small"]["vacuum_review"]
+    assert by["never_idle"]["av_status"] == "no_dead_tuples" and not by["never_idle"]["no_recent_autovacuum"]
+    assert "none recorded" in by["never_big"]["av_reason"]
+
+
+def test_recent_autovacuum_is_never_flagged_even_with_many_dead_tuples():
+    _, by = _av([_b("busy", 1000, 9000, av="2026-11-30 00:00:00+00"), _b("ref", 1000, 0, av=FRESH)])
+    assert by["busy"]["av_status"] == "recent" and not by["busy"]["no_recent_autovacuum"] and not by["busy"]["vacuum_review"]
+
+
+def test_missing_statistics_are_reported_as_unknown_not_as_a_problem():
+    row = _b("blank", 0, 0, av="2020-01-01 00:00:00+00")
+    row["n_dead_tup"] = ""
+    row["total"] = "5000"
+    a, by = _av([row, _b("ref", 5000, 0, av=FRESH)])
+    assert by["blank"]["av_status"] == "unknown" and by["blank"]["stats_missing"] and not by["blank"]["vacuum_review"]
+    assert a["summary"]["autovacuum_unknown"] == 1 and a["summary"]["vacuum_review"] == 0
+    f = [f for f in a["findings"] if f["code"] == "PSQL_AUTOVACUUM_UNKNOWN"][0]
+    assert f["severity"] == "info" and "could not be assessed" in f["observation"]
+    # without any collection time the age of an existing timestamp cannot be judged either
+    a2 = D.analyse_dbstats(_db(), [], [_b("t", 1000, 5000, av="2020-01-01 00:00:00+00")])
+    assert a2["bloat"][0]["av_status"] in ("review", "recent")                 # the table's own newest stamp becomes the reference
+
+
+def test_small_tables_are_listed_but_not_counted():
+    a, by = _av([_b("tiny", 5, 60, av="2020-01-01 00:00:00+00"), _b("ref", 1000, 0, av=FRESH)])
+    assert not by["tiny"]["material"] and by["tiny"]["vacuum_review"] and a["summary"]["vacuum_review"] == 0
+
+
+def test_review_finding_is_low_severity_evidence_based_and_never_recommends_vacuum_full():
+    a, _ = _av([_b("big", 50_000, 40_000, av="2026-11-01 00:00:00+00"), _b("mid", 10_000, 2_500, av="2026-11-01 00:00:00+00"), _b("ref", 1000, 0, av=FRESH)])
+    f = [f for f in a["findings"] if f["code"] == "PSQL_AUTOVACUUM_REVIEW"][0]
+    assert f["severity"] == "low" and f["title"] == "Tables requiring vacuum review (2)" and a["summary"]["vacuum_review"] == 2
+    text = " ".join([f["observation"]] + f["recommendation"] + f["evidence"])
+    assert "not a confirmed maintenance failure" in text and "estimated autovacuum trigger" in text and "IBM Support" in text
+    assert "VACUUM FULL" not in text and "elayed" not in text and "big: last autovacuum 2026-11-01" in text
+    assert f["recommendation"][0].startswith("Review the listed tables")
+    last = a["executive_summary"][-1]
+    assert last.startswith("2 tables have dead tuples above the estimated autovacuum trigger") and "elayed" not in " ".join(a["executive_summary"])
+    assert any(r["priority"] == "Low" for r in a["recommendations"])
+
+
+def test_review_findings_feed_the_findings_engine_with_the_new_wording():
+    a, _ = _av([_b("big", 50_000, 40_000, av="2026-11-01 00:00:00+00"), _b("ref", 1000, 0, av=FRESH)])
+    fs = [f for f in fnd.build_findings({"dbstats": a}) if f["code"].startswith("PSQL_AUTOVACUUM")]
+    assert [(f["code"], f["severity"], f["priority"]) for f in fs] == [("PSQL_AUTOVACUUM_REVIEW", "low", "P4")]
+    assert "vacuum review" in fs[0]["title"].lower() and "elayed" not in fs[0]["title"] + fs[0]["observation"]
+
+
+def test_table_specific_settings_are_not_assumed():
+    a, _ = _av([_b("t", 1000, 5000, av="2026-11-01 00:00:00+00"), _b("ref", 1000, 0, av=FRESH)])
+    t = a["thresholds"]
+    assert t["autovacuum_window_days"] == 7 and t["autovacuum_trigger"] == {"base": 50, "scale_factor": 0.2, "basis": t["autovacuum_trigger"]["basis"]}
+    assert "not in the collected data" in t["autovacuum_trigger"]["basis"]
+
+
+def test_reassess_converts_a_result_stored_by_the_timestamp_only_rule():
+    new = _a(bloat=[_b("big", 50_000, 40_000, av="2026-11-01 00:00:00+00"), _b("quiet", 5000, 0, av="2020-01-01 00:00:00+00"), _b("ref", 1000, 0, av=FRESH)])
+    old = {**new, "summary": {k: v for k, v in new["summary"].items() if k not in ("no_recent_autovacuum", "vacuum_review", "autovacuum_unknown", "autovacuum_model")} | {"autovacuum_stale": 21},
+           "findings": [f for f in new["findings"] if not f["code"].startswith("PSQL_AUTOVACUUM")]
+                       + [{"code": "PSQL_AUTOVACUUM_DELAYED", "severity": "medium", "title": "Delayed autovacuum (21)", "observation": "21 table(s)", "recommendation": ["Run VACUUM ANALYZE."], "evidence": []}],
+           "executive_summary": new["executive_summary"][:-1] + ["Autovacuum shows delayed maintenance on 21 tables with dead tuples."], "thresholds": {"min_rows": 1000, "min_mb": 1.0, "stale_days": 7}}
+    for r in old["bloat"]:
+        for k in ("av_status", "av_label", "av_reason", "vacuum_trigger", "no_recent_autovacuum", "vacuum_review", "stats_missing"):
+            r.pop(k, None)
+        r["autovacuum_stale"] = True
+    fixed = D.reassess(old)
+    assert fixed["summary"]["autovacuum_model"] == D.AV_MODEL and "autovacuum_stale" not in fixed["summary"] and fixed["summary"]["vacuum_review"] == 1
+    assert "PSQL_AUTOVACUUM_DELAYED" not in {f["code"] for f in fixed["findings"]} and "PSQL_AUTOVACUUM_REVIEW" in {f["code"] for f in fixed["findings"]}
+    assert not [s for s in fixed["executive_summary"] if "elayed" in s] and fixed["executive_summary"][:-1] == new["executive_summary"][:-1]
+    assert "stale_days" not in fixed["thresholds"] and all("autovacuum_stale" not in r for r in fixed["bloat"])
+    assert [r["priority"] for r in fixed["recommendations"] if r["finding"].startswith("Tables requiring")] == ["Low", "Low"]
+    assert D.reassess(fixed) == fixed                                                     # idempotent
+    assert fixed["summary"]["total_tables"] == old["summary"]["total_tables"] and fixed["tables"] == old["tables"] and fixed["actions"] == old["actions"]
+
+
+def test_old_autovacuum_name_is_gone_from_the_analysis_output():
+    blob = repr(_a(bloat=[_b("big", 50_000, 40_000, av="2026-11-01 00:00:00+00"), _b("ref", 1000, 0, av=FRESH)]))
+    assert "Delayed autovacuum" not in blob and "delayed maintenance" not in blob and "autovacuum_stale" not in blob
 
 
 def test_autovacuum_age_uses_timezone_offsets():
@@ -203,7 +304,7 @@ def test_autovacuum_age_uses_timezone_offsets():
 
 def test_no_dead_tuples_means_no_autovacuum_complaint():
     a = _a(bloat=[_b("quiet", 5000, 0, av="2020-01-01 00:00:00+00"), _b("recent", 5000, 5, av="2026-12-01 00:00:00+00")])
-    assert not [f for f in a["findings"] if f["code"] == "PSQL_AUTOVACUUM_DELAYED"]
+    assert not [f for f in a["findings"] if f["code"].startswith("PSQL_AUTOVACUUM")] and a["summary"]["no_recent_autovacuum"] == 0
 
 
 # ---- recommended statements -----------------------------------------------------------------------
@@ -243,7 +344,7 @@ def test_executive_summary_text():
     t = " ".join(a["executive_summary"])
     assert "The QRadar PostgreSQL database size is 3.9 GB." in t
     assert "large table" in t and "The largest table is reference_data_element" in t and "tables exhibit measurable bloat" in t
-    assert a["executive_summary"][-1].startswith(("Autovacuum", "Autovacuum activity"))
+    assert "autovacuum" in a["executive_summary"][-1].lower() and "elayed" not in " ".join(a["executive_summary"])
 
 
 def test_findings_feed_scores_and_executive_summary():

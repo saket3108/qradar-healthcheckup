@@ -376,7 +376,7 @@ describe("analysis tabs render real assessment data", () => {
     mockApi(); open("dbstats");
     await userEvent.click(await screen.findByRole("tab", { name: /Table Bloat/ }));
     const table = screen.getByRole("table", { name: "Table bloat" });
-    for (const h of ["Live Tuples", "Dead Tuples", "Last Vacuum", "Last Analyze"]) expect(within(table).getByRole("columnheader", { name: new RegExp(h) })).toBeInTheDocument();
+    for (const h of ["Live Tuples", "Dead Tuples", "Last Autovacuum", "Last Analyze"]) expect(within(table).getByRole("columnheader", { name: new RegExp(h) })).toBeInTheDocument();
     expect(within(table).getByRole("columnheader", { name: /Bloat/ })).toBeInTheDocument();
     const rows = screen.getAllByTestId("table-bloat-row");
     expect(rows).toHaveLength(25); expect(rows[0]).toHaveTextContent("%");
@@ -390,6 +390,23 @@ describe("analysis tabs render real assessment data", () => {
     await userEvent.click(within(screen.getByRole("group", { name: "Filter" })).getByRole("button", { name: /^All/ }));
     await userEvent.type(screen.getByRole("textbox", { name: "Search Table bloat" }), "zzz_no_such_table");
     expect(await screen.findByText("No tables match.")).toBeInTheDocument();
+  });
+
+  it("psql db stats: autovacuum is reported as evidence, never as a delay, and matches the stored counts", async () => {
+    const s = (fx.dbstats as unknown as { summary: { no_recent_autovacuum: number; vacuum_review: number } }).summary;
+    mockApi(); open("dbstats");
+    expect(await screen.findByText("Tables Without Recent Autovacuum")).toBeInTheDocument();
+    expect(screen.getByText("Tables Requiring Vacuum Review")).toBeInTheDocument();
+    expect(screen.queryByText(/delayed/i)).not.toBeInTheDocument();
+    const ev = screen.getByTestId("autovacuum-evidence");
+    expect(ev).toHaveTextContent(`${s.vacuum_review} requiring vacuum review`); expect(ev).toHaveTextContent(`${s.no_recent_autovacuum} without recent autovacuum`);
+    await userEvent.click(within(ev).getByText(/Autovacuum evidence/));
+    const t = within(ev).getByRole("table", { name: "Autovacuum evidence" });
+    for (const h of ["Table", "Live Tuples (est.)", "Dead Tuples (est.)", "Est. Trigger", "Last Autovacuum", "Review Status", "Reason"]) expect(within(t).getByRole("columnheader", { name: new RegExp(h.replace(/[().]/g, "\\$&")) })).toBeInTheDocument();
+    expect(ev).toHaveTextContent(/not confirmed maintenance failures/);
+    expect(within(ev).getByTestId("autovacuum-evidence-table-count").textContent).toContain(`${s.no_recent_autovacuum} tables`);
+    await userEvent.click(within(within(ev).getByRole("group", { name: "Filter" })).getByRole("button", { name: /^Vacuum review/ }));
+    expect(within(ev).getAllByTestId("autovacuum-evidence-table-row")).toHaveLength(s.vacuum_review);
   });
 
   it("psql db stats: empty state when the bundle has no q_db_size exports", async () => {
