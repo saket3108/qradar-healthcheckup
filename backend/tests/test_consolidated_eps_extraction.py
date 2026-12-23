@@ -204,12 +204,13 @@ def test_licensing_hosts_build_host_specific_metrics(consolidated_bundle, deploy
     assert c["allocation"]["eps"] == 1500
     assert c["eps_history"]["available"] is True
     assert c["eps_history"]["average"] == pytest.approx(2.0, rel=1e-1)
-    assert c["eps_history"]["peak"] == 11.2
+    assert c["eps_history"]["peak"] == 2.5  # highest validated 60s-window rate
+    assert c["eps_history"]["peak_burst"] == 11.2  # burst is kept separate
     assert c["eps_history"]["current"] == 2.0
     # EPS metric card/table must carry measured rates, not N/A
     assert c["eps"]["current"] == 2.0
     assert c["eps"]["average"] == pytest.approx(2.0, rel=1e-1)
-    assert c["eps"]["peak"] == 11.2
+    assert c["eps"]["peak"] == 2.5
     assert c["eps"]["allocated"] == 1500
     assert c["eps"]["consumption_pct"] is not None
     assert c["eps"]["usage"]["meter"] is True
@@ -250,7 +251,8 @@ def test_ai_licensing_assistant_consistency(consolidated_bundle, deployment_node
     assert "qradar-console.corp.local" in ans_console
     assert "1,500 EPS" in ans_console
     assert "average 2.0" in ans_console
-    assert "peak 11.2" in ans_console
+    assert "peak 2.5" in ans_console
+    assert "burst inside one 60-second window 11.2 EPS" in ans_console
     assert "7,500 EPS" not in ans_console
 
     # Ask about EP01 (host63)
@@ -334,7 +336,7 @@ def test_reports_integration_host_specific_eps(consolidated_bundle, deployment_n
     h_rows = eps_report.host_rows(eps_analysis)
     assert len(h_rows) == 4  # header + 3 hosts
     headers = h_rows[0]
-    assert headers == ["Host", "Basis", "Overall average", "Peak", "Samples", "Period"]
+    assert headers == ["Host", "Basis", "Allocated", "Latest", "Average", "Peak", "Peak util.", "Period", "Coverage"]
 
     host_names = [r[0] for r in h_rows[1:]]
     assert "qradar-console.corp.local" in host_names

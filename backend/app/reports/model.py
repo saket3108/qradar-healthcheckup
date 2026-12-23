@@ -77,6 +77,12 @@ def get_data(db: Session, assessment_id: str, key: str) -> Any:
     return row.data if row else None
 
 
+def _eps_history(db: Session, assessment_id: str) -> dict[str, Any]:
+    """Stored EPS history, rebuilt once when it predates the qradar.log history so the reports show the same figures as the Licensing tab."""
+    from app.analysis import eps_refresh
+    return eps_refresh.ensure_current(db, assessment_id, get_data(db, assessment_id, "a_eps_history")) or {}
+
+
 def offense_inventory_view(db: Session, assessment_id: str) -> dict[str, Any] | None:
     """Offense inventory by status (PostgreSQL ``offense`` table export) - the single read path of the GUI and every report.
 
@@ -163,6 +169,7 @@ def topology_graph(db: Session, assessment_id: str, topo: dict[str, Any] | None)
 
 
 def build_report_model(db: Session, a: Assessment, include_all_findings: bool = True) -> dict[str, Any]:
+    eps_history = _eps_history(db, a.id)          # first: a rebuild also refreshes the licensing findings read below
     cfg_row = db.get(ReportConfig, a.id)
     cfg = dict(cfg_row.config) if cfg_row else {}
     comments = get_comments(db, a.id)
@@ -216,7 +223,7 @@ def build_report_model(db: Session, a: Assessment, include_all_findings: bool = 
         "offenses": off_data,
         "logsources": ls_data, "logsource_report": ls_report, "wincollect": get_data(db, a.id, "a_wincollect") or {},
         "applications": apps, "app_reco": get_data(db, a.id, "a_app_reco") or {}, "referencesets": get_data(db, a.id, "a_referencesets") or {}, "dbstats": get_data(db, a.id, "a_dbstats") or {}, "performance_hosts": get_data(db, a.id, "a_performance_hosts") or {},
-        "performance_assessments": get_data(db, a.id, "a_performance_assessments") or [], "sizing": get_data(db, a.id, "a_sizing") or {}, "capacity": get_data(db, a.id, "a_capacity") or {}, "eps_history": get_data(db, a.id, "a_eps_history") or {},
+        "performance_assessments": get_data(db, a.id, "a_performance_assessments") or [], "sizing": get_data(db, a.id, "a_sizing") or {}, "capacity": get_data(db, a.id, "a_capacity") or {}, "eps_history": eps_history,
         "hosts": get_data(db, a.id, "a_hosts") or {},
         "licensing": get_data(db, a.id, "a_licensing") or {},
         "autoupdate": get_data(db, a.id, "a_autoupdate") or {}, "findings": findings, "top_recommendations": top,

@@ -360,8 +360,8 @@ def lic_usage_rows(lic: dict[str, Any]) -> list[list[str]]:
 
 
 # ---- host-wise licensing (one row per current managed host; deleted hosts are never part of it) --------------------------------------
-LIC_HOST_HEAD = ["Host", "Type", "Allocated EPS", "Allocated FPM", "Peak EPS", "Peak utilisation", "Risk"]
-LIC_HOST_MM = (40, 26, 20, 20, 18, 22, 24)
+LIC_HOST_HEAD = ["Host", "Type", "Allocated EPS", "Allocated FPM", "Latest EPS", "Average EPS", "Peak EPS", "Peak utilisation", "Period", "Risk"]
+LIC_HOST_MM = (30, 19, 15, 15, 13, 13, 13, 16, 19, 17)
 _RISK_RANK = {"critical": 3, "high": 2, "medium": 1, "low": 0, "unknown": -1}
 
 
@@ -373,11 +373,14 @@ def lic_host_rows(lic: dict[str, Any], limit: int | None = None) -> list[list[st
     rows = []
     for h in ordered[:limit]:
         hist = h.get("eps_history") or {}
-        peak = hist.get("peak") if hist.get("available") else h["usage"]["eps"].get("peak")
-        pct = hist.get("peak_pct") if hist.get("available") else h["usage"]["eps"].get("peak_pct")
+        eu = h["usage"]["eps"]
+        peak = hist.get("peak") if hist.get("available") else eu.get("peak")
+        pct = hist.get("peak_pct") if hist.get("available") else eu.get("peak_pct")
         a = h["allocation"]
+        rate = lambda v: f"{v:,.1f}" if v is not None else "N/A"       # noqa: E731 - latest / average / peak of THIS host only (history of its own package, else its pool figures)
         rows.append([h.get("hostname") or h["host_id"], h.get("role_label") or "N/A", f"{a['eps']:,.0f}" if a.get("eps") is not None else "N/A",
-                     f"{a['fpm']:,.0f}" if a.get("fpm") is not None else "N/A", f"{peak:,.1f}" if peak is not None else "N/A", _pct(pct) if pct is not None else "N/A",
+                     f"{a['fpm']:,.0f}" if a.get("fpm") is not None else "N/A", rate(eu.get("current")), rate(eu.get("average")), rate(peak), _pct(pct) if pct is not None else "N/A",
+                     (hist.get("span_text") or "N/A") if hist.get("available") else "N/A",
                      "Not assessed" if h.get("risk") == "unknown" else h["risk"].title()])
     return rows
 

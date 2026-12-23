@@ -865,7 +865,10 @@ def build_docx(model: dict[str, Any]) -> bytes:
             _img(doc, eps_report.chart_png(ev), 15.5)
             if len(eh["views"]) > 1:
                 doc.add_heading("Host-specific EPS", 3)
-                _table(doc, eps_report.host_rows(eh), [2.6, 5.4, 2.8, 2.4, 1.8, 2.4])
+                _table(doc, eps_report.host_rows(eh), [2.6, 3.0, 1.6, 1.6, 1.6, 1.6, 1.5, 2.2, 1.3])
+                for host_name, png in eps_report.host_charts(eh):
+                    doc.add_heading(f"Historical EPS graph - {host_name}", 3)
+                    _img(doc, png, 15.5)
             doc.add_heading("Observations", 3)
             _bullets(doc, eps_report.evidence(ev))
             doc.add_heading("Risk assessment and recommendations", 3)

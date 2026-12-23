@@ -821,7 +821,9 @@ def build_pdf(model: dict[str, Any], report_type: str = "detailed") -> bytes:
             story.append(img(eps_report.chart_png(ev), 165))
             if len(eh["views"]) > 1:
                 story.append(Paragraph("Host-specific EPS", st["H2"]))
-                story.append(tbl(eps_report.host_rows(eh), [24 * mm, 56 * mm, 26 * mm, 22 * mm, 18 * mm, 24 * mm], st))
+                story.append(tbl(eps_report.host_rows(eh), [x * mm for x in (24, 30, 16, 16, 16, 16, 14, 22, 16)], st))
+                for host_name, png in eps_report.host_charts(eh):
+                    story += [Paragraph(esc(host_name), st["H3"]) if "H3" in st else Paragraph(esc(host_name), st["H2"]), img(png, 160)]
             story.append(KeepTogether([Paragraph("Assessment", st["H2"]), tbl([["Item", "Detail"]] + eps_report.assessment_rows(ev), [30 * mm, 140 * mm], st)]))
             for ln in eps_report.evidence(ev):
                 story.append(Paragraph(esc(ln), st["Bullet"], bulletText="\u2022"))

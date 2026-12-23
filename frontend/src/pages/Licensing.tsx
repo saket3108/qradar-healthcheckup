@@ -227,11 +227,11 @@ function HostCards({ host }: { host: LicHost }) {
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <Kpi label="Allocated EPS" value={num(host.allocation.eps)} sub={host.allocation.status === "validated" ? "licence pool allocation of this host" : "not available for this host"} />
         <Kpi label="Allocated FPM" value={num(host.allocation.fpm)} sub={host.allocation.status === "validated" ? "licence pool allocation of this host" : "not available for this host"} />
-        <Kpi label="Current / Peak EPS" value={`${curEps == null ? "N/A" : fmtNum(curEps, 1)} / ${peakEps == null ? "N/A" : fmtNum(peakEps, 1)}`} sub={h.available ? "pipeline performance of this host" : (u.eps.current != null ? "pool calculation of this host" : "not available in bundle")} />
+        <Kpi label={h.available ? "Latest / Peak EPS" : "Current / Peak EPS"} value={`${curEps == null ? "N/A" : fmtNum(curEps, 1)} / ${peakEps == null ? "N/A" : fmtNum(peakEps, 1)}`} sub={h.available ? `this host's own measurements${h.period ? ` · ${h.period}` : ""}${h.coverage ? ` · ${h.coverage} coverage` : ""}` : (u.eps.current != null ? "pool calculation of this host" : "not available in bundle")} />
         <Kpi label="Current / Peak FPM" value={`${u.fpm.current == null ? "N/A" : fmtNum(u.fpm.current)} / ${u.fpm.peak == null ? "N/A" : fmtNum(u.fpm.peak)}`} sub={u.fpm.current != null ? "pool calculation of this host" : "not available in bundle"} />
       </div>
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-        <Kpi label="Current utilisation" value={pctNA(h.available ? h.current_pct : u.eps.current_pct)} sub={h.available ? "EPS history · latest sample" : "EPS of the pool calculation"} />
+        <Kpi label={h.available ? "Latest utilisation" : "Current utilisation"} value={pctNA(h.available ? h.current_pct : u.eps.current_pct)} sub={h.available ? "EPS history · latest sample" : "EPS of the pool calculation"} />
         <Kpi label="Peak utilisation" value={pctNA(h.available ? h.peak_pct : u.eps.peak_pct)} sub="peak EPS / this host's allocation" />
         <Kpi label="Average utilisation" value={pctNA(h.available ? h.average_pct : u.eps.average_pct ?? u.eps.current_pct)} sub={h.available ? "overall average EPS / allocation" : "EPS of the pool calculation"} />
         <Kpi label="FPM peak utilisation" value={pctNA(u.fpm.peak_pct)} sub="peak FPM / this host's allocation" />

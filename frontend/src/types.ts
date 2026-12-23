@@ -278,7 +278,7 @@ export interface LicHost {
   entitlement: { eps: number | null; fpm: number | null; records: (string | null)[]; expiry: string | null; perpetual: boolean; types: string[]; status: string | null }
   usage: { eps: LicHostUsage; fpm: LicHostUsage; basis: string }
   eps: LicMetric; fpm: LicMetric
-  eps_history: { available: boolean; reason?: string; stage?: string; current?: number | null; average?: number | null; peak?: number | null; threshold?: number | null; average_pct?: number | null; peak_pct?: number | null; current_pct?: number | null; scenario?: string | null; samples?: number | null; span_text?: string | null }
+  eps_history: { available: boolean; reason?: string; stage?: string; current?: number | null; average?: number | null; peak?: number | null; threshold?: number | null; average_pct?: number | null; peak_pct?: number | null; current_pct?: number | null; scenario?: string | null; samples?: number | null; span_text?: string | null; latest_at?: string | null; peak_at?: string | null; peak_burst?: number | null; max_reported?: number | null; coverage?: EpsCoverageLabel | null; coverage_text?: string | null; period?: string | null; exceedance_seconds?: number | null }
   risk: string; coverage: { licence_data: string; allocation: string; eps_history: string }; notes: string[]
   license_status: string | null; license_type: string | null; expiry: string | null; perpetual: boolean
 }
@@ -594,15 +594,27 @@ export interface EpsAssessment {
   scenario: "A" | "B" | "C" | "D" | null; level: string; severity: string; observation: string; evidence: string[]; risk: string; impact: string; recommendation: string
   recommend_licence_review: boolean; decision?: string; average_pct: number | null; peak_pct: number | null; peak_used?: number | null; recurring: boolean; pool_unallocated?: number | null
 }
+export type EpsCoverageLabel = "high" | "limited" | "insufficient"
+export interface EpsCoverage { label: EpsCoverageLabel; text: string; span_seconds: number; valid_seconds: number; valid_fraction: number; samples: number }
+export interface EpsProvenance {
+  host: string; source_kind: string; source_files: string[]; source_file_count: number; metric_type: string; latest_at: string | null; peak_at: string | null
+  period: { start: string; end: string; text: string }; sampling: string
+  quality: { samples: number; excluded: Record<string, number>; duplicates_removed: number; valid_seconds: number; missing_seconds: number; valid_fraction: number }
+}
+export interface EpsSourceUsed { kind: string; label: string; samples: number; span_text: string; valid_seconds: number; average: number | null; peak_observed: number | null; used: boolean }
+export interface EpsReconciliation { status: string; csv_average?: number | null; log_average?: number | null; difference_pct?: number | null; text: string }
 export interface EpsHistoryView {
   key: string; host: string; host_id?: string | null; role: string | null; stage: string; basis: string; source: string | null
   average: number; total_events: number; valid_seconds: number; missing_seconds: number; samples: number; excluded: Record<string, number>
   current: number; peak_60s: number | null; peak_sampled_average: number; max_seen: number | null
+  current_at?: string | null; peak_observed?: number | null; peak_observed_at?: string | null
+  peak_burst?: { value: number; at: string | null; meaning: string } | null; max_reported?: { value: number; meaning: string } | null
+  source_kind?: string; coverage?: EpsCoverage; provenance?: EpsProvenance; sources?: EpsSourceUsed[]; reconciliation?: EpsReconciliation | null
   observation: { start: string; end: string; span_seconds: number; span_text: string; label: string }
   interval: { seconds: number; label: string; bucket: number; rate_window_seconds: number; avg_label: string; peak_label: string | null }
-  threshold: { value: number | null; basis: string | null; source: string | null; historical: boolean; note: string | null; collector_threshold: number | null }
-  above: { runs: number; seconds: number; longest_seconds: number; peak: number | null }
-  series: { t: string; avg: number; peak: number | null }[]; periods: EpsPeriod[]; method: string; assessment: EpsAssessment
+  threshold: { value: number | null; basis: string | null; source: string | null; historical: boolean; note: string | null; collector_threshold: number | null; mismatch?: string | null }
+  above: { runs: number; seconds: number; longest_seconds: number; peak: number | null; confirmed?: boolean; note?: string | null }
+  series: { t: string; avg: number; peak: number | null; gap?: boolean }[]; periods: EpsPeriod[]; method: string; assessment: EpsAssessment
 }
 /** Per-host data availability of the Licensing host selector (backend app/analysis/host_data.py). */
 export type HostDataStatus = "COMPLETE" | "PARTIAL" | "DEPLOYMENT_ONLY" | "UNKNOWN"

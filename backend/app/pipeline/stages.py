@@ -570,9 +570,10 @@ def stage_findings(ctx: Ctx) -> str:
         logsrc, t.get("flowsource", []), lic_res, env)
     for r in analysis["app_reco"]["items"]:
         log.info("app reco: %-34s %-30s priority=%s score=%s", r["name"], r["status"], r["priority"], r.get("score"))
-    analysis["eps_history"] = eps_history.analyse(eps_history.collect_rows(idx, topo["nodes"]), nodes=topo["nodes"], licensing=lic_res, capacity=analysis["capacity"], bundle_dt=bd)
+    analysis["eps_history"] = eps_history.analyse_bundle(idx, nodes=topo["nodes"], licensing=lic_res, capacity=analysis["capacity"], bundle_dt=bd)
     for v in analysis["eps_history"]["views"]:
-        log.info("eps history: %s average=%s peak60=%s samples=%s span=%s scenario=%s", v["host"], v["average"], v["peak_60s"], v["samples"], v["observation"]["span_text"], v["assessment"]["scenario"])
+        log.info("eps history: %s source=%s average=%s peak=%s samples=%s span=%s coverage=%s scenario=%s", v["host"], v.get("source_kind"), v["average"], v.get("peak_observed"), v["samples"],
+                 v["observation"]["span_text"], (v.get("coverage") or {}).get("label"), v["assessment"]["scenario"])
     # host-wise licensing: the host selector's data, built from the same topology / pool / EPS-history views the other tabs use
     lic_res["hosts"] = lic_hosts.build(topo, lic_res, analysis["eps_history"], lic_res.get("as_of"))
     for h in lic_res["hosts"]["hosts"]:

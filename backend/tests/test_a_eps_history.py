@@ -218,7 +218,7 @@ def test_no_pipeline_files_is_unavailable():
 
 # ---------------------------------------------------------------------------- recommendations match the numbers (scenarios A-D)
 def scenario(avg, peak, threshold, *, recurring=False, span_days=3, pool_free=0, drops=None, runs=None):
-    v = {"average": avg, "peak_60s": peak, "peak_sampled_average": avg, "max_seen": None, "threshold": {"value": threshold}, "samples": 100,
+    v = {"average": avg, "peak_60s": peak, "peak_observed": peak, "peak_sampled_average": peak, "max_seen": None, "threshold": {"value": threshold}, "samples": 100,
          "observation": {"span_seconds": span_days * 86400, "span_text": f"{span_days} days"},
          "above": {"runs": 6 if recurring else (1 if peak > threshold else 0), "seconds": 0}}
     return eh.assess(v, licensed=threshold, pool_free=pool_free, known_peak=None, drops=drops)
@@ -275,11 +275,13 @@ def test_unknown_capacity_is_reported_not_guessed():
     assert a["scenario"] is None and a["level"] == "unknown" and a["recommend_licence_review"] is False
 
 
-def test_recommendation_uses_the_highest_validated_peak_including_the_pool_peak():
-    v = {"average": 100, "peak_60s": 200, "peak_sampled_average": 150, "max_seen": 800, "threshold": {"value": 1000}, "samples": 10,
-         "observation": {"span_seconds": 600, "span_text": "10 minutes"}, "above": {"runs": 0, "seconds": 0}}
+def test_peak_is_the_highest_60s_window_rate_and_burst_max_seen_and_pool_peak_are_only_evidence():
+    v = {"average": 100, "peak_60s": 2000, "peak_observed": 150, "peak_sampled_average": 150, "max_seen": 800, "threshold": {"value": 1000}, "samples": 10,
+         "observation": {"span_seconds": 600, "span_text": "10 minutes"}, "above": {"runs": 0, "seconds": 0}, "peak_burst": {"value": 2000}}
     a = eh.assess(v, licensed=6000, pool_free=5000, known_peak=1200, drops=None)
-    assert a["peak_used"] == 1200 and a["scenario"] == "C"
+    assert a["peak_used"] == 150 and a["scenario"] == "A" and a["peak_pct"] == 15.0
+    ev = " ".join(a["evidence"])
+    assert "Burst peak inside a single 60-second window: 2,000.0 EPS" in ev and "Max Seen reported by the monitor: 800.0 EPS" in ev and "Peak recorded by the licence pool: 1,200.0 EPS" in ev
 
 
 # ---------------------------------------------------------------------------- findings only when evidenced

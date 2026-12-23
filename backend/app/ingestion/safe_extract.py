@@ -13,17 +13,23 @@ import io
 import logging
 import os
 import posixpath
+import re
 import shutil
 import tarfile
 import zipfile
+import zlib
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import BinaryIO
 
 from app.core.config import Settings, get_settings
 from app.ingestion.classify import ARCHIVE_RE, classify, member_cap
+from app.parsers.epslog import is_eps_line, is_qradar_log_path
 
 log = logging.getLogger(__name__)
+
+_EPS_SCAN_CAP = 2 * 1024 ** 3          # decompressed bytes read from one qradar.log rotation
+_EPS_DIGEST_CAP = 64 * 1024 * 1024     # bytes of EPS lines kept per rotation
 
 
 class ArchiveSecurityError(Exception):
@@ -115,7 +121,9 @@ def _resolve_inside(root: Path, rel: str) -> Path:
 # Extractor
 # ---------------------------------------------------------------------------
 class SafeExtractor:
-    def __init__(self, dest: Path, settings: Settings | None = None, progress=None) -> None:
+    def __init__(self, dest: Path, settings: Settings | None = None, progress=None, digest_only: bool = False) -> None:
+        """``digest_only`` re-reads an already analysed upload and writes just the EPS digests of its qradar.log rotations (no other member is extracted)."""
+        self.digest_only = digest_only
         self.s = settings or get_settings()
         self.dest = dest
         self.dest.mkdir(parents=True, exist_ok=True)
@@ -203,6 +211,40 @@ class SafeExtractor:
                 written += len(buf)
         return written, truncated, target
 
+    # ---- EPS digest of compressed / oversized qradar.log files -----------
+    def _write_eps_digest(self, src: BinaryIO, full: str, is_gz: bool, prefix: str, entry: dict) -> None:
+        """Keep only the EPMonitor / SourceMonitor rate lines of a rotated or oversized ``qradar.log`` (streamed, never fully written to disk).
+
+        The digest is a distinct file (``epsdigest_*.txt``) so the general log scans never read it; its lines are verbatim, so the EPS parser reads them like the log."""
+        digest = posixpath.join(posixpath.dirname(full), "epsdigest_" + re.sub(r"[^A-Za-z0-9]+", "_", posixpath.basename(full[:-3] if is_gz else full)).strip("_") + ".txt")
+        rel_u = self._unique(digest)
+        target = _resolve_inside(self.dest, rel_u)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        written, scanned, truncated = 0, 0, False
+        if self.digest_only:
+            target.unlink(missing_ok=True)          # a repeated run replaces its own digest
+        fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        try:
+            with os.fdopen(fd, "wb") as out:
+                stream = gzip.GzipFile(fileobj=src) if is_gz else src
+                for line in stream:
+                    scanned += len(line)
+                    if scanned > _EPS_SCAN_CAP:
+                        truncated = True
+                        break
+                    if is_eps_line(line):
+                        if written + len(line) > _EPS_DIGEST_CAP:
+                            truncated = True
+                            break
+                        out.write(line)
+                        written += len(line)
+        except (OSError, EOFError, zlib.error) as e:        # a corrupt / truncated rotation keeps the samples read so far
+            truncated = True
+            self.result.warnings.append(f"{posixpath.basename(full)}: compressed log is damaged ({type(e).__name__}); the EPS samples read before the damage are kept")
+        self.result.total_bytes_extracted += written
+        entry.update(extracted=True, size=written, truncated=truncated, path=rel_u, digest="eps")
+        self.result.files.append(ExtractedFile(rel_u, written, "log", truncated, prefix))
+
     # ---- handle one logical member ----------------------------------------
     def _handle_member(self, raw_name: str, declared: int, opener, prefix: str, depth: int) -> None:
         try:
@@ -220,7 +262,15 @@ class SafeExtractor:
         is_nested = low.endswith((".tar", ".tar.gz", ".tgz", ".zip"))
         is_gz = low.endswith(".gz") and not low.endswith(".tar.gz")
         wanted = cat not in ("other", "log") or (cat == "log" and not is_gz and declared <= cap)
+        eps_digest = not is_nested and is_qradar_log_path(rel) and (is_gz or declared > cap)    # rotated / oversized qradar.log: keep its EPS lines only
 
+        if self.digest_only and not (eps_digest or is_nested):
+            return
+        if eps_digest:
+            with opener() as src:
+                self._write_eps_digest(src, full, is_gz, prefix, entry)
+            self.result.manifest.append(entry)
+            return
         if not (is_nested or wanted):
             # catalogue only – unread members are skipped by the streaming readers
             self.result.manifest.append(entry)

@@ -92,10 +92,14 @@ def build_host(node: dict[str, Any], pool: list[dict[str, Any]], records: list[d
     if view:                                          # this host's own measured history: average / peak / current against this host's own threshold
         thr = (view.get("threshold") or {}).get("value")
         asm = view.get("assessment") or {}
-        pk_val = asm.get("peak_used") if asm.get("peak_used") is not None else view.get("peak_60s")
+        pk_val = view.get("peak_observed") if view.get("peak_observed") is not None else (asm.get("peak_used") if asm.get("peak_used") is not None else view.get("peak_60s"))
         hist = {"available": True, "stage": view.get("stage"), "basis": view.get("basis"), "current": view.get("current"), "average": view.get("average"),
-                "peak": pk_val, "samples": view.get("samples"),
-                "span_text": (view.get("observation") or {}).get("span_text"), "threshold": thr,
+                "peak": pk_val, "samples": view.get("samples"), "latest_at": view.get("current_at"), "peak_at": view.get("peak_observed_at"),
+                "peak_burst": (view.get("peak_burst") or {}).get("value"), "max_reported": (view.get("max_reported") or {}).get("value"),
+                "coverage": (view.get("coverage") or {}).get("label"), "coverage_text": (view.get("coverage") or {}).get("text"), "source_kind": view.get("source_kind"),
+                "period": (view.get("observation") or {}).get("label"), "exceedance_seconds": (view.get("above") or {}).get("seconds"),
+                "span_text": (view.get("observation") or {}).get("span_text"), "threshold": thr, "threshold_basis": (view.get("threshold") or {}).get("basis"),
+                "provenance": view.get("provenance"), "sources": view.get("sources"), "reconciliation": view.get("reconciliation"),
                 "average_pct": asm.get("average_pct") or _utilisation(view.get("average"), a_eps or thr),
                 "peak_pct": asm.get("peak_pct") or _utilisation(pk_val, a_eps or thr),
                 "current_pct": _utilisation(view.get("current"), a_eps or thr), "scenario": asm.get("scenario"), "above_runs": (view.get("above") or {}).get("runs"),
@@ -123,7 +127,10 @@ def build_host(node: dict[str, Any], pool: list[dict[str, Any]], records: list[d
     fpm_pct = _utilisation(fpm_cur, a_fpm)
     fpm_peak_pct = _utilisation(fpm_pk, a_fpm)
 
-    m_eps = lic_an._metric("EPS", a_eps, eps_series, eps_cur, "events/s", eps_pk, eps_avg, eps_src, eps_basis, scope)
+    # The headline peak is the host's validated peak, not the highest bucket maximum (which can include a 60s burst), so the series handed to _metric carries no per-point peak.
+    m_eps = lic_an._metric("EPS", a_eps, [{**p, "peak": None} for p in eps_series] if view else eps_series, eps_cur, "events/s", eps_pk, eps_avg, eps_src, eps_basis, scope)
+    if view:
+        m_eps["series"] = [{"ts": p["ts"], "value": p["value"], "peak": p.get("peak")} for p in eps_series[-400:]]
     m_eps.update({"allocated": a_eps, "capacity": a_eps, "capacity_basis": "Allocated to this host in the licence pool" if a_eps else None, "unallocated": None,
                   "licensed": ent["eps"], "deployed_capacity": None, "entitlement_status": "host_records", "reconciliation": None})
     if eps_pct is not None and m_eps.get("consumption_pct") is None:

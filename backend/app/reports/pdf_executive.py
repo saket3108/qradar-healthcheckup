@@ -306,9 +306,9 @@ def licensing(model: dict[str, Any], st: dict) -> list[Any]:
         ev = eps_report.view(eh)
         k = {r[0]: r[1] for r in eps_report.kpi_rows(eh, ev)[1:]}
         story.append(kpi_row([("Entitlement", k.get("Total entitlement", "n/a").replace(" EPS", ""), None), ("Allocated", k.get("Applicable capacity", "n/a").replace(" EPS", ""), None),
-                              ("Current EPS", k.get("Current EPS", "n/a").replace(" EPS", ""), None), ("Average EPS", k.get("Overall Average EPS", "n/a").replace(" EPS", ""), None),
+                              ("Latest EPS", k.get("Latest Observed EPS", "n/a").replace(" EPS", ""), None), ("Average EPS", k.get("Overall Average EPS", "n/a").replace(" EPS", ""), None),
                               ("Peak EPS", k.get("Peak EPS", "n/a").replace(" EPS", ""), None), ("Peak utilisation", k.get("Peak Utilization", "n/a"), None)], st))
-        story += [Spacer(1, 6), img(eps_report.chart_png(ev), 160, 70)]
+        story += [Spacer(1, 6), img(eps_report.chart_png(ev), 160, 70), Paragraph(esc(f"Observation period: {ev['observation']['label']} ({ev['observation']['span_text']}). Data coverage: {eps_report.coverage_text(ev)}"), st["Small"])]
         story += [Paragraph("Assessment", st["H2"]), tbl([["Item", "Detail"]] + eps_report.assessment_rows(ev), cw(26, 144), st)]
     elif lic.get("has_data"):
         story.append(tbl([["Attribute", "Value"]] + deploy_lic.lic_summary_rows(lic), cw(45, 125), st))

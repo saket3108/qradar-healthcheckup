@@ -439,7 +439,8 @@ def _eps_history_view(db: Session, aid: str) -> dict[str, Any] | None:
     on disk (nothing is stored), so the Licensing tab and the host selector never mistake "not analysed yet" for "no EPS history"."""
     stored = get_data(db, aid, "a_eps_history")
     if stored is not None:
-        return stored
+        from app.analysis import eps_refresh       # a result stored before the qradar.log history existed is rebuilt once from the original upload
+        return eps_refresh.ensure_current(db, aid, stored)
     manifest = get_data(db, aid, "manifest") or {}
     topo = get_data(db, aid, "a_topology") or {}
     root = get_settings().assessments_dir / aid
@@ -450,8 +451,8 @@ def _eps_history_view(db: Session, aid: str) -> dict[str, Any] | None:
     from app.pipeline.collect import FileIndex
     try:
         idx = FileIndex(root / "extracted", manifest["entries"])
-        return eps_history.analyse(eps_history.collect_rows(idx, topo["nodes"]), nodes=topo["nodes"], licensing=get_data(db, aid, "a_licensing"),
-                                   capacity=get_data(db, aid, "a_capacity"), bundle_dt=lic_discovery.bundle_date(idx))
+        return eps_history.analyse_bundle(idx, nodes=topo["nodes"], licensing=get_data(db, aid, "a_licensing"),
+                                          capacity=get_data(db, aid, "a_capacity"), bundle_dt=lic_discovery.bundle_date(idx))
     except Exception:       # the page must still load; EPS history is then simply not shown
         return None
 

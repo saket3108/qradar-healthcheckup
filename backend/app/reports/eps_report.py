@@ -42,27 +42,74 @@ def unavailable_text(h: dict[str, Any]) -> str:
     return "Overall Average EPS: Not Available. " + (h.get("unavailable") or "No historical EPS samples were found in the bundle.")
 
 
+def peak_of(v: dict[str, Any]) -> float | None:
+    """Peak EPS: the highest validated 60-second-window rate (a result stored before that definition falls back to the peak the analysis used)."""
+    if v.get("peak_observed") is not None:
+        return v["peak_observed"]
+    a = v.get("assessment") or {}
+    return a.get("peak_used") if a.get("peak_used") is not None else v.get("peak_60s")
+
+
+def _at(ts: str | None) -> str:
+    return ts.replace("T", " ")[:16] if ts else ""
+
+
+def coverage_text(v: dict[str, Any]) -> str:
+    c = v.get("coverage") or {}
+    return f"{c['label'].capitalize()} - {c['text']}" if c.get("label") else NA
+
+
+def source_text(v: dict[str, Any]) -> str:
+    pv = v.get("provenance") or {}
+    if not pv:
+        return v.get("basis") or NA
+    q = pv.get("quality") or {}
+    return (f"{pv.get('source_kind')} ({pv.get('source_file_count')} file(s)); {pv.get('metric_type')}; {pv.get('sampling')}; "
+            f"{q.get('samples', 0):,} valid samples, {q.get('duplicates_removed', 0):,} duplicate record(s) removed, {_secs(q.get('missing_seconds'))} of missing intervals excluded")
+
+
+def _secs(s: Any) -> str:
+    return "no" if not s else (f"{s / 3600:.1f} h" if s >= 5400 else f"{s / 60:.0f} min")
+
+
 def kpi_rows(h: dict[str, Any], v: dict[str, Any]) -> list[list[Any]]:
     a, thr = v["assessment"], v["threshold"]["value"]
-    peak = a.get("peak_used") if a.get("peak_used") is not None else v.get("peak_60s")
-    return [["Metric", "Value", "Basis"],
+    peak = peak_of(v)
+    rows = [["Metric", "Value", "Basis"],
             ["Allocated EPS (pool)", n(v.get("allocated") if v.get("host_id") else h.get("allocated_total")), "License Pool Management allocation of " + (v["host"] if v.get("host_id") else "the deployment") + " - the utilisation basis"],
             ["Total entitlement", n(h.get("licensed")), "licences that feed the pool (when validated)"],
             ["Applicable capacity", n(thr), (v["threshold"]["basis"] or NA) + (f" ({v['threshold']['source']})" if thr else "")],
-            ["Current EPS", n(v["current"], 1), "latest validated sample"],
-            ["Overall Average EPS", n(v["average"], 1), f"all available history: {v['observation']['label']} ({v['observation']['span_text']}, {v['samples']} samples)"],
-            ["Peak EPS", n(peak, 1), "highest validated observation"],
-            ["Current Utilization", p(round(v["current"] / thr * 100, 1) if thr else None), "current EPS / applicable capacity"],
-            ["Average Utilization", p(a.get("average_pct")), "Overall Average EPS / applicable capacity"],
-            ["Peak Utilization", p(a.get("peak_pct")), "peak EPS / applicable capacity"]]
+            ["Latest Observed EPS", n(v["current"], 1), "latest validated 60-second rate" + (f" at {_at(v.get('current_at'))}" if v.get("current_at") else "")],
+            ["Overall Average EPS", n(v["average"], 1), f"time-weighted over {v['observation']['label']} ({v['observation']['span_text']}, {v['samples']} samples)"],
+            ["Peak EPS", n(peak, 1), "highest validated 60-second-window rate" + (f" at {_at(v.get('peak_observed_at'))}" if v.get("peak_observed_at") else "")]]
+    if (v.get("peak_burst") or {}).get("value") is not None:
+        rows.append(["Peak in last 60s (burst)", n(v["peak_burst"]["value"], 1), "highest rate inside a single 60-second window; a burst, not a sustained rate"])
+    if (v.get("max_reported") or {}).get("value") is not None:
+        rows.append(["Max Seen (monitor)", n(v["max_reported"]["value"], 1), "maximum reported by the monitor; its period is not stated, so it is not the peak of this period"])
+    rows += [["Latest utilization", p(round(v["current"] / thr * 100, 1) if thr else None), "latest EPS / applicable capacity"],
+             ["Average Utilization", p(a.get("average_pct")), "Overall Average EPS / applicable capacity"],
+             ["Peak Utilization", p(a.get("peak_pct")), "peak EPS / applicable capacity"]]
+    if thr:
+        rows.append(["Threshold exceedances", f"{v['above']['runs']} period(s)", "unconfirmed against historical entitlement: measured against the current allocation"])
+    if v.get("coverage"):
+        rows.append(["Data coverage", (v["coverage"]["label"]).capitalize(), v["coverage"]["text"]])
+    if v.get("provenance"):
+        rows.append(["Data source", v["provenance"]["source_kind"], source_text(v)])
+    return rows
 
 
 def host_rows(h: dict[str, Any]) -> list[list[Any]]:
-    out = [["Host", "Basis", "Overall average", "Peak", "Samples", "Period"]]
+    out = [["Host", "Basis", "Allocated", "Latest", "Average", "Peak", "Peak util.", "Period", "Coverage"]]
     for v in h["views"]:
-        pk = v["assessment"].get("peak_used") if v["assessment"].get("peak_used") is not None else v.get("peak_60s")
-        out.append([v["host"], v["basis"].split(" (")[0], n(v["average"], 1), n(pk, 1), v["samples"], v["observation"]["span_text"]])
+        out.append([v["host"], v["basis"].split(" (")[0], n(v.get("allocated"), 0, ""), n(v["current"], 1, ""), n(v["average"], 1, ""), n(peak_of(v), 1, ""),
+                    p(v["assessment"].get("peak_pct")), v["observation"]["span_text"], ((v.get("coverage") or {}).get("label") or "n/a").capitalize()])
     return out
+
+
+def host_charts(h: dict[str, Any], limit: int = 4) -> list[tuple[str, bytes]]:
+    """Graphs of the other hosts (never the one already shown) whose history is long enough to draw; a view with insufficient coverage gets no graph."""
+    d = view(h)["key"]
+    return [(v["host"], chart_png(v)) for v in h["views"] if v["key"] not in (d, "environment") and (v.get("coverage") or {}).get("label") in ("high", "limited")][:limit]
 
 
 def assessment_rows(v: dict[str, Any]) -> list[list[str]]:
@@ -77,6 +124,14 @@ def notes(h: dict[str, Any], v: dict[str, Any]) -> list[str]:
            v["method"]]
     if v["threshold"].get("note"):
         out.append(v["threshold"]["note"])
+    if v["threshold"].get("mismatch"):
+        out.append(v["threshold"]["mismatch"])
+    if v.get("coverage"):
+        out.append("Data coverage - " + coverage_text(v))
+    if (v.get("reconciliation") or {}).get("text"):
+        out.append("Source reconciliation: " + v["reconciliation"]["text"])
+    for sp in v.get("supplementary") or []:
+        out.append(f"Reported separately (different measurement, never added or averaged in): {sp['basis']} - average {sp['average']:,.1f} EPS, peak {sp['peak_observed']:,.1f} EPS over {sp['span_text']}.")
     out += list(h.get("notes") or [])
     return out
 
@@ -92,9 +147,17 @@ def chart_png(v: dict[str, Any], size: tuple[float, float] = (7.2, 3.2)) -> byte
     thr = v["threshold"]["value"]
     if thr:
         ax.plot(xs, [thr] * len(xs), color=PURPLE, linewidth=2, label=f"License Threshold ({v['threshold']['basis']}: {thr:,.0f})")
-    ax.plot(xs, [s["avg"] for s in v["series"]], color=CYAN, linewidth=1.8, label=v["interval"]["avg_label"], marker="o" if len(xs) < 40 else None, markersize=3)
+    gap_at = [i for i, s in enumerate(v["series"]) if s.get("gap") and i > 0]          # missing intervals are drawn as breaks, never as zeros
+    avg = [s["avg"] for s in v["series"]]
+    for i in reversed(gap_at):
+        xs.insert(i, xs[i - 1] + (xs[i] - xs[i - 1]) / 2)
+        avg.insert(i, float("nan"))
+    peaks_y = [s["peak"] if s["peak"] is not None else float("nan") for s in v["series"]]
+    for i in reversed(gap_at):
+        peaks_y.insert(i, float("nan"))
+    ax.plot(xs, avg, color=CYAN, linewidth=1.8, label=v["interval"]["avg_label"], marker="o" if len(xs) < 40 else None, markersize=3)
     if any(s["peak"] is not None for s in v["series"]):
-        ax.plot(xs, [s["peak"] if s["peak"] is not None else float("nan") for s in v["series"]], color=BLUE, linewidth=1.4, label=v["interval"]["peak_label"] or "Peak EPS")
+        ax.plot(xs, peaks_y, color=BLUE, linewidth=1.4, label=v["interval"]["peak_label"] or "Peak EPS")
     top = max([thr or 0] + [s["avg"] for s in v["series"]] + [s["peak"] or 0 for s in v["series"]])
     ax.set_ylim(0, top * 1.1 if top else 1)
     ax.set_ylabel("Events per second (EPS)", fontsize=8, color=GREY)
@@ -116,8 +179,10 @@ def chart_png(v: dict[str, Any], size: tuple[float, float] = (7.2, 3.2)) -> byte
 def pptx_payload(h: dict[str, Any]) -> dict[str, Any]:
     v = view(h)
     a = v["assessment"]
-    peak = a.get("peak_used") if a.get("peak_used") is not None else v.get("peak_60s")
-    return {"has_data": True, "host": v["host"], "kpi": [["Allocated EPS", n(h.get("allocated_total"))], ["Overall Average EPS", n(v["average"], 1)], ["Peak EPS", n(peak, 1)], ["Peak Utilization", p(a.get("peak_pct"))]],
+    peak = peak_of(v)
+    return {"has_data": True, "host": v["host"], "kpi": [["Allocated EPS", n(v.get("allocated") if v.get("host_id") else h.get("allocated_total"))], ["Latest Observed EPS", n(v["current"], 1)],
+                                                         ["Overall Average EPS", n(v["average"], 1)], ["Peak EPS", n(peak, 1)], ["Peak Utilization", p(a.get("peak_pct"))]],
+            "coverage": coverage_text(v), "source": source_text(v),
             "period": f"All available history: {v['observation']['label']} ({v['observation']['span_text']})", "interval": v["interval"]["label"],
             "risk": a["risk"], "scenario": a.get("scenario") or "", "recommendation": a["recommendation"], "observation": a["observation"],
             "threshold_note": f"{v['threshold']['basis']}: {n(v['threshold']['value'])}" if v["threshold"]["value"] else "No threshold available"}

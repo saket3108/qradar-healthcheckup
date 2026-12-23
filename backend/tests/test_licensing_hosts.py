@@ -159,7 +159,7 @@ def test_report_rows_are_host_wise_and_exclude_deleted_hosts():
     lic = {"hosts": r}
     rows = deploy_lic.lic_host_rows(lic)
     assert [x[0] for x in rows] == ["host63", "host53"]                  # highest risk first; host73 (deleted) absent
-    assert rows[0][2:5] == ["7,500", "0", "8,000.0"] and rows[0][6] == "Critical" and rows[0][5].startswith("106")
+    assert rows[0][2:4] == ["7,500", "0"] and rows[0][4:7] == ["3,000.0", "3,000.0", "8,000.0"] and rows[0][9] == "Critical" and rows[0][7].startswith("106")      # allocated, latest, average, peak, peak %
     assert deploy_lic.LIC_HOST_HEAD[:2] == ["Host", "Type"]
     assert "1 deleted host(s) are excluded" in deploy_lic.lic_host_note(lic)
     assert len(deploy_lic.lic_host_rows(lic, 1)) == 1 and "remaining 1" in deploy_lic.lic_host_note(lic, 1)

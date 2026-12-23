@@ -495,7 +495,7 @@ if (sec("licensing")) {
 /* 10a Host-wise licensing (one row per current managed host) */
 if (sec("licensing") && model.licensing.has_data && model.licensing.host_rows && model.licensing.host_rows.length) {
   const s = slide("Host-wise Licence Allocation and Risk");
-  table(s, ["Host", "Type", "Allocated EPS", "Allocated FPM", "Peak EPS", "Peak utilisation", "Risk"], model.licensing.host_rows, { x: 0.4, y: 1.1, w: 12.5, fontSize: 10, colW: [3.4, 2.0, 1.6, 1.6, 1.3, 1.5, 1.1], rowH: 0.3 });
+  table(s, ["Host", "Type", "Allocated EPS", "Allocated FPM", "Latest EPS", "Average EPS", "Peak EPS", "Peak utilisation", "Period", "Risk"], model.licensing.host_rows, { x: 0.4, y: 1.1, w: 12.5, fontSize: 9, colW: [2.7, 1.5, 1.2, 1.2, 1.1, 1.1, 1.1, 1.2, 1.3, 1.1], rowH: 0.3 });
   if (model.licensing.host_note) s.addText(model.licensing.host_note, { x: 0.4, y: 6.0, w: 12.5, h: 0.7, fontSize: 9, color: GREY, valign: "top", fit: "shrink" });
 }
 
@@ -503,17 +503,19 @@ if (sec("licensing") && model.licensing.has_data && model.licensing.host_rows &&
 if (sec("licensing") && model.eps && model.eps.has_data) {
   const E = model.eps;
   const s = slide("EPS Licensing & Capacity Utilization");
+  const kw = 12.5 / E.kpi.length;
   E.kpi.forEach((k, i) => {
-    const x = 0.4 + i * 3.15;
-    s.addShape(pptx.ShapeType.rect, { x, y: 1.05, w: 2.95, h: 1.0, fill: { color: LIGHT }, line: { color: "DDE1E6", width: 0.5 } });
-    s.addText(String(k[1]), { x, y: 1.1, w: 2.95, h: 0.55, align: "center", fontSize: 22, bold: true, color: NAVY, fit: "shrink" });
-    s.addText(k[0], { x, y: 1.67, w: 2.95, h: 0.3, align: "center", fontSize: 10, color: GREY });
+    const x = 0.4 + i * kw;
+    s.addShape(pptx.ShapeType.rect, { x, y: 1.05, w: kw - 0.2, h: 1.0, fill: { color: LIGHT }, line: { color: "DDE1E6", width: 0.5 } });
+    s.addText(String(k[1]), { x, y: 1.1, w: kw - 0.2, h: 0.55, align: "center", fontSize: 20, bold: true, color: NAVY, fit: "shrink" });
+    s.addText(k[0], { x, y: 1.67, w: kw - 0.2, h: 0.3, align: "center", fontSize: 10, color: GREY });
   });
   if (img("eps_chart")) s.addImage({ data: img("eps_chart"), x: 0.4, y: 2.3, w: 7.9, h: 3.35, sizing: { type: "contain", w: 7.9, h: 3.35 } });
   s.addText("AI recommendation", { x: 8.5, y: 2.3, w: 4.4, h: 0.3, fontSize: 11, bold: true, color: NAVY });
   s.addText((E.scenario ? "Scenario " + E.scenario + " - " : "") + E.risk + " risk", { x: 8.5, y: 2.6, w: 4.4, h: 0.3, fontSize: 10, bold: true, color: GREY });
   s.addText(E.recommendation, { x: 8.5, y: 2.95, w: 4.4, h: 2.65, fontSize: 10, color: "1F2328", valign: "top", fit: "shrink" });
-  s.addText(E.period + " - " + E.interval + ". " + E.threshold_note + ".", { x: 0.4, y: 5.85, w: 12.5, h: 0.45, fontSize: 8.5, color: GREY, fit: "shrink" });
+  s.addText(E.period + " - " + E.interval + ". " + E.threshold_note + ". Data coverage: " + (E.coverage || "n/a") + ".", { x: 0.4, y: 5.85, w: 12.5, h: 0.45, fontSize: 8.5, color: GREY, fit: "shrink" });
+  if (E.source) s.addText("Source: " + E.source, { x: 0.4, y: 6.3, w: 12.5, h: 0.45, fontSize: 7.5, color: GREY, fit: "shrink" });
 }
 
 /* 11 Recommendations */

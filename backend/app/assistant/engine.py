@@ -169,7 +169,19 @@ def _host_lines(h: dict[str, Any], lic: dict[str, Any]) -> list[str]:
         if u.get("peak") is not None and u.get("peak_pct") is not None:
             out.append(f"- {name}: current {u['current']:,.1f}, peak {u['peak']:,.1f} ({u['peak_pct']:.2f}% of this host's allocation).")
     if hist.get("available"):
-        out.append(f"- EPS history of this host: average {hist['average']:,.1f}, peak {hist['peak']:,.1f}" + (f" ({hist['peak_pct']:.2f}% of its allocation)" if hist.get("peak_pct") is not None else "") + ".")
+        out.append(f"- EPS history of this host ({hist.get('period') or hist.get('span_text')}): latest {hist['current']:,.1f}"
+                   + (f" at {str(hist['latest_at']).replace('T', ' ')[:16]}" if hist.get("latest_at") else "") + f", average {hist['average']:,.1f}, peak {hist['peak']:,.1f}"
+                   + (f" ({hist['peak_pct']:.2f}% of its allocation)" if hist.get("peak_pct") is not None else "") + ".")
+        if hist.get("peak_burst") is not None or hist.get("max_reported") is not None:
+            out.append("- Short bursts are reported separately from the sustained peak: "
+                       + "; ".join(x for x in ((f"burst inside one 60-second window {hist['peak_burst']:,.1f} EPS" if hist.get("peak_burst") is not None else ""),
+                                               (f"Max Seen {hist['max_reported']:,.1f} EPS (monitor lifetime maximum, period not stated)" if hist.get("max_reported") is not None else "")) if x) + ".")
+        if hist.get("coverage"):
+            out.append(f"- Data coverage **{hist['coverage']}**: {hist.get('coverage_text')}")
+            if hist["coverage"] != "high":
+                out.append("- This window is not representative of a longer period, so no licence purchase is recommended from it alone.")
+        if hist.get("exceedance_seconds"):
+            out.append(f"- Time above the current allocation: {hist['exceedance_seconds']:,.0f} s in the sampled history (unconfirmed against the entitlement at the time).")
     else:
         out.append("- EPS history: **Not Available** for this host; no other host's measurements are used in its place.")
     if h["risk"] in ("low", "unknown"):
