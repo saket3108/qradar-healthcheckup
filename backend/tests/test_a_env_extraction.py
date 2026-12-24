@@ -85,7 +85,7 @@ def test_myver_install_type_appliance_is_validated_without_claiming_physical_or_
     e = ev(tmp_path, {"log_qradar_info.20261217.txt": qinfo("appliance")})
     v = _ov(e)
     f = v["fields"]["install_type"]
-    assert f["status"] == "validated" and f["display"] == "Appliance Install" and f["state"] == "Validated"
+    assert f["status"] == "validated" and f["display"] == "Appliance" and f["state"] == "Validated"
     assert f["source"] == "log_qradar_info.20261217.txt" and f["record"] == "Install type is 'appliance'" and f["detail"]["section"] == "MYVER"
     assert "Hardware" not in f["display"] and "Virtual" not in f["display"]
 
@@ -103,7 +103,7 @@ def test_install_type_without_any_evidence_is_not_determined_with_a_reason(tmp_p
 def test_installation_type_deployment_type_and_platform_are_separate_concepts(tmp_path):
     v = _ov(ev(tmp_path, {"log_qradar_info.1.txt": qinfo("appliance")}))
     F = v["fields"]
-    assert F["install_type"]["display"] == "Appliance Install"
+    assert F["install_type"]["display"] == "Appliance"
     assert F["deployment_type"]["display"] != F["install_type"]["display"]
     assert F["platform"]["value"] is None                                          # an appliance install is not a platform, and managed hosts do not make it virtual
     assert F["os"]["display"] != F["install_type"]["display"]
@@ -198,7 +198,7 @@ def test_file_identity_beats_the_archive_name_when_attributing_a_file(tmp_path):
 def test_overview_install_type_uses_only_the_consoles_own_file(tmp_path):
     files = {"log_qradar_info.20261217.txt": qinfo("appliance"), "logs_EP01-primary_20261217_aa11/log_qradar_info.20261217.txt": qinfo("software", console=False, ip="10.0.0.2", name="EP01")}
     f = _ov(ev(tmp_path, files))["fields"]["install_type"]
-    assert f["display"] == "Appliance Install" and f["source"] == "log_qradar_info.20261217.txt"
+    assert f["display"] == "Appliance" and f["source"] == "log_qradar_info.20261217.txt"
 
 
 # ------------------------------------------------------------------------------------------------ report consistency
@@ -214,7 +214,7 @@ def report_model(tmp_path_factory):
 def test_env_rows_match_the_overview_api_fields(report_model):
     m, v = report_model
     rows = dict(deploy_lic.env_rows(m))
-    assert rows["Installation type"] == v["fields"]["install_type"]["display"] == "Appliance Install"
+    assert rows["Installation type"] == v["fields"]["install_type"]["display"] == "Appliance"
     assert rows["Platform"].startswith(v["fields"]["platform"]["display"]) and "Not Available" in rows["Platform"] and "physical, virtual or cloud" in rows["Platform"]
     assert rows["Hypervisor"] == v["fields"]["hypervisor"]["display"] == "Not Determined"
     assert "Unable To Validate" not in (rows["Installation type"], rows["Platform"], rows["Hypervisor"])
@@ -223,7 +223,7 @@ def test_env_rows_match_the_overview_api_fields(report_model):
 def test_pdf_word_and_pptx_show_the_same_values(report_model):
     m, _ = report_model
     for text in (_pdf_text(m), _docx_text(m), _pptx_text(m)):
-        assert "Appliance Install" in text and "Not Determined" in text
+        assert "Appliance" in text and "Not Determined" in text
         assert "Not Available" in text
 
 
@@ -250,7 +250,7 @@ def test_reprocessing_an_existing_assessment_refreshes_the_environment_without_a
     dispatch.wait_idle(180)
     ov = lambda: client.get(f"/api/assessments/{aid}/overview", headers=admin_headers).json()["environment"]
     fresh = ov()["validation"]["fields"]["install_type"]
-    assert fresh["display"].endswith("Appliance") or fresh["display"] == "Appliance Install"        # the sample bundle's PCI list shows a VM, which refines the label
+    assert fresh["display"].endswith("Appliance") or fresh["display"] == "Appliance"        # the sample bundle's PCI list shows a VM, which refines the label
     assert fresh["record"] == "Install type is 'appliance'" and "log_qradar_info.20261217.txt" in fresh["source"] and fresh["state"] == "Validated"
     # make the stored assessment look like one analysed before this fix: its evidence carries no identity
     stale = runner._load(aid, "env_evidence")
@@ -265,3 +265,64 @@ def test_reprocessing_an_existing_assessment_refreshes_the_environment_without_a
     f = ov()["validation"]["fields"]["install_type"]
     assert f["record"] == "Install type is 'appliance'" and f["state"] == "Validated"
     assert client.get(f"/api/assessments/{aid}", headers=admin_headers).json()["status"] in ("completed", "partial")
+
+
+# ------------------------------------------------------------------------------------------------ MYVER / LSCPU reference input, CPU architecture, appliance model
+REFERENCE = ("-" * 86 + "\nMYVER\n" + "-" * 86 + "\nProduct is 'QRadar'\nAppliance is '3129'\nInstall type is 'appliance'\n\n"
+             + "-" * 86 + "\nLSCPU\n" + "-" * 86 + "\nArchitecture: x86_64\nVirtualization: VT-x\n")
+
+
+def test_reference_myver_and_lscpu_input(tmp_path):
+    """The mandatory reference: only these two sections are available."""
+    F = _ov(ev(tmp_path, {"log_qradar_info.20260101.txt": REFERENCE}))["fields"]
+    assert F["install_type"]["display"] == "Appliance" and F["install_type"]["status"] == "validated"
+    assert F["appliance_model"]["display"] == "3129" and F["cpu_architecture"]["display"] == "x86_64" and F["virtualization_technology"]["display"] == "VT-x"
+    assert F["platform"]["value"] is None and F["platform"]["display"] == "Not Available"          # architecture, VT-x and 'appliance' do not say physical or virtual
+    assert F["hypervisor"]["value"] is None and F["hypervisor"]["display"] == "Not Determined"
+    for k, section, record in (("install_type", "MYVER", "Install type is 'appliance'"), ("appliance_model", "MYVER", "Appliance is '3129'"),
+                               ("cpu_architecture", "LSCPU", "Architecture: x86_64"), ("virtualization_technology", "LSCPU", "Virtualization: VT-x")):
+        assert F[k]["source"] == "log_qradar_info.20260101.txt" and F[k]["detail"]["section"] == section and F[k]["record"] == record and F[k]["state"] == "Validated", k
+    assert F["cpu_architecture"]["detail"]["per_host"][0]["value"] == "x86_64" and F["cpu_architecture"]["detail"]["per_host"][0]["hostname"]
+
+
+@pytest.mark.parametrize("myver_line,lscpu_arch", [("Install type is 'appliance'", "Architecture: x86_64"), ("install TYPE   is   'Appliance'", "ARCHITECTURE :   x86_64  "),
+                                                   ('Install type is "appliance"', "Architecture:x86_64"), ("Install type is appliance", "  Architecture:\tx86_64")])
+def test_whitespace_case_quotes_and_line_endings_are_tolerated(myver_line, lscpu_arch):
+    for eol in ("\n", "\r\n"):
+        text = ("-" * 20 + "\nMYVER\n" + "-" * 20 + f"\nProduct is 'QRadar'\n{myver_line}\n\n" + "-" * 120 + "\n  lscpu\n" + "-" * 120 + f"\n{lscpu_arch}\nVirtualization: VT-x\n").replace("\n", eol)
+        p = hwinfo.parse_qradar_info(text)
+        assert p["identity"]["install_type"]["value"].lower() == "appliance" and p["cpu_architecture"] == "x86_64" and p["virtualization_technology"] == "VT-x"
+
+
+def test_missing_myver_or_lscpu_leaves_only_that_part_empty(tmp_path):
+    no_myver = REFERENCE.split("-" * 86 + "\nLSCPU")[0]
+    only_lscpu = "-" * 86 + "\nLSCPU" + REFERENCE.split("\nLSCPU", 1)[1].replace("\n" + "-" * 86, "\n" + "-" * 86, 1)
+    F = _ov(ev(tmp_path, {"log_qradar_info.1.txt": only_lscpu}))["fields"]
+    assert F["cpu_architecture"]["display"] == "x86_64" and F["install_type"]["display"] == "Not Determined" and F["appliance_model"]["display"] == "Not Available in Bundle"
+    F = _ov(ev(tmp_path / "m", {"log_qradar_info.1.txt": no_myver}))["fields"]
+    assert F["install_type"]["display"] == "Appliance" and F["cpu_architecture"]["display"] == "Not Available in Bundle" and F["cpu_architecture"]["status"] != "validated"
+
+
+def test_cpu_architecture_and_appliance_model_are_per_host_with_coverage(tmp_path):
+    files = {"log_qradar_info.20261217.txt": qinfo("appliance"),
+             "logs_EP01-primary_20261217_aa11/log_qradar_info.20261217.txt": qinfo("software", console=False, appliance="3128", ip="10.0.0.2", name="EP01").replace("x86_64", "x86_64"),
+             "logs_AppHost01_20261217_bb22/log_qradar_info.20261217.txt": "-" * 86 + "\nMYVER\n" + "-" * 86 + "\nAppliance is '4000'\nConsole: 'false'\nIP address: '10.0.0.4'\n"}
+    d = disc(tmp_path, files, [CONSOLE, EP, APP])
+    assert {h["hostname"]: h["appliance_model"] for h in d["hosts"]} == {"Console01": "3148", "EP01": "3128", "AppHost01": "4000"}
+    assert host(d, "AppHost01")["cpu_architecture"] is None                                 # nothing is copied from another host
+    one = disc(tmp_path / "one", {"log_qradar_info.1.txt": REFERENCE}, [CONSOLE, EP, APP])
+    f = val.host_identity_fields(one)
+    assert f[0]["display"] == "x86_64 (1 of 3 hosts)" and f[1]["display"] == "3129 (1 of 3 hosts)"
+    mixed = val.host_identity_fields(disc(tmp_path / "mx", {"log_qradar_info.1.txt": REFERENCE, "logs_EP01_20261217_aa/log_qradar_info.1.txt": REFERENCE.replace("x86_64", "aarch64").replace("Console: 'true'", "")}, [CONSOLE, EP]))
+    assert mixed[0]["display"] == "Mixed (aarch64, x86_64)"
+
+
+def test_reports_show_cpu_architecture_and_appliance_model(tmp_path):
+    e = ev(tmp_path, {"log_qradar_info.20260101.txt": REFERENCE})
+    v = _ov(e)
+    m = _model_with(hv.discover({"nodes": [CONSOLE]}, e, {}, "1"), [CONSOLE])
+    m["environment"] = {**val.environment_view(v["fields"]), "validation": v}
+    rows = dict(deploy_lic.env_rows(m))
+    assert rows["CPU architecture"] == "x86_64" and rows["Appliance model"] == "3129" and rows["Virtualization technology"] == "VT-x" and rows["Installation type"] == "Appliance"
+    for text in (_pdf_text(m), _docx_text(m), _pptx_text(m)):
+        assert "CPU architecture" in text and "x86_64" in text and "Appliance model" in text and "3129" in text

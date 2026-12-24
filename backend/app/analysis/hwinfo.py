@@ -25,13 +25,14 @@ _HWCLASS = re.compile(r"^\s*hardware\s+class\b", re.I)
 _SYSINFO = re.compile(r"^\s*system\s+info\b", re.I)
 _MYVER = re.compile(r"^\s*myver\b", re.I)
 _HOSTCAPS = re.compile(r"^\s*host\s+capabilities\s*$", re.I)
-_MYVER_KV = re.compile(r"^\s*(?P<k>[A-Za-z][A-Za-z ]*?)\s*(?:\bis\b|:)\s*'(?P<v>[^']*)'\s*$")
+_MYVER_KV = re.compile(r"^\s*(?P<k>[A-Za-z][A-Za-z ]*?)\s*(?:\bis\b|:)\s*['\"]?(?P<v>[^'\"]*?)['\"]?\s*$", re.I)
 _XML_ATTR = re.compile(r'\b(?P<k>[A-Za-z]+)="(?P<v>[^"]*)"')
 _UNAME = re.compile(r"^Linux\s+(?P<host>\S+)\s+\d")
 _APPLIANCE_TYPE = re.compile(r"^\s*Appliance\s+Type\s*:\s*(?P<v>\S+)\s*$", re.I)
 _TOKEN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _.-]{0,39}$")
 _BOOL = re.compile(r"^(true|false)$", re.I)
 _VT_VALUE = re.compile(r"^[A-Za-z][A-Za-z0-9 ._/+()-]{0,39}$")
+_ARCH_VALUE = re.compile(r"^[A-Za-z][A-Za-z0-9_.-]{1,19}$")
 _CLASS_VALUE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,31}$")
 
 
@@ -55,7 +56,7 @@ def _lscpu_value(body: list[str], key: str) -> str | None:
 
 
 # MYVER key (lower case) -> identity key.  Every value keeps the exact line it was read from.
-_MYVER_KEYS = {"install type": "install_type", "appliance": "appliance_type", "console": "is_console", "console ip": "console_ip",
+_MYVER_KEYS = {"product": "product", "install type": "install_type", "appliance": "appliance_type", "console": "is_console", "console ip": "console_ip",
                "ip address": "ip", "ha identity": "ha_identity"}
 
 
@@ -69,7 +70,7 @@ def _identity(secs: list[tuple[str, list[str]]]) -> dict[str, dict[str, str]]:
         if value and pattern.match(value) and key not in ident:
             ident[key] = {"value": value, "section": section, "record": record.strip()[:200]}
 
-    for title, body in secs:
+    for title, body in sorted(secs, key=lambda s: 0 if _MYVER.match(s[0]) else 1):         # MYVER is the authoritative section; SYSTEM INFO only fills gaps
         if _MYVER.match(title):
             for line in body:
                 m = _MYVER_KV.match(line)
@@ -118,6 +119,9 @@ def parse_qradar_info(text: str) -> dict[str, Any]:
                 out["virtualization_technology"] = raw
             elif raw:
                 out["virtualization_invalid"] = raw[:40]
+        arch = _lscpu_value(body, "Architecture")
+        if arch and _ARCH_VALUE.match(arch):
+            out["cpu_architecture"] = arch
         out.update(hv.parse_lscpu_virt("\n".join(body)))
         cpu = sysp.parse_lscpu("\n".join(body))
         if cpu:
@@ -131,7 +135,7 @@ def parse_qradar_info(text: str) -> dict[str, Any]:
                 out["hardware_class"] = v
                 out["hardware_section"] = title
                 break
-    return {k: v for k, v in out.items() if v not in (None, "", {})} if ("virtualization_technology" in out or "hardware_class" in out or "cpu" in out or "vendor" in out or "identity" in out) else {}
+    return {k: v for k, v in out.items() if v not in (None, "", {})} if ("virtualization_technology" in out or "cpu_architecture" in out or "hardware_class" in out or "cpu" in out or "vendor" in out or "identity" in out) else {}
 
 
 def _collected(path: str) -> str | None:
@@ -144,7 +148,7 @@ def host_record(entries: list[dict[str, Any]]) -> dict[str, Any]:
     """One host's values from its ``log_qradar_info`` evidence (latest file first); every field keeps its source file and section.
     ``identity`` holds the install type / appliance type / HA identity values; when two files of the same host disagree the selected (latest)
     value stays and every disagreeing value is kept in ``identity_conflicts`` - nothing is silently dropped."""
-    rec: dict[str, Any] = {"virtualization_technology": None, "hardware_class": None, "cpu_topology": None, "hw_sources": {},
+    rec: dict[str, Any] = {"virtualization_technology": None, "hardware_class": None, "cpu_architecture": None, "appliance_model": None, "cpu_topology": None, "hw_sources": {},
                            "identity": {}, "identity_conflicts": {}}
     for e in sorted(entries, key=lambda x: (_collected(x["path"]) or "", x["path"]), reverse=True):
         p = e.get("parsed") or {}
@@ -155,6 +159,13 @@ def host_record(entries: list[dict[str, Any]]) -> dict[str, Any]:
                 rec["identity"][k] = got
             elif cur["value"].strip().lower() != got["value"].strip().lower():
                 rec["identity_conflicts"].setdefault(k, [cur]).append(got)
+        am = (p.get("identity") or {}).get("appliance_type")
+        if rec["appliance_model"] is None and am:
+            rec["appliance_model"] = am["value"]
+            rec["hw_sources"]["appliance_model"] = {"source": e["path"], "section": am["section"], "record": am["record"]}
+        if rec["cpu_architecture"] is None and p.get("cpu_architecture"):
+            rec["cpu_architecture"] = p["cpu_architecture"]
+            rec["hw_sources"]["cpu_architecture"] = {"source": e["path"], "section": p.get("lscpu_section") or "LSCPU", "record": f"Architecture: {p['cpu_architecture']}"}
         if rec["virtualization_technology"] is None and p.get("virtualization_technology"):
             rec["virtualization_technology"] = p["virtualization_technology"]
             rec["hw_sources"]["virtualization_technology"] = {"source": e["path"], "section": p.get("lscpu_section") or "LSCPU", "record": f"Virtualization: {p['virtualization_technology']}"}
@@ -198,8 +209,12 @@ def _agg(values: list[str | None]) -> tuple[str | None, str]:
 def summarise(hosts: list[dict[str, Any]]) -> dict[str, Any]:
     vt, vt_state = _agg([h.get("virtualization_technology") for h in hosts])
     hc, hc_state = _agg([h.get("hardware_class") for h in hosts])
+    ca, ca_state = _agg([h.get("cpu_architecture") for h in hosts])
+    am, am_state = _agg([h.get("appliance_model") for h in hosts])
     def lead(key: str) -> dict[str, Any]:
         h = next((h for h in hosts if (h.get("hw_sources") or {}).get(key)), None)
         return (h or {}).get("hw_sources", {}).get(key) or {}
     return {"virtualization_technology": vt, "hardware_class": hc, "vt_state": vt_state, "hc_state": hc_state,
-            "vt_source": lead("virtualization_technology"), "hc_source": lead("hardware_class"), "hosts_total": len(hosts)}
+            "vt_source": lead("virtualization_technology"), "hc_source": lead("hardware_class"), "hosts_total": len(hosts),
+            "cpu_architecture": ca, "ca_state": ca_state, "ca_source": lead("cpu_architecture"),
+            "appliance_model": am, "am_state": am_state, "am_source": lead("appliance_model")}

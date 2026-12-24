@@ -311,8 +311,8 @@ def env_rows(model: dict[str, Any]) -> list[list[str]]:
     hosts = f.get("detected_hosts")
     rows = [["QRadar version", version_text(model)], ["Fix pack", vtext(model, "fix_pack")], ["Build", vtext(model, "build")],
             ["Operating system", vtext(model, "os")], ["Deployment type", vtext(model, "deployment_type")],
-            ["Installation type", state_text(model, "install_type")], ["Platform", state_text(model, "platform")], ["Hypervisor", hypervisor_text(model)],
-            ["Virtualization technology", hw_text(model, "virtualization_technology")], ["Hardware type", hw_text(model, "hardware_class")],
+            ["Installation type", state_text(model, "install_type")], ["Appliance model", hw_text(model, "appliance_model")], ["Platform", state_text(model, "platform")], ["Hypervisor", hypervisor_text(model)],
+            ["Virtualization technology", hw_text(model, "virtualization_technology")], ["Hardware type", hw_text(model, "hardware_class")], ["CPU architecture", hw_text(model, "cpu_architecture")],
             ["Console count", vtext(model, "console_count")], ["Managed hosts", vtext(model, "managed_hosts")],
             ["Detected hosts", vtext(model, "detected_hosts")]]
     return rows if f else [[k, UNABLE] for k, _ in rows]

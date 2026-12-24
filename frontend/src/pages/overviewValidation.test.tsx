@@ -103,12 +103,12 @@ describe("Overview data validation", () => {
     const ov = fx.overview as unknown as OverviewData;
     const base = { confidence: 0, detail: {}, source: null, record: null };
     const env = { ...ov.environment, validation: { ...ov.environment.validation!, fields: { ...ov.environment.validation!.fields,
-      install_type: { key: "install_type", label: "Installation Type", value: "Appliance Install", display: "Appliance Install", source: "log_qradar_info.20261217.txt", record: "Install type is 'appliance'", confidence: 0.85, status: "validated", reason: null, state: "Validated", detail: { section: "MYVER" } },
+      install_type: { key: "install_type", label: "Installation Type", value: "Appliance", display: "Appliance", source: "log_qradar_info.20261217.txt", record: "Install type is 'appliance'", confidence: 0.85, status: "validated", reason: null, state: "Validated", detail: { section: "MYVER" } },
       platform: { ...base, key: "platform", label: "Platform", value: null, display: "Not Available", status: "unvalidated", state: "Insufficient Evidence", reason: "No SMBIOS output was collected." },
       hypervisor: { ...base, key: "hypervisor", label: "Hypervisor", value: null, display: "Not Determined", status: "unvalidated", state: "Insufficient Evidence", reason: "No explicit hypervisor identification was found." } } } };
     mockApi({ [`GET /api/assessments/${AID}/overview`]: { ...ov, environment: env } }); renderApp(`/assessments/${AID}/overview`);
     const row = await screen.findByTestId("env-Installation type");
-    expect(row).toHaveTextContent("Appliance Install");
+    expect(row).toHaveTextContent("Appliance");
     expect(row).not.toHaveTextContent("Unable To Validate");
     const ev = screen.getByTestId("evidence-install_type");
     expect(ev).toHaveTextContent("View Source Evidence");
@@ -120,5 +120,21 @@ describe("Overview data validation", () => {
     expect(screen.getByTestId("env-Hypervisor")).toHaveTextContent("Not Determined");
     expect(screen.getByTestId("env-reason-Hypervisor")).toHaveTextContent("No explicit hypervisor identification");
     expect(screen.getByTestId("env-Platform")).not.toHaveTextContent(/%/);
+  });
+  it("shows CPU Architecture, Appliance Model and Virtualization Technology as separate fields, each with host, file, section, raw value and supporting line", async () => {
+    const ov = fx.overview as unknown as OverviewData;
+    const fld = (key: string, label: string, display: string, section: string, record: string) => ({ key, label, value: display, display, source: "log_qradar_info.20261217.txt", record, confidence: 0.95, status: "validated", reason: null, state: "Validated",
+      detail: { section, per_host: [{ hostname: "SIEM-PH-BELCONP", role: "Console", value: display.split(" ")[0], source: "log_qradar_info.20261217.txt", section, record }] } });
+    const env = { ...ov.environment, validation: { ...ov.environment.validation!, fields: { ...ov.environment.validation!.fields,
+      cpu_architecture: fld("cpu_architecture", "CPU Architecture", "x86_64 (1 of 24 hosts)", "LSCPU", "Architecture: x86_64"),
+      appliance_model: fld("appliance_model", "Appliance Model", "3148", "MYVER", "Appliance is '3148'"),
+      virtualization_technology: fld("virtualization_technology", "Virtualization Technology", "VT-x", "LSCPU", "Virtualization: VT-x") } } };
+    mockApi({ [`GET /api/assessments/${AID}/overview`]: { ...ov, environment: env } }); renderApp(`/assessments/${AID}/overview`);
+    expect(await screen.findByTestId("env-CPU Architecture")).toHaveTextContent("x86_64 (1 of 24 hosts)");
+    expect(screen.getByTestId("env-Appliance Model")).toHaveTextContent("3148");
+    expect(screen.getByTestId("env-Virtualization Technology")).toHaveTextContent("VT-x");
+    expect(screen.getByTestId("env-Platform")).not.toHaveTextContent(/x86_64|VT-x/);
+    const ev = screen.getByTestId("evidence-cpu_architecture");
+    for (const s of ["SIEM-PH-BELCONP", "log_qradar_info.20261217.txt", "LSCPU", "Architecture: x86_64", "Validated"]) expect(ev).toHaveTextContent(s);
   });
 });
