@@ -245,6 +245,18 @@ def vtext(model: dict[str, Any], key: str) -> str:
     return f["display"] if f and f.get("status") == "validated" else UNABLE
 
 
+def state_text(model: dict[str, Any], key: str) -> str:
+    """Validated display text, or - for a field whose evidence is missing or contradictory - its state and the reason, e.g.
+    "Not Available (No SMBIOS ... was collected)"; legacy data without a validation block reads "Unable To Validate"."""
+    f = _fields(model).get(key)
+    if not f:
+        return UNABLE
+    if f.get("status") == "validated":
+        return f["display"]
+    why = str(f.get("reason") or "").strip()
+    return f"{f['display']} ({why[:220].rstrip('. ')})" if why else str(f["display"])
+
+
 def hw_text(model: dict[str, Any], key: str) -> str:
     """CPU virtualization technology / QRadar hardware class; "Not Available in Bundle" when log_qradar_info did not provide it."""
     f = _fields(model).get(key)
@@ -254,7 +266,7 @@ def hw_text(model: dict[str, Any], key: str) -> str:
 def hypervisor_text(model: dict[str, Any]) -> str:
     """Validated hypervisor of the environment; "Unable to Determine" (never a guess) when no collected file names it."""
     f = _fields(model).get("hypervisor")
-    return f["display"] if f and f.get("status") == "validated" else "Unable to Determine"
+    return f["display"] if f else "Unable to Determine"
 
 
 def virtualization(model: dict[str, Any]) -> dict[str, Any]:
@@ -299,7 +311,7 @@ def env_rows(model: dict[str, Any]) -> list[list[str]]:
     hosts = f.get("detected_hosts")
     rows = [["QRadar version", version_text(model)], ["Fix pack", vtext(model, "fix_pack")], ["Build", vtext(model, "build")],
             ["Operating system", vtext(model, "os")], ["Deployment type", vtext(model, "deployment_type")],
-            ["Installation type", vtext(model, "install_type")], ["Platform", vtext(model, "platform")], ["Hypervisor", hypervisor_text(model)],
+            ["Installation type", state_text(model, "install_type")], ["Platform", state_text(model, "platform")], ["Hypervisor", hypervisor_text(model)],
             ["Virtualization technology", hw_text(model, "virtualization_technology")], ["Hardware type", hw_text(model, "hardware_class")],
             ["Console count", vtext(model, "console_count")], ["Managed hosts", vtext(model, "managed_hosts")],
             ["Detected hosts", vtext(model, "detected_hosts")]]

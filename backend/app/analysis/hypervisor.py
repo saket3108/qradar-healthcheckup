@@ -240,6 +240,7 @@ def _signals_for(kind: str, p: dict[str, Any], path: str) -> list[dict[str, Any]
 
 # ------------------------------------------------------------------------------------------------ ownership (which host does a file describe)
 _LOGS_DIR = re.compile(r"^(?:logs|get_logs|diag|qradar_logs)_(?P<host>.+?)_\d{6,14}(?:_\w+)?$", re.I)
+_HA_SUFFIX = re.compile(r"[-_](primary|secondary|standby)$", re.I)
 _NONHOST = re.compile(r"^(PERFDATA_LOGS|perfdata.*|extracted|tmp|var|log|opt|qradar|support|store|tmp|pipelinePerformanceCsvFiles)$", re.I)
 
 
@@ -267,8 +268,9 @@ def owner_of(prefix: str, nodes: list[dict[str, Any]], console: dict[str, Any] |
     comps = [c for c in (prefix or "").replace("\\", "/").split("/") if c]
     for c in comps:
         m = _LOGS_DIR.match(c)
-        if m:
-            hit = _find_node(m.group("host"), nodes)
+        if m:                                       # get_logs names an HA host's folder logs_<host>-primary_<date>_<id>
+            host = m.group("host")
+            hit = _find_node(host, nodes) or _find_node(_HA_SUFFIX.sub("", host), nodes)
             if hit:
                 return hit
     for c in comps:
@@ -279,6 +281,27 @@ def owner_of(prefix: str, nodes: list[dict[str, Any]], console: dict[str, Any] |
     if not keep:
         return console
     return _find_node("/".join(keep), nodes)
+
+
+def owner_of_info(entry: dict[str, Any], nodes: list[dict[str, Any]], console: dict[str, Any] | None) -> dict[str, Any] | None:
+    """The node a ``log_qradar_info`` file describes.  The file's own identity (Host Capabilities IP / hostName, the Console IP of a Console file)
+    is matched first; the folder it sits in is only the fallback.  A file that declares ``Console: 'false'`` is never given to the Console."""
+    ident = (entry.get("parsed") or {}).get("identity") or {}
+
+    def val(k: str) -> str:
+        return _norm((ident.get(k) or {}).get("value"))
+
+    ips = [val("caps_ip"), val("ip")] + ([val("console_ip")] if val("is_console") == "true" else [])
+    for n in nodes:
+        if any(i and i == _norm(n.get("ip")) for i in ips):
+            return n
+    name = val("caps_hostname")
+    for n in nodes:
+        host = _norm(n.get("hostname"))
+        if name and host and (name == host or name.split(".")[0] == host.split(".")[0]):
+            return n
+    node = owner_of(entry.get("prefix") or "", nodes, console)
+    return None if node is not None and node is console and val("is_console") == "false" else node
 
 
 # ------------------------------------------------------------------------------------------------ resolution
@@ -344,7 +367,7 @@ def discover(topo: dict[str, Any] | None, evidence: dict[str, Any] | None, dfile
     sysdmi: dict[str, dict[str, Any]] = {}                          # /sys/class/dmi/id keeps vendor and product in separate files
     for kind in (*KINDS, "qradar_info", "pci"):
         for e in (evidence or {}).get(kind) or []:
-            node = owner_of(e.get("prefix") or "", nodes, console)
+            node = owner_of_info(e, nodes, console) if kind == "qradar_info" else owner_of(e.get("prefix") or "", nodes, console)
             if kind in ("hv_sysvendor", "hv_sysproduct"):
                 if node is not None:
                     d = sysdmi.setdefault(key(node), {"path": e["path"]})

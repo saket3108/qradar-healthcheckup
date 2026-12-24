@@ -101,7 +101,7 @@ def environment(model: dict[str, Any], st: dict) -> list[Any]:
                           ("App hosts", summ.get("App Hosts", "0"), None)], st))
     rows = [r for r in deploy_lic.env_rows(model) if r[1] and deploy_lic.UNABLE not in str(r[1])]
     story += [Spacer(1, 8), tbl([["Attribute", "Value"]] + rows, cw(40, 130), st)]
-    story.append(Paragraph("Only values validated from the collected data are shown; anything that could not be validated is omitted.", st["Small"]))
+    story.append(Paragraph("Only values validated from the collected data are shown; a value that cannot be determined is stated as such with the reason, never estimated.", st["Small"]))
     return story + comment(model, st, "environment")
 
 

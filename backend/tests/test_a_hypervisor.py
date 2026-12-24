@@ -170,7 +170,7 @@ def test_overview_fields_for_physical_unknown_and_mixed(tmp_path):
     plat, hyp = val.virtualization_fields(find(tmp_path, {"system_info/dmidecode.txt": DMI_DELL}))
     assert (plat["display"], hyp["display"]) == ("Physical Appliance", "Not Applicable") and hyp["status"] == "validated"
     plat, hyp = val.virtualization_fields(find(tmp_path / "u", {"x.log": "-"}))
-    assert plat["status"] != "validated" and hyp["display"] == "Unable to Determine" and hyp["status"] != "validated"
+    assert plat["status"] != "validated" and hyp["display"] == "Not Determined" and hyp["status"] != "validated"
     mixed = find(tmp_path / "m", {"system_info/dmidecode.txt": DMI_VMWARE, "logs_EP01_20260101_aa/system_info/dmidecode.txt": DMI_HYPERV}, [CONSOLE, EP])
     plat, hyp = val.virtualization_fields(mixed)
     assert hyp["display"] == "Mixed Environment" and plat["display"] == "Virtual Machine"

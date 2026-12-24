@@ -99,4 +99,26 @@ describe("Overview data validation", () => {
     expect(screen.getByTestId("env-Hypervisor")).not.toHaveTextContent("VT-x");
     expect(screen.getByTestId("env-Platform")).not.toHaveTextContent("VT-x");
   });
+  it("shows the extracted install type with its source evidence, and a state plus reason for platform and hypervisor that cannot be determined", async () => {
+    const ov = fx.overview as unknown as OverviewData;
+    const base = { confidence: 0, detail: {}, source: null, record: null };
+    const env = { ...ov.environment, validation: { ...ov.environment.validation!, fields: { ...ov.environment.validation!.fields,
+      install_type: { key: "install_type", label: "Installation Type", value: "Appliance Install", display: "Appliance Install", source: "log_qradar_info.20261217.txt", record: "Install type is 'appliance'", confidence: 0.85, status: "validated", reason: null, state: "Validated", detail: { section: "MYVER" } },
+      platform: { ...base, key: "platform", label: "Platform", value: null, display: "Not Available", status: "unvalidated", state: "Insufficient Evidence", reason: "No SMBIOS output was collected." },
+      hypervisor: { ...base, key: "hypervisor", label: "Hypervisor", value: null, display: "Not Determined", status: "unvalidated", state: "Insufficient Evidence", reason: "No explicit hypervisor identification was found." } } } };
+    mockApi({ [`GET /api/assessments/${AID}/overview`]: { ...ov, environment: env } }); renderApp(`/assessments/${AID}/overview`);
+    const row = await screen.findByTestId("env-Installation type");
+    expect(row).toHaveTextContent("Appliance Install");
+    expect(row).not.toHaveTextContent("Unable To Validate");
+    const ev = screen.getByTestId("evidence-install_type");
+    expect(ev).toHaveTextContent("View Source Evidence");
+    expect(ev).toHaveTextContent("log_qradar_info.20261217.txt");
+    expect(ev).toHaveTextContent("MYVER");
+    expect(ev).toHaveTextContent("Install type is 'appliance'");
+    expect(screen.getByTestId("env-Platform")).toHaveTextContent("Not Available");
+    expect(screen.getByTestId("env-reason-Platform")).toHaveTextContent("No SMBIOS output was collected.");
+    expect(screen.getByTestId("env-Hypervisor")).toHaveTextContent("Not Determined");
+    expect(screen.getByTestId("env-reason-Hypervisor")).toHaveTextContent("No explicit hypervisor identification");
+    expect(screen.getByTestId("env-Platform")).not.toHaveTextContent(/%/);
+  });
 });

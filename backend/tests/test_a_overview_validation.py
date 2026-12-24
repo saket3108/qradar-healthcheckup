@@ -394,7 +394,7 @@ def test_environment_fields_from_the_real_file_layout(tmp_path):
     assert F["os"]["value"].startswith("Red Hat Enterprise Linux release 8.10")
     assert F["install_type"]["value"] == "Software Install" and "deployment.xml" in F["install_type"]["source"] and "license_key" in F["install_type"]["source"]
     assert F["platform"]["value"] == "Virtual Machine" and "virtio" in F["platform"]["record"]
-    assert F["hypervisor"]["value"] is None and F["hypervisor"]["display"] == "Unable to Determine"       # QEMU-compatible hardware alone does not name KVM
+    assert F["hypervisor"]["value"] is None and F["hypervisor"]["display"] == "Not Determined"       # QEMU-compatible hardware alone does not name KVM
     assert F["version"]["value"] == "7.6.0"
 
 
@@ -402,8 +402,12 @@ def test_install_type_and_platform_are_not_guessed_without_evidence(tmp_path):
     dep, managed, topo = _scenario()
     dep["hosts"][0]["appliance_code"] = None
     v = val.build_overview_validation(topo=topo, dep=dep, mh_rows=managed, ver={}, evidence={}, dfiles={}, lic={})
-    for k in ("install_type", "platform", "build", "os", "fix_pack", "version"):
+    for k in ("build", "os", "fix_pack", "version"):
         assert v["fields"][k]["display"] == "Unable To Validate" and v["fields"][k]["value"] is None, k
+    # install type / platform say why nothing is shown instead of a generic "Unable To Validate"
+    assert v["fields"]["install_type"]["display"] == "Not Determined" and v["fields"]["install_type"]["state"] == "Insufficient Evidence"
+    assert v["fields"]["platform"]["display"] == "Not Available" and v["fields"]["platform"]["reason"]
+    assert all(v["fields"][k]["value"] is None for k in ("install_type", "platform"))
 
 
 def test_dmidecode_wins_and_identifies_vmware_and_bare_metal(tmp_path):
@@ -419,7 +423,7 @@ def test_vm_serial_alone_is_a_virtual_machine_with_no_named_hypervisor():
     d = hv.discover(topo, {}, {"capabilities": [CAPS]}, "7")
     plat, hyp = val.virtualization_fields(d)
     assert plat["value"] == "Virtual Machine" and plat["confidence"] == 0.8
-    assert hyp["value"] is None and hyp["display"] == "Unable to Determine" and "does not name the hypervisor" in hyp["reason"]
+    assert hyp["value"] is None and hyp["display"] == "Not Determined" and "does not name the hypervisor" in hyp["reason"]
 
 
 def test_conflicting_install_evidence_is_not_shown(tmp_path):

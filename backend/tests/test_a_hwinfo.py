@@ -177,7 +177,7 @@ def hw_model(tmp_path_factory):
 def test_env_rows_show_virtualization_and_hardware_type_apart_from_hypervisor(hw_model):
     rows = dict(deploy_lic.env_rows(hw_model))
     assert rows["Virtualization technology"].startswith("Mixed (AMD-V, VT-x)") and rows["Hardware type"].startswith("Mixed (xx24, xx29)")
-    assert rows["Hypervisor"] == "Unable to Determine"
+    assert rows["Hypervisor"] == "Not Determined"
     assert [r[0] for r in deploy_lic.env_rows(hw_model)].index("Virtualization technology") == [r[0] for r in deploy_lic.env_rows(hw_model)].index("Hypervisor") + 1
 
 

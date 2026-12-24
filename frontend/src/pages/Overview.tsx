@@ -18,19 +18,45 @@ const Row = ({ k, v }: { k: string; v: React.ReactNode }) => (
   <div className="flex items-center justify-between gap-3 border-b py-2 text-sm last:border-0"><span className="text-muted-foreground">{k}</span><span className="text-right font-medium">{v ?? "—"}</span></div>
 );
 
-const CONF_TONE = (c: number) => (c >= 0.9 ? "ok" : c >= 0.7 ? "medium" : "neutral");
+const STATE_TONE: Record<string, "ok" | "critical" | "neutral"> = { Validated: "ok", "Conflicting Evidence": "critical", "Insufficient Evidence": "neutral", "Not Available": "neutral" }
 
-/** One validated field. A value is rendered only when the Data Confidence Engine validated it; otherwise the reason is shown. */
+type Hit = { source?: string; record?: string; value?: string; kind?: string; collected?: string | null }
+const hits = (f: ValidatedField, k: "conflicts" | "evidence"): Hit[] => (Array.isArray(f.detail?.[k]) ? (f.detail[k] as Hit[]) : [])
+
+/** "View Source Evidence": the file, section and exact line a validated value was read from; for conflicting evidence every disagreeing record is kept. */
+function EvidenceView({ f }: { f?: ValidatedField }) {
+  if (!f || !(f.status === "validated" || f.state === "Conflicting Evidence") || !(f.source || f.record)) return null;
+  const section = f.detail?.section ? String(f.detail.section) : null;
+  const all = [...hits(f, "conflicts"), ...hits(f, "evidence")];
+  return (
+    <details className="mt-1 text-xs text-muted-foreground" data-testid={`evidence-${f.key}`}>
+      <summary className="cursor-pointer select-none">View Source Evidence</summary>
+      <div className="mt-1 space-y-0.5 pl-3">
+        {f.source && <div>Source file: <span className="break-all font-mono">{f.source}</span></div>}
+        {section && <div>Section: <span className="font-mono">{section}</span></div>}
+        {f.record && <div>Record: <span className="break-all font-mono">{f.record}</span></div>}
+        {all.length > 1 || f.state === "Conflicting Evidence" ? all.map((h, i) => <div key={i}>{h.value ? `'${h.value}'` : h.kind}: <span className="break-all font-mono">{h.record}</span> <span className="opacity-70">({h.source}{h.collected ? `, collected ${h.collected}` : ""})</span></div>) : null}
+      </div>
+    </details>
+  );
+}
+
+/** One validated field. A value is rendered only when the Data Confidence Engine validated it; otherwise the field-level state and the reason are shown. */
 function VRow({ f, k }: { f?: ValidatedField; k: string }) {
   const ok = f?.status === "validated";
-  const tip = f ? `Source: ${f.source ?? "none"}${f.record ? `\nRecord: ${f.record}` : ""}\nConfidence: ${Math.round(f.confidence * 100)}%\nStatus: ${f.status}${f.reason ? `\nReason: ${f.reason}` : ""}` : "No validation data";
+  const state = f?.state ?? (ok ? "Validated" : "Insufficient Evidence");
+  const tip = f ? `Source: ${f.source ?? "none"}${f.record ? `\nRecord: ${f.record}` : ""}\nStatus: ${state}${f.reason ? `\nReason: ${f.reason}` : ""}` : "No validation data";
   return (
-    <div className="flex items-center justify-between gap-3 border-b py-2 text-sm last:border-0" title={tip} data-testid={`env-${k}`}>
-      <span className="text-muted-foreground">{k}</span>
-      <span className="flex items-center gap-2 text-right font-medium">
-        {ok ? f!.display : <span className="text-muted-foreground">{UNABLE}</span>}
-        {ok && <Badge tone={CONF_TONE(f!.confidence)}>{Math.round(f!.confidence * 100)}%</Badge>}
-      </span>
+    <div className="border-b py-2 text-sm last:border-0" title={tip} data-testid={`env-${k}`}>
+      <div className="flex items-center justify-between gap-3">
+        <span className="text-muted-foreground">{k}</span>
+        <span className="flex items-center gap-2 text-right font-medium">
+          {ok ? f!.display : <span className="text-muted-foreground">{f?.display ?? UNABLE}</span>}
+          {f && (!ok || f.state) && <Badge tone={STATE_TONE[state] ?? "neutral"}>{state}</Badge>}
+        </span>
+      </div>
+      {!ok && f?.reason && <p className="mt-1 text-xs text-muted-foreground" data-testid={`env-reason-${k}`}>Reason: {f.reason}</p>}
+      <EvidenceView f={f} />
     </div>
   );
 }
@@ -53,14 +79,18 @@ const VIRT_TONE: Record<string, "ok" | "medium" | "critical" | "neutral"> = { Co
 function HypervisorRow({ f, v }: { f?: ValidatedField; v?: Virtualization }) {
   const ok = f?.status === "validated";
   const val = v?.summary.validation;
-  const tip = f ? `Source: ${f.source ?? "none"}${f.record ? `\nEvidence: ${f.record}` : ""}${f.reason ? `\nReason: ${f.reason}` : ""}` : "No validation data";
+  const tip = f ? `Source: ${f.source ?? "none"}${ok && f.record ? `\nEvidence: ${f.record}` : ""}${f.reason ? `\nReason: ${f.reason}` : ""}` : "No validation data";
   return (
-    <div className="flex items-center justify-between gap-3 border-b py-2 text-sm last:border-0" title={tip} data-testid="env-Hypervisor">
-      <span className="text-muted-foreground">Hypervisor</span>
-      <span className="flex items-center gap-2 text-right font-medium">
-        {ok ? f!.display : <span className="text-muted-foreground">{v?.summary.hypervisor ?? "Unable to Determine"}</span>}
-        {val && <Badge tone={VIRT_TONE[val] ?? "neutral"}>{val}</Badge>}
-      </span>
+    <div className="border-b py-2 text-sm last:border-0" title={tip} data-testid="env-Hypervisor">
+      <div className="flex items-center justify-between gap-3">
+        <span className="text-muted-foreground">Hypervisor</span>
+        <span className="flex items-center gap-2 text-right font-medium">
+          {ok ? f!.display : <span className="text-muted-foreground">{f?.display ?? v?.summary.hypervisor ?? "Unable to Determine"}</span>}
+          {val && <Badge tone={VIRT_TONE[val] ?? "neutral"}>{val}</Badge>}
+        </span>
+      </div>
+      {!ok && f?.reason && <p className="mt-1 text-xs text-muted-foreground" data-testid="env-reason-Hypervisor">Reason: {f.reason}</p>}
+      <EvidenceView f={f} />
     </div>
   );
 }
@@ -91,6 +121,8 @@ function VirtualizationDetails({ v }: { v?: Virtualization }) {
               {h.evidence.length ? h.evidence.map((x, i) => <span key={i} className="block pl-3">{x.method}: {x.record} <span className="opacity-70">({x.source})</span></span>)
                 : <span className="block pl-3">No virtualization evidence for this host was found in the bundle.</span>}
               {Object.entries(h.hw_sources ?? {}).filter(([k]) => k !== "cpu_topology").map(([k, x]) => <span key={`hw-${k}`} className="block pl-3">{k === "hardware_class" ? "Hardware class" : "Virtualization technology"}: {x.record} <span className="opacity-70">({x.source}, section {x.section}, validated)</span></span>)}
+              {["install_type", "appliance_type"].filter((k) => h.identity?.[k]).map((k) => <span key={`id-${k}`} className="block pl-3" data-testid={`virt-id-${k}-${h.hostname}`}>{k === "install_type" ? "Install type" : "Appliance type"}: {h.identity![k]!.value} <span className="opacity-70">({h.identity![k]!.source}, section {h.identity![k]!.section}, validated)</span></span>)}
+              {Object.entries(h.identity_conflicts ?? {}).map(([k, rows]) => <span key={`ic-${k}`} className="block pl-3 text-red-500">Conflicting {k.replace("_", " ")}: {rows.map((r) => `'${r.value}' in ${r.source}${r.collected ? ` (${r.collected})` : ""}`).join("; ")}</span>)}
               {h.conflicts.map((c, i) => <span key={`c${i}`} className="block pl-3 text-red-500">Conflict: {c}</span>)}
               {h.reason && h.hypervisor === "Unable to Determine" && <span className="block pl-3">{h.reason}</span>}
               {h.note && <span className="block pl-3">{h.note}</span>}

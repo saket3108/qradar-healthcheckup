@@ -30,15 +30,22 @@ def _norm(s: Any) -> str:
     return str(s or "").strip().lower()
 
 
+EVIDENCE_STATES = ("Validated", "Conflicting Evidence", "Not Available", "Insufficient Evidence")
+NOT_DETERMINED = "Not Determined"
+
+
 def field(key: str, label: str, value: Any = None, *, source: str | None = None, record: str | None = None, confidence: float = 0.0,
-          status: str | None = None, reason: str | None = None, missing_text: str = UNABLE, detail: dict[str, Any] | None = None) -> dict[str, Any]:
-    """Build one field.  ``status`` defaults to validated when a value exists with confidence >= MIN_CONFIDENCE, else unvalidated."""
+          status: str | None = None, reason: str | None = None, missing_text: str = UNABLE, detail: dict[str, Any] | None = None,
+          state: str | None = None) -> dict[str, Any]:
+    """Build one field.  ``status`` defaults to validated when a value exists with confidence >= MIN_CONFIDENCE, else unvalidated.
+    ``state`` is the field-level evidence state shown to the user (Validated / Conflicting Evidence / Not Available / Insufficient Evidence)."""
     if status is None:
         status = VALIDATED if value not in (None, "") and confidence >= MIN_CONFIDENCE else UNVALIDATED
     ok = status == VALIDATED
     return {"key": key, "label": label, "value": value if ok else None, "display": str(value) if ok else missing_text,
             "source": source, "record": record, "confidence": round(confidence, 2) if ok else round(min(confidence, 0.69), 2),
-            "status": status, "reason": None if ok else (reason or "no validated source"), "detail": detail or {}}
+            "status": status, "reason": None if ok else (reason or "no validated source"), "detail": detail or {},
+            "state": "Validated" if ok else (state or ("Not Available" if status == UNAVAILABLE else "Insufficient Evidence"))}
 
 
 # ------------------------------------------------------------------ hosts
@@ -140,9 +147,20 @@ def pick_hardware(evidence: dict[str, Any], console: dict[str, Any] | None) -> d
 
 
 def install_type(console: dict[str, Any] | None, dep: dict[str, Any] | None, dfiles: dict[str, Any] | None,
-                 lic_records: list[dict[str, Any]], hw: dict[str, Any]) -> dict[str, Any]:
+                 lic_records: list[dict[str, Any]], hw: dict[str, Any], info: dict[str, Any] | None = None) -> dict[str, Any]:
+    """``info`` is the Console's own ``log_qradar_info`` record (``hwinfo.host_record``): its MYVER ``Install type is '...'`` line is explicit evidence."""
     cid = _norm((console or {}).get("id"))
     ev: list[tuple[str, str, str]] = []                 # (kind, source, record)
+    info = info or {}
+    clash = (info.get("identity_conflicts") or {}).get("install_type")
+    if clash:                                            # two files of the Console disagree: keep both, pick neither
+        listed = "; ".join(f"'{c['value']}' in {c['source']} (collected {c.get('collected') or 'date unknown'})" for c in clash)
+        return field("install_type", "Installation Type", None, source=clash[0]["source"], record=clash[0]["record"], state="Conflicting Evidence",
+                     missing_text="Conflicting Evidence", reason=f"The Console's log_qradar_info files disagree: {listed}.",
+                     detail={"section": clash[0]["section"], "conflicts": clash})
+    mv = (info.get("identity") or {}).get("install_type")
+    if mv:
+        ev.append((mv["value"].strip().lower(), mv["source"], mv["record"]))
     for h in (dep or {}).get("hosts") or []:
         if _norm(h.get("id")) == cid and _norm(h.get("appliance_code")) == "software":
             ev.append(("software", "deployment.xml", f"managedHost id={h.get('id')} applianceType=software"))
@@ -161,15 +179,22 @@ def install_type(console: dict[str, Any] | None, dep: dict[str, Any] | None, dfi
         if hw.get("virtual"):
             return field("install_type", "Installation Type", "Virtual Appliance", source=hw["source"], record="; ".join(hw.get("evidence") or [])[:160],
                          confidence=min(hw.get("confidence", 0.75), 0.8))
-        return field("install_type", "Installation Type", None, reason="no applianceType, licence identity or hardware evidence identifies the install type in the bundle")
-    if "software" in kinds and "hardware" in kinds:
-        return field("install_type", "Installation Type", None, source="deployment/licence vs hardware", confidence=0.5,
-                     reason="sources disagree: software install indicators and a physical hardware vendor were both found")
-    kind = "software" if "software" in kinds else "hardware"
-    hits = [e for e in ev if e[0] == kind]
-    n_src = len({s for _, s, _ in hits})
-    label = "Software Install" if kind == "software" else "Hardware Appliance"
-    return field("install_type", "Installation Type", label, source=" + ".join(sorted({s for _, s, _ in hits})), record=hits[0][2], confidence=0.95 if n_src >= 2 else 0.85)
+        return field("install_type", "Installation Type", None, missing_text=NOT_DETERMINED,
+                     reason="No 'Install type' line in a log_qradar_info MYVER section, and no applianceType, licence identity or SMBIOS manufacturer, identifies the install type in the bundle.")
+    if "software" in kinds and kinds - {"software"}:
+        other = sorted(kinds - {"software"})
+        return field("install_type", "Installation Type", None, source="deployment/licence vs hardware", confidence=0.5, state="Conflicting Evidence",
+                     missing_text="Conflicting Evidence", reason=f"Sources disagree: software install indicators and {', '.join(other)} evidence were both found.",
+                     detail={"evidence": [{"kind": k, "source": s, "record": r} for k, s, r in ev]})
+    kind = "software" if "software" in kinds else "hardware" if "hardware" in kinds else sorted(kinds)[0]
+    n_src = len({s for _, s, _ in ev})
+    # An explicit 'appliance' install is not by itself physical or virtual: only SMBIOS / PCI evidence says which.
+    label = ("Software Install" if kind == "software" else "Hardware Appliance" if kind == "hardware" else
+             "Virtual Appliance" if kind == "appliance" and hw.get("virtual") else "Appliance Install" if kind == "appliance" else kind.title())
+    return field("install_type", "Installation Type", label, source=" + ".join(sorted({s for _, s, _ in ev})), record=ev[0][2],
+                 confidence=0.95 if n_src >= 2 else 0.85,
+                 detail={"section": mv["section"] if mv and ev[0][1] == mv["source"] else None, "host": (console or {}).get("hostname"),
+                         "evidence": [{"kind": k, "source": s, "record": r} for k, s, r in ev]})
 
 
 def hardware_fields(disc: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -196,12 +221,22 @@ def virtualization_fields(disc: dict[str, Any]) -> tuple[dict[str, Any], dict[st
     conf = {hv.CONFIRMED: 0.95, hv.INFERRED: 0.85}
     pconf = min((conf.get(h["validation"], 0.8) if h["platform"] == hv.VM else 0.9) for h in known) if known else 0.0
     detail = {"validation": s["validation"], "mixed": s["mixed"], "hosts_total": s["hosts_total"], "hosts_determined": s["hosts_determined"]}
-    plat = field("platform", "Platform", s["platform"] if known else None, source=s["source"], record=s["record"], confidence=pconf, detail=detail,
-                 reason="no SMBIOS, systemd-detect-virt, virt-what, lscpu, hostnamectl, dmesg or hardware-serial evidence identifies the platform in the bundle")
+    clash = bool(s["conflicts"]) and not known
+    state = "Conflicting Evidence" if clash else "Insufficient Evidence"
+    plat = field("platform", "Platform", s["platform"] if known else None, source=s["source"], record=s["record"], confidence=pconf, state=state,
+                 missing_text="Conflicting Evidence" if clash else "Not Available",
+                 detail={**detail, "conflicts": s["conflicts"], "per_host_reasons": s["reason"]},
+                 reason="Conflicting platform evidence was found; none was selected." if clash else
+                 "No SMBIOS, systemd-detect-virt, virt-what, hostnamectl or dmesg output was collected; the appliance type, hardware class and CPU flags "
+                 "do not show whether the host is physical, virtual or cloud.")
     named = [h for h in hosts if h["hypervisor"] != hv.UNKNOWN]
     hconf = min(conf.get(h["validation"], 0.9) if h["hypervisor"] != hv.NOT_APPLICABLE else 0.9 for h in named) if named else 0.0
-    hyp = field("hypervisor", "Hypervisor", s["hypervisor"] if named else None, source=s["source"], record=s["record"], confidence=hconf, missing_text=hv.UNKNOWN,
-                reason=s["reason"] or "no collected evidence names the hypervisor", detail={**detail, "conflicts": s["conflicts"]})
+    hclash = bool(s["conflicts"]) and not named
+    hyp = field("hypervisor", "Hypervisor", s["hypervisor"] if named else None, source=s["source"], record=s["record"], confidence=hconf, missing_text=NOT_DETERMINED,
+                state="Conflicting Evidence" if hclash else "Insufficient Evidence",
+                reason=(s["reason"] if (s["conflicts"] or known) else None) or "No explicit hypervisor identification (SMBIOS manufacturer / product, systemd-detect-virt, virt-what, "
+                "dmesg or an lscpu 'Hypervisor vendor' line) was found in the collected files. VT-x or a missing 'hypervisor' CPU flag does not name a hypervisor.",
+                detail={**detail, "conflicts": s["conflicts"], "per_host_reasons": s["reason"]})
     return plat, hyp
 
 
@@ -471,8 +506,9 @@ def build_overview_validation(*, topo: dict[str, Any], dep: dict[str, Any] | Non
 
     # install type / platform
     hw = pick_hardware(evidence, console)
-    F["install_type"] = install_type(console, dep, dfiles, lic.get("licenses") or [], hw)
     disc = hwinfo.attach(hv.discover(topo, evidence, dfiles, hosts["console_id"]), evidence)
+    console_info = next((h for h in disc["hosts"] if h.get("host_id") == hosts["console_id"]), None) if hosts["console_id"] else None
+    F["install_type"] = install_type(console, dep, dfiles, lic.get("licenses") or [], hw, console_info)
     F["platform"], F["hypervisor"] = virtualization_fields(disc)
     F["virtualization_technology"], F["hardware_class"] = hardware_fields(disc)
 

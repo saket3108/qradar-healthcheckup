@@ -27,7 +27,11 @@ export type ValidationStatus = "validated" | "unvalidated" | "unavailable"
 export interface ValidatedField {
   key: string; label: string; value: string | number | null; display: string; source: string | null; record: string | null; confidence: number
   status: ValidationStatus; reason: string | null; detail: Record<string, unknown>
+  /** Field-level evidence state: Validated / Conflicting Evidence / Not Available / Insufficient Evidence. */
+  state?: EvidenceState
 }
+export type EvidenceState = "Validated" | "Conflicting Evidence" | "Not Available" | "Insufficient Evidence"
+export interface IdentityEntry { value: string; source: string; section: string; record: string; collected: string | null }
 export interface HostValidation {
   detected: number; console: number; app_hosts: number; managed: number | null; result: "PASS" | "WARN" | "FAIL"; reasons: string[]; corrections: string[]
   sources: { source: string; hosts: number; consoles: string[]; partial?: boolean }[]; confidence: number
@@ -40,6 +44,8 @@ export interface HostVirtualization {
   hostname: string | null; ip: string | null; role: string | null; host_id: string | number | null; platform: string; hypervisor: string; validation: VirtValidation
   reason: string | null; note: string | null; conflicts: string[]; source: string | null; method: string | null; record: string | null; evidence: VirtEvidence[]
   virtualization_technology?: string | null; hardware_class?: string | null; cpu_topology?: CpuTopology | null; hw_sources?: Record<string, HwSource>
+  /** Per-host install type / appliance type / HA identity read from that host's own log_qradar_info. */
+  identity?: Record<string, IdentityEntry>; identity_conflicts?: Record<string, IdentityEntry[]>
 }
 export interface CpuTopology { cpus?: number; model?: string; sockets?: number; cores_per_socket?: number; threads_per_core?: number }
 export interface HwSource { source: string; section: string; record: string }
@@ -433,7 +439,7 @@ export interface PerformanceResp { hosts: Record<string, PerfHost>; assessments:
 export interface ChatMsg { id?: number; role: "user" | "assistant"; content: string; meta?: { intent?: string; references?: unknown[] } | null; created_at?: string }
 export interface ReportConfig { customer_name: string | null; consultant_name: string | null; title: string; sections: string[]; notes: string; classification: string; next_steps: string[]; comments: Record<string, string>; full_log_source_inventory?: boolean
   coalescing_summary?: boolean; coalescing_high_risk?: boolean; coalescing_recommendations?: boolean; include_legal?: boolean }
-export interface LegalTemplate { id: string; name: string; title: string; template_version: string; year: number; approved: boolean; approval_status: string; approved_by: string | null; approval_label: string; status_note: string | null; paragraphs: string[] }
+export interface LegalTemplate { id: string; name: string; title: string; template_version: string; year: number; approved: boolean; approval_status: string; approved_by: string | null; approval_label: string; paragraphs: string[] }
 export interface ReportConfigResp { config: ReportConfig; has_logo: boolean; available_sections: { key: string; label: string }[]; protected_sections?: Record<string, number>; legal?: LegalTemplate }
 export interface ExportRow { id: string; format: "pdf" | "docx" | "pptx"; report_type?: "executive" | "detailed" | null; size: number; created_at: string; created_by: string | null; download: string }
 export interface AuditRow { id: number; ts: string; user: string | null; action: string; assessment_id: string | null; target: string | null; detail: unknown; ip: string | null }

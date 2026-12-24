@@ -488,6 +488,7 @@ def collect_misc(idx: FileIndex) -> dict[str, Any]:
 
 _EVIDENCE_FILES: tuple[tuple[str, str, Any], ...] = (
     ("myver", r"(^|/)(.*myver.*|opt/qradar/bin/myver.*|system_info/.*|.*qradar_version.*|.*about.*)$", envinfo.parse_myver_text),
+    ("myver", r"(^|/)log_qradar_info[^/]*\.(txt|log)$", hwinfo_an.parse_qradar_info_version),   # the SYSTEM INFO / MYVER sections of get_logs, per host tree
     ("nva", r"(^|/)opt/qradar/conf/nva\.conf$", envinfo.parse_nva_conf),
     ("install", r"(^|/)var/log/(install\.log|qradar_setup\.log|qradar_netsetup\.log|setup-[^/]+/.*\.log)$", envinfo.parse_install_log),
     ("versionfile", r"(^|/)(VERSION|qradar_version|build_info|buildinfo|qradar-release|version\.conf|etc/qradar-release|about\.txt|about\.log|system_info/about)$", envinfo.parse_version_file),
