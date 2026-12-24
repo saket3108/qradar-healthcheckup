@@ -261,3 +261,18 @@ def outdated_licensing_jobs() -> list[str]:
                 a.status = "queued"
                 ids.append(a.id)
     return ids
+
+
+def outdated_environment_jobs() -> list[str]:
+    """Completed assessments whose stored Overview environment block was built by an older extraction (``validation.ENV_REV``).  They are
+    re-processed from their stored package (no new upload) so the corrected MYVER / LSCPU values appear; unrelated results are recomputed from the same data."""
+    from app.analysis.validation import ENV_REV
+    ids: list[str] = []
+    with session_scope() as db:
+        for a in db.scalars(select(Assessment).where(Assessment.status == "completed")):
+            row = db.scalar(select(AssessmentData).where(AssessmentData.assessment_id == a.id, AssessmentData.key == "a_environment"))
+            usable = (_workdir(a.id) / "tables.json").exists() and (_workdir(a.id) / "extracted").is_dir() and Path(a.source_path).exists()
+            if usable and row is not None and ((row.data or {}).get("validation") or {}).get("rev") != ENV_REV:
+                a.status = "queued"
+                ids.append(a.id)
+    return ids

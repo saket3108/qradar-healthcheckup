@@ -129,7 +129,7 @@ def build_payload(model: dict[str, Any]) -> dict[str, Any]:
         "environment": {"rows": deploy_lic.env_rows(model), "version": deploy_lic.vtext(model, "version"), "deployment_type": deploy_lic.vtext(model, "deployment_type"),
                         "hosts": deploy_lic.vtext(model, "detected_hosts"), "install_type": deploy_lic.state_text(model, "install_type"),
                         "platform": deploy_lic.state_text(model, "platform"), "hypervisor": deploy_lic.hypervisor_text(model), "virt": deploy_lic.virt_host_rows(model),
-                        "virt_note": deploy_lic.virt_note(model) or "", "audit": deploy_lic.audit_rows(model)},
+                        "audit": deploy_lic.audit_rows(model)},
         "nodes": [{"hostname": n.get("hostname") or "", "role": n.get("role"), "cpu": n.get("cpu_cores"), "ram": _gb(n.get("memory_bytes")), "disk": _gb(n.get("disk_bytes"))} for n in model["topology"].get("nodes", [])],
         "deployment": {"image_ratio": aw / ah, "arch_summary": arch_diagram.architecture_summary(model["topology"]), "summary": deploy_lic.deployment_summary_rows(model["topology"]), "ha": deploy_lic.ha_assessment_rows(model["topology"]), "host_header": deploy_lic.host_table(model["topology"])[0],
                        "hosts": deploy_lic.host_table(model["topology"])[1],

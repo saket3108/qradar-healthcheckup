@@ -45,10 +45,12 @@ async def lifespan(app: FastAPI):
         if n:
             log.info("Removed %d export(s) older than %d days", n, s.export_retention_days)
     from app.pipeline import dispatch
-    from app.pipeline.runner import outdated_licensing_jobs, recover_stale_jobs
+    from app.pipeline.runner import outdated_environment_jobs, outdated_licensing_jobs, recover_stale_jobs
 
     for aid in recover_stale_jobs():     # resume jobs interrupted by a crash/restart
         dispatch.enqueue(aid)
+    for aid in outdated_environment_jobs():  # re-process stored packages whose Overview environment was extracted by an older release
+        dispatch.enqueue(aid, "deployment")
     for aid in outdated_licensing_jobs():  # recompute licensing analysis stored by an older release
         dispatch.enqueue(aid, "licensing")
     from app.analysis import app_reco_refresh, dbstats_refresh

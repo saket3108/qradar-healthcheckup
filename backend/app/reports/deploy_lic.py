@@ -246,21 +246,15 @@ def vtext(model: dict[str, Any], key: str) -> str:
 
 
 def state_text(model: dict[str, Any], key: str) -> str:
-    """Validated display text, or - for a field whose evidence is missing or contradictory - its state and the reason, e.g.
-    "Not Available (No SMBIOS ... was collected)"; legacy data without a validation block reads "Unable To Validate"."""
+    """Validated display text, or the field's plain unavailable text ("Not Available"); legacy data without a validation block reads "Unable To Validate"."""
     f = _fields(model).get(key)
-    if not f:
-        return UNABLE
-    if f.get("status") == "validated":
-        return f["display"]
-    why = str(f.get("reason") or "").strip()
-    return f"{f['display']} ({why[:220].rstrip('. ')})" if why else str(f["display"])
+    return str(f["display"]) if f else UNABLE
 
 
 def hw_text(model: dict[str, Any], key: str) -> str:
-    """CPU virtualization technology / QRadar hardware class; "Not Available in Bundle" when log_qradar_info did not provide it."""
+    """CPU virtualization technology / QRadar hardware class; "Not Available" when log_qradar_info did not provide it."""
     f = _fields(model).get(key)
-    return f["display"] if f and f.get("status") == "validated" else NOT_IN_BUNDLE_HW
+    return f["display"] if f and f.get("status") == "validated" else "Not Available"
 
 
 def hypervisor_text(model: dict[str, Any]) -> str:
@@ -278,12 +272,18 @@ def virt_host_rows(model: dict[str, Any]) -> list[list[str]]:
     rows = []
     for h in virtualization(model).get("hosts") or []:
         ev = f"{h['method']}: {h['record']}"[:60] if h.get("method") and h.get("record") else "No hypervisor evidence in the bundle"
-        rows.append([str(h.get("hostname") or "-"), role_name(h.get("role")), h.get("platform") or "Unable to Determine", h.get("hypervisor") or "Unable to Determine",
+        rows.append([str(h.get("hostname") or "-"), role_name(h.get("role")), _na(h.get("platform")), _na(h.get("hypervisor")),
                      h.get("virtualization_technology") or NOT_IN_BUNDLE_HW, h.get("hardware_class") or NOT_IN_BUNDLE_HW, ev])
     return rows
 
 
-NOT_IN_BUNDLE_HW = "Not Available in Bundle"
+NOT_IN_BUNDLE_HW = "Not Available"
+
+
+def _na(v: Any) -> str:
+    return "Not Available" if not v or v == "Unable to Determine" else str(v)
+
+
 VIRT_HEADER = ["Host", "Role", "Platform", "Hypervisor", "Virtualization", "Hardware Type", "Evidence"]
 
 

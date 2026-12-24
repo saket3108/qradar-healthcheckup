@@ -64,10 +64,10 @@ def test_3_missing_virtualization_reads_not_available_in_bundle(tmp_path):
     h = host(d, "Console01")
     assert h["virtualization_technology"] is None and h["hardware_class"] is None
     vt, hc = val.hardware_fields(d)
-    assert vt["display"] == "Not Available in Bundle" and hc["display"] == "Not Available in Bundle"
+    assert vt["display"] == "Not Available" and hc["display"] == "Not Available"
     assert "disabled" not in vt["display"].lower() and vt["status"] != "validated"
     nothing = full(tmp_path / "n", {"x.log": "-"})
-    assert val.hardware_fields(nothing)[0]["display"] == "Not Available in Bundle"
+    assert val.hardware_fields(nothing)[0]["display"] == "Not Available"
 
 
 def test_4_each_host_gets_its_own_values(tmp_path):
@@ -177,7 +177,7 @@ def hw_model(tmp_path_factory):
 def test_env_rows_show_virtualization_and_hardware_type_apart_from_hypervisor(hw_model):
     rows = dict(deploy_lic.env_rows(hw_model))
     assert rows["Virtualization technology"].startswith("Mixed (AMD-V, VT-x)") and rows["Hardware type"].startswith("Mixed (xx24, xx29)")
-    assert rows["Hypervisor"] == "Not Determined"
+    assert rows["Hypervisor"] == "Not Available"
     assert [r[0] for r in deploy_lic.env_rows(hw_model)].index("Virtualization technology") == [r[0] for r in deploy_lic.env_rows(hw_model)].index("Hypervisor") + 1
 
 

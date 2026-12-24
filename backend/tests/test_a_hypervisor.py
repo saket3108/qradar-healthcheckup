@@ -170,7 +170,7 @@ def test_overview_fields_for_physical_unknown_and_mixed(tmp_path):
     plat, hyp = val.virtualization_fields(find(tmp_path, {"system_info/dmidecode.txt": DMI_DELL}))
     assert (plat["display"], hyp["display"]) == ("Physical Appliance", "Not Applicable") and hyp["status"] == "validated"
     plat, hyp = val.virtualization_fields(find(tmp_path / "u", {"x.log": "-"}))
-    assert plat["status"] != "validated" and hyp["display"] == "Not Determined" and hyp["status"] != "validated"
+    assert plat["status"] != "validated" and hyp["display"] == "Not Available" and hyp["status"] != "validated"
     mixed = find(tmp_path / "m", {"system_info/dmidecode.txt": DMI_VMWARE, "logs_EP01_20260101_aa/system_info/dmidecode.txt": DMI_HYPERV}, [CONSOLE, EP])
     plat, hyp = val.virtualization_fields(mixed)
     assert hyp["display"] == "Mixed Environment" and plat["display"] == "Virtual Machine"
@@ -282,10 +282,10 @@ def test_pdf_docx_pptx_all_show_the_hypervisor_and_host_breakdown(mixed_model):
         assert "VMware" in text and "KVM" in text and "Not Applicable" in text
 
 
-def test_reports_say_unable_to_determine_without_inventing_a_vendor(tmp_path):
+def test_reports_say_not_available_without_inventing_a_vendor(tmp_path):
     m = _model_with(find(tmp_path, {"x.log": "-"}, [CONSOLE, EP]), [CONSOLE, EP])
     for text in (_pdf_text(m), _docx_text(m), _pptx_text(m)):
-        assert "Unable to Determine" in text
+        assert "Not Available" in text and "Unable to Determine" not in text
         assert not re.search(r"Hypervisor\s+(VMware|KVM|Microsoft Hyper-V|Xen)", text)
 
 

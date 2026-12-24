@@ -97,7 +97,7 @@ def test_myver_install_type_software(tmp_path):
 
 def test_install_type_without_any_evidence_is_not_determined_with_a_reason(tmp_path):
     f = _ov(ev(tmp_path, {"log_qradar_info.1.txt": qinfo(None)}))["fields"]["install_type"]
-    assert f["status"] != "validated" and f["display"] == "Not Determined" and f["state"] == "Insufficient Evidence" and "Install type" in f["reason"]
+    assert f["status"] != "validated" and f["display"] == "Not Available" and f["state"] == "Insufficient Evidence" and "Install type" in f["reason"]
 
 
 def test_installation_type_deployment_type_and_platform_are_separate_concepts(tmp_path):
@@ -116,7 +116,7 @@ def test_vtx_hardware_class_and_appliance_code_do_not_name_a_platform_or_hypervi
     assert F["virtualization_technology"]["display"].startswith("VT-x") and F["hardware_class"]["display"].startswith("xx48")
     assert F["platform"]["value"] is None and F["platform"]["display"] == "Not Available" and F["platform"]["state"] == "Insufficient Evidence"
     assert "physical, virtual or cloud" in F["platform"]["reason"]
-    assert F["hypervisor"]["value"] is None and F["hypervisor"]["display"] == "Not Determined" and "No explicit hypervisor identification" in F["hypervisor"]["reason"]
+    assert F["hypervisor"]["value"] is None and F["hypervisor"]["display"] == "Not Available" and "No explicit hypervisor identification" in F["hypervisor"]["reason"]
 
 
 def test_appliance_install_with_dell_smbios_is_a_hardware_appliance(tmp_path):
@@ -215,15 +215,15 @@ def test_env_rows_match_the_overview_api_fields(report_model):
     m, v = report_model
     rows = dict(deploy_lic.env_rows(m))
     assert rows["Installation type"] == v["fields"]["install_type"]["display"] == "Appliance"
-    assert rows["Platform"].startswith(v["fields"]["platform"]["display"]) and "Not Available" in rows["Platform"] and "physical, virtual or cloud" in rows["Platform"]
-    assert rows["Hypervisor"] == v["fields"]["hypervisor"]["display"] == "Not Determined"
+    assert rows["Platform"] == v["fields"]["platform"]["display"] == "Not Available"             # plain value: no reason text in the report row
+    assert rows["Hypervisor"] == v["fields"]["hypervisor"]["display"] == "Not Available"
     assert "Unable To Validate" not in (rows["Installation type"], rows["Platform"], rows["Hypervisor"])
 
 
 def test_pdf_word_and_pptx_show_the_same_values(report_model):
     m, _ = report_model
     for text in (_pdf_text(m), _docx_text(m), _pptx_text(m)):
-        assert "Appliance" in text and "Not Determined" in text
+        assert "Appliance" in text and "Not Available" in text
         assert "Not Available" in text
 
 
@@ -278,7 +278,7 @@ def test_reference_myver_and_lscpu_input(tmp_path):
     assert F["install_type"]["display"] == "Appliance" and F["install_type"]["status"] == "validated"
     assert F["appliance_model"]["display"] == "3129" and F["cpu_architecture"]["display"] == "x86_64" and F["virtualization_technology"]["display"] == "VT-x"
     assert F["platform"]["value"] is None and F["platform"]["display"] == "Not Available"          # architecture, VT-x and 'appliance' do not say physical or virtual
-    assert F["hypervisor"]["value"] is None and F["hypervisor"]["display"] == "Not Determined"
+    assert F["hypervisor"]["value"] is None and F["hypervisor"]["display"] == "Not Available"
     for k, section, record in (("install_type", "MYVER", "Install type is 'appliance'"), ("appliance_model", "MYVER", "Appliance is '3129'"),
                                ("cpu_architecture", "LSCPU", "Architecture: x86_64"), ("virtualization_technology", "LSCPU", "Virtualization: VT-x")):
         assert F[k]["source"] == "log_qradar_info.20260101.txt" and F[k]["detail"]["section"] == section and F[k]["record"] == record and F[k]["state"] == "Validated", k
@@ -298,9 +298,9 @@ def test_missing_myver_or_lscpu_leaves_only_that_part_empty(tmp_path):
     no_myver = REFERENCE.split("-" * 86 + "\nLSCPU")[0]
     only_lscpu = "-" * 86 + "\nLSCPU" + REFERENCE.split("\nLSCPU", 1)[1].replace("\n" + "-" * 86, "\n" + "-" * 86, 1)
     F = _ov(ev(tmp_path, {"log_qradar_info.1.txt": only_lscpu}))["fields"]
-    assert F["cpu_architecture"]["display"] == "x86_64" and F["install_type"]["display"] == "Not Determined" and F["appliance_model"]["display"] == "Not Available in Bundle"
+    assert F["cpu_architecture"]["display"] == "x86_64" and F["install_type"]["display"] == "Not Available" and F["appliance_model"]["display"] == "Not Available"
     F = _ov(ev(tmp_path / "m", {"log_qradar_info.1.txt": no_myver}))["fields"]
-    assert F["install_type"]["display"] == "Appliance" and F["cpu_architecture"]["display"] == "Not Available in Bundle" and F["cpu_architecture"]["status"] != "validated"
+    assert F["install_type"]["display"] == "Appliance" and F["cpu_architecture"]["display"] == "Not Available" and F["cpu_architecture"]["status"] != "validated"
 
 
 def test_cpu_architecture_and_appliance_model_are_per_host_with_coverage(tmp_path):
@@ -326,3 +326,42 @@ def test_reports_show_cpu_architecture_and_appliance_model(tmp_path):
     assert rows["CPU architecture"] == "x86_64" and rows["Appliance model"] == "3129" and rows["Virtualization technology"] == "VT-x" and rows["Installation type"] == "Appliance"
     for text in (_pdf_text(m), _docx_text(m), _pptx_text(m)):
         assert "CPU architecture" in text and "x86_64" in text and "Appliance model" in text and "3129" in text
+
+
+# ------------------------------------------------------------------------------------------------ clean Overview values and start-up refresh of stored assessments
+def test_overview_block_is_stamped_with_the_extraction_revision(tmp_path):
+    assert _ov(ev(tmp_path, {"log_qradar_info.20260101.txt": REFERENCE}))["rev"] == val.ENV_REV
+
+
+def test_report_rows_are_plain_values_without_reasons_or_parser_text(report_model):
+    m, _ = report_model
+    for k, v in deploy_lic.env_rows(m):
+        assert "(" not in v or k == "QRadar version", (k, v)
+        assert not any(w in v.lower() for w in ("reason", "no smbios", "collected", "evidence", "parser")), (k, v)
+    for text in (_pdf_text(m), _docx_text(m), _pptx_text(m)):
+        assert "No SMBIOS" not in text and "View Source Evidence" not in text
+
+
+def test_startup_refresh_selects_assessments_stored_by_an_older_extraction(client, admin_headers, sample_bundle):
+    from app.pipeline import dispatch, runner
+
+    up = client.post("/api/uploads/direct", files={"file": ("with_info.tar.gz", _bundle_with(sample_bundle, "log_qradar_info.20261217.txt", REFERENCE), "application/gzip")}, headers=admin_headers)
+    aid = client.post("/api/assessments", json={"upload_id": up.json()["upload_id"], "customer_name": "Startup refresh"}, headers=admin_headers).json()["id"]
+    dispatch.wait_idle(180)
+    ov = lambda: client.get(f"/api/assessments/{aid}/overview", headers=admin_headers).json()["environment"]["validation"]
+    assert ov()["rev"] == val.ENV_REV and aid not in runner.outdated_environment_jobs()              # current extraction: left alone
+    old = runner._load(aid, "a_environment")
+    old["validation"].pop("rev")                                                                      # what an assessment stored by an older release looks like
+    old["validation"]["fields"]["install_type"].update(display="Unable To Validate", value=None, status="unvalidated")
+    runner._save(aid, "a_environment", old)
+    assert ov()["fields"]["install_type"]["display"] == "Unable To Validate"
+    ids = runner.outdated_environment_jobs()
+    assert aid in ids
+    assert client.get(f"/api/assessments/{aid}", headers=admin_headers).json()["status"] == "queued"
+    for i in ids:
+        dispatch.enqueue(i, "deployment")
+    dispatch.wait_idle(180)
+    v = ov()
+    assert v["rev"] == val.ENV_REV and v["fields"]["install_type"]["display"].endswith("Appliance") and v["fields"]["appliance_model"]["display"].startswith("3129")
+    assert client.get(f"/api/assessments/{aid}", headers=admin_headers).json()["status"] == "completed"
+    assert aid not in runner.outdated_environment_jobs()

@@ -259,10 +259,8 @@ def build_pdf(model: dict[str, Any], report_type: str = "detailed") -> bytes:
         rows = [["Attribute", "Value"]] + deploy_lic.env_rows(model)
         story.append(tbl(rows, [55 * mm, 115 * mm], st))
         vrows = deploy_lic.virt_host_rows(model)
-        if len(vrows) > 1 or (vrows and deploy_lic.virt_note(model)):
+        if len(vrows) > 1:
             story += [Paragraph("Virtualization by host", st["H2"]), tbl([deploy_lic.VIRT_HEADER] + vrows, [24 * mm, 18 * mm, 24 * mm, 22 * mm, 26 * mm, 20 * mm, 36 * mm], st)]
-            if deploy_lic.virt_note(model):
-                story.append(Paragraph(esc(deploy_lic.virt_note(model)), st["B"]))
         nodes = model["topology"].get("nodes", [])
         if nodes:
             story.append(Paragraph("Appliance inventory", st["H2"]))

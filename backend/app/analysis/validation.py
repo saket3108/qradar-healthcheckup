@@ -31,7 +31,9 @@ def _norm(s: Any) -> str:
 
 
 EVIDENCE_STATES = ("Validated", "Conflicting Evidence", "Not Available", "Insufficient Evidence")
-NOT_DETERMINED = "Not Determined"
+NOT_DETERMINED = "Not Available"
+# Revision of the stored environment block. Raise it when the extraction changes: assessments stored under an older revision are re-processed from their stored package at start-up.
+ENV_REV = 3
 
 
 def field(key: str, label: str, value: Any = None, *, source: str | None = None, record: str | None = None, confidence: float = 0.0,
@@ -558,7 +560,7 @@ def build_overview_validation(*, topo: dict[str, Any], dep: dict[str, Any] | Non
     audit_keys = ["version", "console_count", "managed_hosts", "eps_license", "fpm_license", "install_type", "platform"]
     audit = [{"key": k, "label": F[k]["label"], "ok": F[k]["status"] == VALIDATED, "display": F[k]["display"], "confidence": F[k]["confidence"],
               "source": F[k]["source"], "reason": F[k]["reason"]} for k in audit_keys]
-    return {"fields": F, "hosts": hosts, "virtualization": disc, "audit": audit, "all_validated": all(a["ok"] for a in audit),
+    return {"rev": ENV_REV, "fields": F, "hosts": hosts, "virtualization": disc, "audit": audit, "all_validated": all(a["ok"] for a in audit),
             "rule": "A value is shown only when its source was found, parsed and validated; otherwise 'Unable To Validate' (or 'Usage Data Not Available')."}
 
 

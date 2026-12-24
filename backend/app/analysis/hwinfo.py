@@ -17,7 +17,7 @@ from app.analysis import hypervisor as hv
 from app.parsers import envinfo
 from app.parsers import system as sysp
 
-NOT_AVAILABLE = "Not Available in Bundle"
+NOT_AVAILABLE = "Not Available"
 
 _DASH = re.compile(r"^\s*-{5,}\s*$")
 _LSCPU = re.compile(r"^\s*lscpu\b", re.I)

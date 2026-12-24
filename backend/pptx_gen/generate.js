@@ -119,15 +119,12 @@ if (sec("environment")) {
   kpi(s, 3.5, 1.2, 2.9, "Deployment type", e.deployment_type);
   kpi(s, 6.6, 1.2, 2.9, "Hosts", e.hosts);
   kpi(s, 9.7, 1.2, 3.2, "Install type", e.install_type);
-  const why = {};                                          // a long "value (reason)" is split: the table keeps the value, the note below keeps the reason
-  const envRows = e.rows.filter((r) => ["Fix pack", "Build", "Operating system", "Appliance model", "Platform", "Hypervisor", "Virtualization technology", "Hardware type", "CPU architecture", "Console count", "Managed hosts"].includes(r[0]))
-    .map((r) => { const m = /^(.*?) \((.{40,})\)$/.exec(String(r[1])); if (m) { why[r[0]] = m[2]; return [r[0], m[1]]; } return r; });
+  const envRows = e.rows.filter((r) => ["Fix pack", "Build", "Operating system", "Appliance model", "CPU architecture", "Virtualization technology", "Hardware type", "Platform", "Hypervisor", "Console count", "Managed hosts"].includes(r[0]));
   table(s, ["Field", "Validated value"], envRows, { x: 0.4, y: 2.55, w: 6.2, fontSize: 9, colW: [2.2, 4.0], rowH: 0.24 });
   const V = e.virt || [];
   if (V.length > 1) table(s, ["Host", "Platform", "Hypervisor", "Virtualization", "Hardware Type"], V.slice(0, 7).map((r) => [r[0], r[2], r[3], r[4], r[5]]), { x: 6.8, y: 2.6, w: 6.1, fontSize: 8, colW: [1.3, 1.1, 1.1, 1.4, 1.2] });
   else table(s, ["Hostname", "Role", "CPU", "RAM", "Disk"], model.nodes.slice(0, 8).map((n) => [n.hostname, n.role, n.cpu ?? "-", n.ram, n.disk]), { x: 6.8, y: 2.6, w: 6.1, fontSize: 9, colW: [2.2, 1.1, 0.7, 1.0, 1.1] });
-  const vnote = (e.virt_note ? "  " + e.virt_note : "") + Object.entries(why).map(([k, v]) => `  ${k}: ${v}.`).join("");
-  s.addText("Only values validated against a bundle file are shown; anything else reads 'Unable To Validate'." + vnote, { x: 0.4, y: 5.55, w: 12.5, h: 0.6, fontSize: 9, color: GREY, valign: "top", fit: "shrink" });
+  s.addText("Only values validated against a bundle file are shown; anything else reads 'Not Available'.", { x: 0.4, y: 5.55, w: 12.5, h: 0.6, fontSize: 9, color: GREY, valign: "top", fit: "shrink" });
   commentBox(s, cm("environment"));
 }
 

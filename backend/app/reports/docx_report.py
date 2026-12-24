@@ -304,11 +304,9 @@ def build_docx(model: dict[str, Any]) -> bytes:
         doc.add_heading("Environment Overview", 1)
         _table(doc, [["Attribute", "Value"]] + deploy_lic.env_rows(model), [5, 11])
         vrows = deploy_lic.virt_host_rows(model)
-        if len(vrows) > 1 or (vrows and deploy_lic.virt_note(model)):
+        if len(vrows) > 1:
             doc.add_heading("Virtualization by host", 2)
             _table(doc, [deploy_lic.VIRT_HEADER] + vrows, [2.4, 1.8, 2.4, 2.2, 2.6, 2.0, 3.1])
-            if deploy_lic.virt_note(model):
-                _p(doc, deploy_lic.virt_note(model), size=9.5)
         nodes = model["topology"].get("nodes", [])
         if nodes:
             doc.add_heading("Appliance inventory", 2)
