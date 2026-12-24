@@ -165,7 +165,6 @@ function LegalPreview({ legal }: { legal: LegalTemplate }) {
             <h2 className="text-4xl font-normal leading-tight">{legal.title.charAt(0).toUpperCase() + legal.title.slice(1)}</h2>
             <div className="space-y-3 text-sm leading-relaxed">
               {legal.paragraphs.map((p, i) => <p key={i}>{p}</p>)}
-              {legal.status_note && <p className="pt-2 text-xs italic text-neutral-500">{legal.status_note}</p>}
             </div>
           </div>
           <div className="mt-6 flex justify-end"><Button type="button" variant="secondary" onClick={() => setOpen(false)}>Close</Button></div>
@@ -249,7 +248,7 @@ function Editor({ id, data, canEdit }: { id: string; data: ReportConfigResp; can
               <div><dt className="label-caps">Approval status</dt>
                 <dd className={legal.approved ? "text-sev-ok" : "text-sev-high"} data-testid="legal-approval">{legal.approval_label}{legal.approved && legal.approved_by ? ` (${legal.approved_by})` : ""}</dd></div>
             </dl>
-            {!legal.approved && <p role="note" className="rounded-md border border-sev-high/50 bg-sev-high/10 p-2.5 text-xs">IBM Legal approval is required before this page is used in a customer-facing report. The wording is the supplied reference text; the exports state this on the page until the approved template replaces it.</p>}
+            {!legal.approved && <p role="note" className="rounded-md border border-sev-high/50 bg-sev-high/10 p-2.5 text-xs">IBM Legal approval is required before this page is used in a customer-facing report. The wording is the supplied reference text. This review status is internal and is not printed in the exports.</p>}
             <Controller control={control} name="include_legal" render={({ field }) => (
               <label className="flex items-start gap-2 text-sm"><Checkbox aria-label="Include Legal Disclaimer" checked={field.value !== false} onCheckedChange={field.onChange} />
                 <span><span className="font-medium">Include Legal Disclaimer</span><span className="block text-xs text-muted-foreground">On by default. Copyright year follows the report date ({legal.year}).</span></span></label>)} />

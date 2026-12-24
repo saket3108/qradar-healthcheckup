@@ -24,7 +24,7 @@ describe("Report Builder: Legal Notes and Disclaimer", () => {
     const p = within(await screen.findByTestId("legal-preview"));
     expect(p.getByText("Legal notes and disclaimer")).toBeInTheDocument();
     for (const t of fx.reportconfig.legal.paragraphs) expect(p.getByText(t)).toBeInTheDocument();
-    expect(p.getByText(/approval is required/)).toBeInTheDocument();
+    expect(p.queryByText(/approval is required|Template 0\.1-reference/)).not.toBeInTheDocument();
   });
 
   it("saves the include toggle", async () => {

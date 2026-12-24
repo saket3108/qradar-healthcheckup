@@ -157,8 +157,6 @@ def front_matter(model: dict[str, Any], st: dict, meta: dict[str, Any], secs: li
         story += [NextPageTemplate("legal"), PageBreak()]
         for n, para in enumerate(lg["paragraphs"]):
             story.append(Paragraph(esc(para), ParagraphStyle("LegalFirst", parent=st["Legal"]) if n == 0 else st["Legal"]))
-        if lg["status_note"]:
-            story.append(Paragraph(esc(lg["status_note"]), st["LegalNote"]))
     story.append(NextPageTemplate("body"))
     story.append(PageBreak())
 

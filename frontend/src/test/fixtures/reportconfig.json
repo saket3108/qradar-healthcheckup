@@ -108,7 +108,6 @@
   "approval_status": "pending_approval",
   "approved_by": null,
   "approval_label": "Approval required",
-  "status_note": "Template 0.1-reference: IBM Legal approval is required before customer distribution.",
   "paragraphs": [
    "\u00a9 2026 International Business Machines Corporation (IBM). No part of this document may be reproduced or transmitted in any form without written permission from IBM.",
    "IBM\u2019s statements regarding its plans, directions, and intent are subject to change or withdrawal without notice and at IBM\u2019s sole discretion."

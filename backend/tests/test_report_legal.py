@@ -56,7 +56,7 @@ def test_template_wording_is_preserved_verbatim():
 
 def test_template_is_not_claimed_as_approved():
     r = legal.render("15 December 2026")
-    assert not r["approved"] and r["approval_status"] == "pending_approval" and "approval is required" in r["status_note"]
+    assert not r["approved"] and r["approval_status"] == "pending_approval" and r["approval_label"] == "Approval required" and r["approved_by"] is None
     assert TEMPLATE["approval_status"] == "pending_approval" and TEMPLATE["approved_by"] is None
 
 
@@ -110,12 +110,37 @@ def test_pptx_slide_two_is_the_legal_slide():
     assert sum("Legal notes and disclaimer" in x for x in s) == 1
 
 
-def test_all_three_formats_carry_identical_paragraphs_and_the_approval_note():
+FORBIDDEN = ("Template 0.1-reference", "0.1-reference", "IBM Legal approval is required", "has not been confirmed as approved IBM legal text", "supplied reference text")
+
+
+def _all_text(m):
+    """Every text-bearing part of every export: PDF pages and metadata (both report types), every DOCX / PPTX XML part (body, notes, properties)."""
+    fitz = pytest.importorskip("pymupdf")
+    out = {}
+    for kind in ("detailed", "executive"):
+        d = fitz.open(stream=pdf.build_pdf(m, kind), filetype="pdf")
+        out[f"pdf-{kind}"] = " ".join(" ".join(p.get_text().split()) for p in d) + " " + json.dumps(d.metadata)
+    for name, blob in (("docx", docx_report.build_docx(m)), ("pptx", pptx_report.build_pptx(m))):
+        z = zipfile.ZipFile(io.BytesIO(blob))
+        out[name] = html.unescape(" ".join(z.read(n).decode("utf-8", "ignore") for n in z.namelist() if n.endswith((".xml", ".rels"))))
+    return out
+
+
+def test_no_internal_template_annotation_in_any_export_and_the_legal_text_is_intact():
     m = _m()
-    note = legal.render(m["assessment"]["generated"])["status_note"]
-    assert _norm(note) in " ".join(_pdf_pages(m)[1].split())
-    assert _norm(note) in _norm(html.unescape(re.sub(r"<[^>]+>", " ", _docx_xml(m))))
-    assert _norm(note) in _norm(_pptx_slides(m)[1])
+    for fmt, text in _all_text(m).items():
+        for needle in FORBIDDEN:
+            assert needle not in text, f"{fmt} contains {needle!r}"
+    for p in REFERENCE:                                                     # the five legal paragraphs are still present and unchanged
+        assert _norm(p.replace("{year}", "2026")) in _pdf_pages(m)[1]
+        assert _norm(p.replace("{year}", "2026")) in _norm(_pptx_slides(m)[1])
+        assert _norm(p.replace("{year}", "2026")) in _norm(html.unescape(re.sub(r"<[^>]+>", " ", _docx_xml(m))))
+    assert "status_note" not in legal.render("15 December 2026")
+
+
+def test_legal_slide_has_no_speaker_notes_annotation():
+    z = zipfile.ZipFile(io.BytesIO(pptx_report.build_pptx(_m())))
+    assert not any("0.1-reference" in z.read(n).decode("utf-8", "ignore") for n in z.namelist() if n.startswith("ppt/notesSlides/"))
 
 
 def test_copyright_year_in_exports():

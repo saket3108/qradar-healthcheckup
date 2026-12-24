@@ -52,7 +52,6 @@ def styles() -> dict[str, ParagraphStyle]:
         "CellB": ParagraphStyle("CellB", parent=base, fontSize=T_TABLE, leading=11.5, fontName="Helvetica-Bold"),
         "Bullet": ParagraphStyle("Bullet", parent=base, leftIndent=12, bulletIndent=2, spaceAfter=2),
         "Legal": ParagraphStyle("Legal", parent=base, fontSize=10.5, leading=16, textColor=colors.HexColor("#161616"), spaceAfter=9),
-        "LegalNote": ParagraphStyle("LegalNote", parent=base, fontSize=8, leading=11, textColor=GREYC, spaceBefore=6),
         "Comment": ParagraphStyle("Comment", parent=base, backColor=colors.HexColor("#fff8e1"), borderPadding=5, leftIndent=4, fontSize=9.5, textColor=colors.HexColor("#5b4a00")),
         "KpiN": ParagraphStyle("KpiN", parent=base, fontName="Helvetica-Bold", fontSize=24, leading=28, textColor=NAVY, alignment=1),
         "KpiS": ParagraphStyle("KpiS", parent=base, fontName="Helvetica-Bold", fontSize=10, leading=28, textColor=NAVY, alignment=1),

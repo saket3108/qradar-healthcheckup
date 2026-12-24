@@ -2,7 +2,8 @@
 
 The wording lives only in ``legal_template.json`` (reviewable, versioned).  This module never rewrites it: the only substitution is the
 ``{year}`` placeholder in the copyright paragraph, filled with the report year.  The template is shown as approved only when the JSON
-file says so (``approval_status`` = ``approved`` with ``approved_by``); otherwise every export prints a visible approval-required note.
+file says so (``approval_status`` = ``approved`` with ``approved_by``).  The approval status is internal review information: it is shown
+in the Report Builder only and is never written into an exported report.
 """
 from __future__ import annotations
 
@@ -14,7 +15,6 @@ from pathlib import Path
 from typing import Any
 
 TEMPLATE = Path(__file__).with_name("legal_template.json")
-PENDING_NOTE = "Template {version}: IBM Legal approval is required before customer distribution. The wording above is the supplied reference text and has not been confirmed as approved IBM legal text."
 
 
 @lru_cache(maxsize=1)
@@ -35,7 +35,6 @@ def render(generated: str | None = None) -> dict[str, Any]:
     return {"id": t["id"], "name": t["name"], "title": t["title"], "template_version": t["template_version"], "year": year,
             "approved": approved, "approval_status": "approved" if approved else "pending_approval", "approved_by": t.get("approved_by") if approved else None,
             "approval_label": "Approved" if approved else "Approval required",
-            "status_note": None if approved else PENDING_NOTE.format(version=t["template_version"]),
             "paragraphs": [p["text"].replace("{year}", str(year)) for p in t["paragraphs"]], "source": t.get("source")}
 
 

@@ -145,10 +145,6 @@ def _legal_page(doc: Document, lg: dict[str, Any]) -> None:
         p.alignment = WD_ALIGN_PARAGRAPH.LEFT
         run = p.add_run(text)
         run.font.size, run.font.color.rgb = Pt(10.5), RGBColor(0x16, 0x16, 0x16)
-    if lg["status_note"]:
-        p = right.add_paragraph()
-        run = p.add_run(lg["status_note"])
-        run.font.size, run.font.color.rgb, run.italic = Pt(8), GREY, True
 
 
 def _p(doc: Document, text: str, bold: bool = False, italic: bool = False, size: float = 10, color: RGBColor | None = None, style: str | None = None):
