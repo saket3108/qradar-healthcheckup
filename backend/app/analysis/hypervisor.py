@@ -283,6 +283,11 @@ def owner_of(prefix: str, nodes: list[dict[str, Any]], console: dict[str, Any] |
     return _find_node("/".join(keep), nodes)
 
 
+def _short(name: str) -> str:
+    """Host name without its domain and HA suffix: ``qr-ep01-primary.corp.local`` -> ``qr-ep01``."""
+    return _HA_SUFFIX.sub("", name.split(".")[0])
+
+
 def owner_of_info(entry: dict[str, Any], nodes: list[dict[str, Any]], console: dict[str, Any] | None) -> dict[str, Any] | None:
     """The node a ``log_qradar_info`` file describes.  The file's own identity (Host Capabilities IP / hostName, the Console IP of a Console file)
     is matched first; the folder it sits in is only the fallback.  A file that declares ``Console: 'false'`` is never given to the Console."""
@@ -295,11 +300,11 @@ def owner_of_info(entry: dict[str, Any], nodes: list[dict[str, Any]], console: d
     for n in nodes:
         if any(i and i == _norm(n.get("ip")) for i in ips):
             return n
-    name = val("caps_hostname")
-    for n in nodes:
-        host = _norm(n.get("hostname"))
-        if name and host and (name == host or name.split(".")[0] == host.split(".")[0]):
-            return n
+    for name in (val("caps_hostname"), val("system_hostname")):         # Host Capabilities hostName, then the uname host name of SYSTEM INFO (may carry a domain and an HA suffix)
+        for n in nodes:
+            host = _norm(n.get("hostname"))
+            if name and host and (name == host or _short(name) == _short(host)):
+                return n
     node = owner_of(entry.get("prefix") or "", nodes, console)
     return None if node is not None and node is console and val("is_console") == "false" else node
 

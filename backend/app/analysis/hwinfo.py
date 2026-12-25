@@ -30,6 +30,7 @@ _XML_ATTR = re.compile(r'\b(?P<k>[A-Za-z]+)="(?P<v>[^"]*)"')
 _UNAME = re.compile(r"^Linux\s+(?P<host>\S+)\s+\d")
 _APPLIANCE_TYPE = re.compile(r"^\s*Appliance\s+Type\s*:\s*(?P<v>\S+)\s*$", re.I)
 _TOKEN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _.-]{0,39}$")
+_HOSTNAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,254}$")             # a fully qualified host name is far longer than a MYVER token
 _BOOL = re.compile(r"^(true|false)$", re.I)
 _VT_VALUE = re.compile(r"^[A-Za-z][A-Za-z0-9 ._/+()-]{0,39}$")
 _ARCH_VALUE = re.compile(r"^[A-Za-z][A-Za-z0-9_.-]{1,19}$")
@@ -81,7 +82,7 @@ def _identity(secs: list[tuple[str, list[str]]]) -> dict[str, dict[str, str]]:
             for line in body:
                 m = _UNAME.match(line)
                 if m:
-                    put("system_hostname", m.group("host"), title, line)
+                    put("system_hostname", m.group("host"), title, line, _HOSTNAME)
                 m = _APPLIANCE_TYPE.match(line)
                 if m:
                     put("appliance_type", m.group("v"), title, line)

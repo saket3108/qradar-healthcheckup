@@ -33,7 +33,7 @@ def _norm(s: Any) -> str:
 EVIDENCE_STATES = ("Validated", "Conflicting Evidence", "Not Available", "Insufficient Evidence")
 NOT_DETERMINED = "Not Available"
 # Revision of the stored environment block. Raise it when the extraction changes: assessments stored under an older revision are re-processed from their stored package at start-up.
-ENV_REV = 3
+ENV_REV = 4
 
 
 def field(key: str, label: str, value: Any = None, *, source: str | None = None, record: str | None = None, confidence: float = 0.0,
