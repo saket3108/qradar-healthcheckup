@@ -38,8 +38,8 @@ function EnvCard({ e }: { e: Environment }) {
     <Section title="Environment information">
       <VRow k="QRadar version" f={ver} /><VRow k="Fix pack" f={F.fix_pack} /><VRow k="Build" f={F.build} /><VRow k="Operating system" f={F.os} />
       <VRow k="Deployment type" f={F.deployment_type} /><VRow k="Installation type" f={F.install_type} na={NA} /><VRow k="Appliance Model" f={F.appliance_model} na={NA} />
-      <VRow k="CPU Architecture" f={F.cpu_architecture} na={NA} /><VRow k="Virtualization Technology" f={F.virtualization_technology} na={NA} /><VRow k="Hardware Type" f={F.hardware_class} na={NA} />
-      <VRow k="Platform" f={F.platform} na={NA} /><VRow k="Hypervisor" f={F.hypervisor} na={NA} />
+      <VRow k="CPU Architecture" f={F.cpu_architecture} na={NA} /><VRow k="Hardware Type" f={F.hardware_class} na={NA} />
+      <VRow k="Hypervisor" f={F.hypervisor} na={NA} />
       <VRow k="Console count" f={F.console_count} /><VRow k="Managed hosts" f={F.managed_hosts} /><VRow k="App hosts" f={F.app_hosts} />
       {e.supported_line === false && <div role="alert" className="mt-2"><Badge tone="critical">Version is outside the supported QRadar 7.4 or later line</Badge></div>}
     </Section>

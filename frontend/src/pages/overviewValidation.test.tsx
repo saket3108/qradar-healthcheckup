@@ -78,26 +78,27 @@ describe("Overview data validation", () => {
     expect(ov.licensing.fpm.current).toBeNull();
   });
 
-  it("Virtualization Technology and Hardware Type are separate from Hypervisor; a missing value reads 'Not Available', never Disabled", async () => {
+  it("Hardware Type and Hypervisor are shown; a missing value reads 'Not Available', never Disabled; Platform and Virtualization Technology are not listed", async () => {
     mockApi(); renderApp(`/assessments/${AID}/overview`);
-    expect(await screen.findByTestId("env-Virtualization Technology")).toHaveTextContent("Not Available");
-    expect(screen.getByTestId("env-Hardware Type")).toHaveTextContent("Not Available");
-    expect(screen.getByTestId("env-Virtualization Technology")).not.toHaveTextContent(/disabled/i);
+    expect(await screen.findByTestId("env-Hardware Type")).toHaveTextContent("Not Available");
+    expect(screen.getByTestId("env-Hardware Type")).not.toHaveTextContent(/disabled/i);
+    expect(screen.getByTestId("env-Hypervisor")).toHaveTextContent("Not Available");
+    expect(screen.queryByTestId("env-Platform")).toBeNull();
+    expect(screen.queryByTestId("env-Virtualization Technology")).toBeNull();
   });
 
-  it("shows the validated VT-x / AMD-V and hardware class values with their evidence, without touching Platform or Hypervisor", async () => {
+  it("shows the validated hardware class value with its section, and VT-x never leaks into Hypervisor", async () => {
     const ov = fx.overview as unknown as OverviewData;
     const fld = (key: string, label: string, display: string, section: string) => ({ key, label, value: display, display, source: "log_qradar_info.20261211.txt", record: display, confidence: 0.95, status: "validated", reason: null, detail: { section } });
     const env = { ...ov.environment, validation: { ...ov.environment.validation!, fields: { ...ov.environment.validation!.fields,
       virtualization_technology: fld("virtualization_technology", "Virtualization Technology", "VT-x", "LSCPU"), hardware_class: fld("hardware_class", "Hardware Type", "xx29", "HARDWARE CLASS") } } };
     mockApi({ [`GET /api/assessments/${AID}/overview`]: { ...ov, environment: env } }); renderApp(`/assessments/${AID}/overview`);
-    expect(await screen.findByTestId("env-Virtualization Technology")).toHaveTextContent("VT-x");
-    expect(screen.getByTestId("env-Hardware Type")).toHaveTextContent("xx29");
+    expect(await screen.findByTestId("env-Hardware Type")).toHaveTextContent("xx29");
     expect(screen.getByTestId("env-Hardware Type").title).toContain("Section: HARDWARE CLASS");
     expect(screen.getByTestId("env-Hypervisor")).not.toHaveTextContent("VT-x");
-    expect(screen.getByTestId("env-Platform")).not.toHaveTextContent("VT-x");
+    expect(screen.queryByText("VT-x")).toBeNull();                  // Virtualization Technology is no longer listed in the Overview
   });
-  it("renders the extracted install type, appliance model, CPU architecture and virtualization technology as plain rows, with Platform and Hypervisor 'Not Available'", async () => {
+  it("renders the extracted install type, appliance model and CPU architecture as plain rows, with Hypervisor 'Not Available'", async () => {
     const ov = fx.overview as unknown as OverviewData;
     const base = { confidence: 0, detail: {}, source: null, record: null };
     const fld = (key: string, label: string, display: string, section: string, record: string) => ({ key, label, value: display, display, source: "log_qradar_info.20261217.txt", record, confidence: 0.95, status: "validated", reason: null, state: "Validated", detail: { section } });
@@ -113,10 +114,10 @@ describe("Overview data validation", () => {
     expect(screen.getByTestId("env-Installation type")).not.toHaveTextContent("Unable To Validate");
     expect(screen.getByTestId("env-Appliance Model")).toHaveTextContent("3129");
     expect(screen.getByTestId("env-CPU Architecture")).toHaveTextContent("x86_64");
-    expect(screen.getByTestId("env-Virtualization Technology")).toHaveTextContent("VT-x");
-    expect(screen.getByTestId("env-Platform")).toHaveTextContent("Not Available");
     expect(screen.getByTestId("env-Hypervisor")).toHaveTextContent("Not Available");
-    expect(screen.getByTestId("env-Platform")).not.toHaveTextContent(/x86_64|VT-x|%/);
+    expect(screen.getByTestId("env-Hypervisor")).not.toHaveTextContent(/x86_64|VT-x|%/);
+    expect(screen.queryByTestId("env-Platform")).toBeNull();
+    expect(screen.queryByTestId("env-Virtualization Technology")).toBeNull();
   });
 
   it("the Environment information rows are plain: no evidence controls, state badges, reasons or parser explanations", async () => {
@@ -126,7 +127,7 @@ describe("Overview data validation", () => {
     expect(document.querySelector("[data-testid^='evidence-']")).toBeNull();
     expect(document.querySelector("[data-testid^='env-reason-']")).toBeNull();
     expect(screen.queryByTestId("virtualization-details")).toBeNull();
-    for (const row of ["Installation type", "Appliance Model", "CPU Architecture", "Virtualization Technology", "Platform", "Hypervisor"]) {
+    for (const row of ["Installation type", "Appliance Model", "CPU Architecture", "Hardware Type", "Hypervisor"]) {
       const el = screen.getByTestId(`env-${row}`);
       expect(el).not.toHaveTextContent(/Insufficient Evidence|Validated|Reason:|Conflicting/);
       expect(el.textContent!.length).toBeLessThan(60);
