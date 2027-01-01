@@ -82,7 +82,7 @@ describe("Overview data validation", () => {
     mockApi(); renderApp(`/assessments/${AID}/overview`);
     expect(await screen.findByTestId("env-Hardware Type")).toHaveTextContent("Not Available");
     expect(screen.getByTestId("env-Hardware Type")).not.toHaveTextContent(/disabled/i);
-    expect(screen.getByTestId("env-Hypervisor")).toHaveTextContent("Not Available");
+    expect(screen.getByTestId("env-Hypervisor")).toHaveTextContent("Not Determined");
     expect(screen.queryByTestId("env-Platform")).toBeNull();
     expect(screen.queryByTestId("env-Virtualization Technology")).toBeNull();
   });
@@ -98,7 +98,7 @@ describe("Overview data validation", () => {
     expect(screen.getByTestId("env-Hypervisor")).not.toHaveTextContent("VT-x");
     expect(screen.queryByText("VT-x")).toBeNull();                  // Virtualization Technology is no longer listed in the Overview
   });
-  it("renders the extracted install type, appliance model and CPU architecture as plain rows, with Hypervisor 'Not Available'", async () => {
+  it("renders the extracted install type, appliance model and CPU architecture as plain rows, with Hypervisor 'Not Determined'", async () => {
     const ov = fx.overview as unknown as OverviewData;
     const base = { confidence: 0, detail: {}, source: null, record: null };
     const fld = (key: string, label: string, display: string, section: string, record: string) => ({ key, label, value: display, display, source: "log_qradar_info.20261217.txt", record, confidence: 0.95, status: "validated", reason: null, state: "Validated", detail: { section } });
@@ -114,7 +114,7 @@ describe("Overview data validation", () => {
     expect(screen.getByTestId("env-Installation type")).not.toHaveTextContent("Unable To Validate");
     expect(screen.getByTestId("env-Appliance Model")).toHaveTextContent("3129");
     expect(screen.getByTestId("env-CPU Architecture")).toHaveTextContent("x86_64");
-    expect(screen.getByTestId("env-Hypervisor")).toHaveTextContent("Not Available");
+    expect(screen.getByTestId("env-Hypervisor")).toHaveTextContent("Not Determined");
     expect(screen.getByTestId("env-Hypervisor")).not.toHaveTextContent(/x86_64|VT-x|%/);
     expect(screen.queryByTestId("env-Platform")).toBeNull();
     expect(screen.queryByTestId("env-Virtualization Technology")).toBeNull();

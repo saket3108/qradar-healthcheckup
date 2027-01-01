@@ -12,7 +12,8 @@ import { Link } from "react-router-dom";
 import { useAssessmentCtx } from "@/pages/AssessmentLayout";
 import { useOverview, usePerformance } from "@/lib/queries";
 import { fmtBytes, fmtDate, fmtNum, scoreColor, sevColor, UNABLE } from "@/lib/utils";
-import type { Environment, OverviewValidation, PerfHost, TopoNode, ValidatedField } from "@/types";
+import { consoleHost, consoleHosting, NOT_DETERMINED } from "@/lib/hosting";
+import type { Environment, OverviewValidation, PerfHost, TopoNode, ValidatedField, Virtualization } from "@/types";
 
 const Row = ({ k, v }: { k: string; v: React.ReactNode }) => (
   <div className="flex items-center justify-between gap-3 border-b py-2 text-sm last:border-0"><span className="text-muted-foreground">{k}</span><span className="text-right font-medium">{v ?? "—"}</span></div>
@@ -30,6 +31,19 @@ function VRow({ f, k, na = UNABLE }: { f?: ValidatedField; k: string; na?: strin
   );
 }
 
+/** Hypervisor row: the Console's own evidence-based classification (Physical Hardware, a named hypervisor, or Not Determined). */
+function HypervisorRow({ v, consoleId }: { v?: Virtualization; consoleId?: string | number | null }) {
+  const text = consoleHosting(v, consoleId);
+  const c = consoleHost(v, consoleId);
+  const tip = c?.source ? `Source: ${c.source}${c.record ? `\nEvidence: ${c.record}` : ""}` : "No host-specific hardware evidence";
+  return (
+    <div className="flex items-center justify-between gap-3 border-b py-2 text-sm last:border-0" title={tip} data-testid="env-Hypervisor">
+      <span className="text-muted-foreground">Hypervisor</span>
+      <span className="text-right font-medium">{text === NOT_DETERMINED ? <span className="text-muted-foreground">{text}</span> : text}</span>
+    </div>
+  );
+}
+
 function EnvCard({ e }: { e: Environment }) {
   const F = e.validation?.fields ?? {};
   const ver = F.version?.status === "validated" && e.version_source ? { ...F.version, display: `${F.version.display} (${e.version_source})` } : F.version;
@@ -39,7 +53,7 @@ function EnvCard({ e }: { e: Environment }) {
       <VRow k="QRadar version" f={ver} /><VRow k="Fix pack" f={F.fix_pack} /><VRow k="Build" f={F.build} /><VRow k="Operating system" f={F.os} />
       <VRow k="Deployment type" f={F.deployment_type} /><VRow k="Installation type" f={F.install_type} na={NA} /><VRow k="Appliance Model" f={F.appliance_model} na={NA} />
       <VRow k="CPU Architecture" f={F.cpu_architecture} na={NA} /><VRow k="Hardware Type" f={F.hardware_class} na={NA} />
-      <VRow k="Hypervisor" f={F.hypervisor} na={NA} />
+      <HypervisorRow v={e.validation?.virtualization} consoleId={e.validation?.hosts?.console_id} />
       <VRow k="Console count" f={F.console_count} /><VRow k="Managed hosts" f={F.managed_hosts} /><VRow k="App hosts" f={F.app_hosts} />
       {e.supported_line === false && <div role="alert" className="mt-2"><Badge tone="critical">Version is outside the supported QRadar 7.4 or later line</Badge></div>}
     </Section>
@@ -65,8 +79,8 @@ function AuditPanel({ v }: { v?: OverviewValidation }) {
 function Appliances({ nodes, perf }: { nodes: TopoNode[]; perf?: Record<string, PerfHost> }) {
   return (
     <Section title="Appliance information" description="Per managed host" bodyClassName="overflow-x-auto p-0">
-      <table className="w-full min-w-[1000px] text-sm">
-        <thead><tr className="border-b text-left [&>th]:px-4 [&>th]:py-2.5"><th className="label-caps">Hostname</th><th className="label-caps">IP address</th><th className="label-caps">Role</th><th className="label-caps">Platform</th><th className="label-caps">Hypervisor</th><th className="label-caps">CPU</th><th className="label-caps">RAM</th><th className="label-caps">Disk</th><th className="label-caps">Managed host ID</th><th className="label-caps">Status</th></tr></thead>
+      <table className="w-full min-w-[800px] text-sm" data-testid="appliance-table">
+        <thead><tr className="border-b text-left [&>th]:px-4 [&>th]:py-2.5"><th className="label-caps w-[26%]">Hostname</th><th className="label-caps w-[16%]">IP address</th><th className="label-caps">Role</th><th className="label-caps">CPU</th><th className="label-caps">RAM</th><th className="label-caps">Disk</th><th className="label-caps">Managed host ID</th><th className="label-caps">Status</th></tr></thead>
         <tbody>
           {nodes.map((n) => {
             const hw = Object.values(perf ?? {}).find((p) => p.identity.hostname === n.hostname)?.hardware;
@@ -74,7 +88,6 @@ function Appliances({ nodes, perf }: { nodes: TopoNode[]; perf?: Record<string, 
             return (
               <tr key={n.id} className="border-b last:border-0 [&>td]:px-4 [&>td]:py-2.5 hover:bg-accent/40">
                 <td className="font-medium">{n.hostname}</td><td className="font-mono text-xs">{n.ip ?? "—"}</td><td><Badge tone="primary">{n.role}</Badge></td>
-                <td>{n.virtualization?.platform ?? "—"}</td><td>{n.virtualization?.hypervisor ?? "—"}</td>
                 <td className="tabular-nums">{cpu ? `${cpu} cores` : "—"}</td><td className="tabular-nums">{fmtBytes(mem, 0)}</td><td className="tabular-nums">{fmtBytes(disk, 1)}</td>
                 <td className="font-mono text-xs">{n.id}</td><td><StatusBadge status={n.status} /></td>
               </tr>
